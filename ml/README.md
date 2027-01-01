@@ -1,38 +1,38 @@
-# Immich Windows Edition · IA locale d’Immich 4.0.1
+# Local AI of Immich 4.0.1
 
-Le dossier construit se déplace avec la version du programme. Aucun Python système, pip, outil de compilation, service ou accès réseau n’est requis pour copier les fichiers. Les modèles se chargent séparément.
+The built folder moves with the version of the program. Copying the files requires no system Python, pip, build tool, service or network access. The models are loaded separately.
 
-## Construire
+## Building
 
-Depuis PowerShell, avec une destination inexistante et des chemins courts pour la préparation.
+From PowerShell, with a destination that does not exist and short paths for the preparation.
 
 ```powershell
 .\ml\build.ps1 -Source C:\iwe\src\immich\machine-learning -Cache C:\iwe\astra\ia\cache -Git C:\iwe\tools\git\cmd\git.exe -Destination C:\iwe\build\out\ml
 ```
 
-- Le mode par défaut est hors ligne. Ajouter `-Online` uniquement sur le poste de préparation pour compléter le cache. [wheels.json](wheels.json) fixe les URL HTTPS et SHA-256 de CPython embarqué 3.14.11 x64, de 32 roues Python et des constantes et de la licence [immich-app/ml-models](https://github.com/immich-app/ml-models/tree/0de5234e6cc35ebc24edf6251e151df784559cb9). L’assembleur vérifie aussi l’empreinte des fichiers Python [Immich 4.0.1](https://github.com/immich-app/immich/tree/276e3c4d6ad2090ae82fbd530a3cef6912ecae1a/machine-learning). Il applique [windows.patch](windows.patch) à une copie dédiée.
-- Les DLL `msvcp140.dll` et `msvcp140_1.dll` x64 sont nécessaires à ONNX Runtime. Si elles sont absentes de Windows, le constructeur autorisé peut fournir `-Crt <dossier x64 Microsoft.VC*.CRT>` pour les inclure près de `python.exe`. Utiliser uniquement des fichiers de provenance vérifiée dont la redistribution est permise par la [licence Microsoft](https://learn.microsoft.com/en-us/cpp/windows/redistributing-visual-cpp-files?view=msvc-170). L’option accepte les fichiers du constructeur tels quels. L’assembleur conserve les deux DLL `vcruntime140*.dll` de CPython.
-- Conserver les licences, la source correspondante du portage et les entrées verrouillées pour reproduire une version diffusée. Les tests, en-têtes et outils ONNX de conversion sont exclus du paquet.
+- The default mode is offline. Add `-Online` only on the preparation computer, to complete the cache. [wheels.json](wheels.json) pins the HTTPS addresses and SHA-256 of embedded CPython 3.14.11 x64, of 32 Python wheels, and of the constants and license of [immich-app/ml-models](https://github.com/immich-app/ml-models/tree/0de5234e6cc35ebc24edf6251e151df784559cb9). The assembler also checks the digest of the [Immich 4.0.1](https://github.com/immich-app/immich/tree/276e3c4d6ad2090ae82fbd530a3cef6912ecae1a/machine-learning) Python files. It applies [windows.patch](windows.patch) to a dedicated copy.
+- ONNX Runtime needs the x64 DLLs `msvcp140.dll` and `msvcp140_1.dll`. If Windows does not have them, an authorized builder can pass `-Crt <x64 Microsoft.VC*.CRT folder>` to include them next to `python.exe`. Only use files of verified origin whose redistribution is allowed by the [Microsoft license](https://learn.microsoft.com/en-us/cpp/windows/redistributing-visual-cpp-files?view=msvc-170). The option accepts the builder's files as they are. The assembler keeps the two `vcruntime140*.dll` files of CPython.
+- Keep the licenses, the matching source of the port and the pinned inputs, in order to reproduce a released version. The tests, headers and ONNX conversion tools are left out of the package.
 
-## Exécuter
+## Running
 
-[Le relais de l’hôte](../host/src/ml.rs) lance `python\python.exe -I start.py` depuis `ml` avec `IMMICH_HOST=127.0.0.1`, `IMMICH_PORT` éphémère, `MACHINE_LEARNING_WORKERS=1` et `MACHINE_LEARNING_CACHE_FOLDER` absolu et persistant. Il maintient le service hors du réseau local, contrôle son Job Windows et ferme celui-ci après inactivité. Seul le serveur Immich doit être publié. `GET /ping` du processus renvoie `pong` après démarrage. Les requêtes d’inférence `POST /predict` sont traitées une à une. La recherche textuelle et l’analyse visuelle se relaient en mémoire. Le vocabulaire multilingue est chargé avant la session ONNX du modèle textuel pour éviter de superposer leur pic d’allocation. L’intégrité du vocabulaire et des poids est vérifiée avant le chargement.
+[The relay of the host](../host/src/ml.rs) runs `python\python.exe -I start.py` from `ml` with `IMMICH_HOST=127.0.0.1`, an ephemeral `IMMICH_PORT`, `MACHINE_LEARNING_WORKERS=1` and an absolute, persistent `MACHINE_LEARNING_CACHE_FOLDER`. It keeps the service off the local network, controls its Windows job and closes it when idle. Only the Immich server should be published. `GET /ping` on the process returns `pong` after startup. `POST /predict` inference requests are handled one at a time. Text search and visual analysis take turns in memory. The multilingual vocabulary is loaded before the ONNX session of the text model, so that their allocation peaks do not overlap. The integrity of the vocabulary and the weights is checked before loading.
 
-Pendant la première utilisation, [vitrine_models.py](vitrine_models.py) télécharge les seuls composants nécessaires depuis les dépôts Immich de Hugging Face. [models.json](models.json) fixe révision, chemin, longueur et SHA-256 pour chaque fichier. Les transferts passent par un fichier temporaire privé suivi d’un remplacement après validation. Chaque chargement à froid vérifie les empreintes. Laisser de l’espace pour le fichier en cours en plus du cache existant lors d’une réparation.
+On first use, [vitrine_models.py](vitrine_models.py) downloads only the components needed, from the Immich repositories on Hugging Face. [models.json](models.json) pins the revision, path, length and SHA-256 of each file. Transfers go through a private temporary file, which replaces the old one once validated. Every cold load checks the digests. During a repair, leave room for the file under way on top of the existing cache.
 
-| Fonction | Modèle accepté | Octets du cache complet |
+| Function | Accepted model | Bytes of the complete cache |
 | --- | --- | ---: |
-| Recherche par image et texte | [ViT-B-16-SigLIP2__webli](https://huggingface.co/immich-app/ViT-B-16-SigLIP2__webli) | 1 139 856 153 |
-| Visages | [buffalo_l](https://huggingface.co/immich-app/buffalo_l) | 191 352 133 |
-| Texte des images | [PP-OCRv5_mobile](https://huggingface.co/immich-app/PP-OCRv5_mobile) | 20 917 471 |
+| Search by image and text | [ViT-B-16-SigLIP2__webli](https://huggingface.co/immich-app/ViT-B-16-SigLIP2__webli) | 1,139,856,153 |
+| Faces | [buffalo_l](https://huggingface.co/immich-app/buffalo_l) | 191,352,133 |
+| Text in images | [PP-OCRv5_mobile](https://huggingface.co/immich-app/PP-OCRv5_mobile) | 20,917,471 |
 
-Les poids sont absents de l’installation. Vérifier les droits avant usage. [InsightFace](https://github.com/deepinsight/insightface#license) réserve ses modèles préentraînés à la recherche non commerciale, sauf autorisation distincte. Laisser la reconnaissance faciale désactivée hors de ce cadre. Les modèles personnalisés, GPU et les anciens poids Immich sont hors du profil CPU livré.
+The weights are not part of the installation. Check your rights before use. [InsightFace](https://github.com/deepinsight/insightface#license) reserves its pretrained models for non-commercial research, unless separately authorized. Leave face recognition off outside that scope. Custom models, GPUs and the older Immich weights are outside the CPU profile shipped here.
 
-Une installation sans accès ultérieur à Internet peut recevoir une copie préparée des fichiers sous `<cache>\<task>\<nom>\v2\<chemin du manifeste>`. Le processus accepte `VITRINE_ML_OFFLINE=1` pour interdire les téléchargements et rejeter tout fichier absent ou incorrect. Cette variable s’applique au processus Python lancé par le banc. L’hôte actuel filtre son environnement.
+An installation without later access to the Internet can receive a prepared copy of the files under `<cache>\<task>\<name>\v2\<path in the manifest>`. The process accepts `VITRINE_ML_OFFLINE=1` to forbid downloads and reject any missing or wrong file. This variable applies to the Python process started by the bench. The current host filters its environment.
 
-## Vérifier
+## Checking
 
-Avec une copie du jeu public [immich-app/test-assets](https://github.com/immich-app/test-assets) et les poids présents, la commande suivante lance le vrai service dans un Job temporaire sur la boucle locale avec plafonds de 25 % CPU et 1 500 Mio de mémoire engagée. La fermeture du Job et la disparition du processus sont vérifiées. Les temps chauds par modèle sont les médianes de trois passages. Les mesures dépendent du processeur, du contenu des images et du cache disque Windows.
+With a copy of the public [immich-app/test-assets](https://github.com/immich-app/test-assets) set and the weights present, the following command runs the real service in a temporary job on the loopback interface, limited to 25% CPU and 1,500 MiB of committed memory. It checks that the job closes and the process is gone. The warm times per model are the medians of three runs. The measurements depend on the processor, the content of the images and the Windows disk cache.
 
 ```powershell
 & C:\iwe\build\out\ml\python\python.exe -I -B .\ml\test.py C:\iwe\src\test-assets C:\iwe\astra\ia\models
