@@ -1,0 +1,11 @@
+target/
+bin/
+obj/
+node_modules/
+*.user
+.vs/
+dist/
+*.log
+
+# Installateurs produits
+livraison/

@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Mode d'emploi d'Immich Windows Edition</title>
+<link rel="stylesheet" href="guide.css">
+</head>
+<body>
+<div class="frame">
+
+<nav aria-label="Sommaire">
+<ol>
+<li><a href="#installer">Installer</a></li>
+<li><a href="#demarrer">Premier démarrage</a></li>
+<li><a href="#icone">L'icône près de l'horloge</a></li>
+<li><a href="#photos">Ajouter des photos</a></li>
+<li><a href="#cloud">Vos clouds avec RaiDrive</a></li>
+<li><a href="#partager">Partager</a></li>
+<li><a href="#consommation">Régler la consommation</a></li>
+<li><a href="#sauvegarder">Sauvegarder</a></li>
+<li><a href="#mise-a-jour">Mettre à jour</a></li>
+<li><a href="#probleme">Si quelque chose ne va pas</a></li>
+<li><a href="#desinstaller">Désinstaller</a></li>
+</ol>
+<p><a href="english.html" lang="en">English</a></p>
+</nav>
+
+<main>
+<header>
+<img src="images/logo.svg" alt="">
+<div>
+<h1>Mode d'emploi d'Immich Windows Edition</h1>
+</div>
+</header>
+<p>Immich Windows Edition fait tourner Immich, votre photothèque privée, sur un PC ou un serveur Windows 11. Vous vous en servez ensuite dans un navigateur ou avec l'application mobile Immich.</p>
+
+<h2 id="installer">Installer</h2>
+<ol>
+<li>Lancez le fichier <code>Immich-Windows-Edition-…-x64.exe</code>. Il faut Windows 11 en 64 bits ; les droits d'administrateur sont inutiles.</li>
+<li>Windows peut annoncer qu'il a protégé votre ordinateur, parce que l'installateur ne porte pas de certificat payant. Cliquez sur <b>Informations complémentaires</b>, puis sur <b>Exécuter quand même</b>.</li>
+<li>Choisissez où conserver votre photothèque. Comptez 3&nbsp;Go pour commencer, plus la place des photos que vous y enverrez. Il faut un disque de la machine : ni cloud, ni lecteur réseau.</li>
+<li>Laissez <b>Démarrer avec Windows</b> coché si la machine doit servir vos photos en permanence.</li>
+</ol>
+<p>Le programme démarre à l'ouverture de votre session. Après un redémarrage de la machine, ouvrez donc la session pour qu'Immich revienne.</p>
+
+<h2 id="demarrer">Premier démarrage</h2>
+<ol>
+<li>Une icône apparaît près de l'horloge. Si vous ne la voyez pas, cliquez sur la flèche voisine, puis faites glisser l'icône sur la barre des tâches.</li>
+<li>Cliquez sur l'icône : le panneau de contrôle s'ouvre. Ce premier démarrage est plus long que les suivants.</li>
+<li>Cliquez sur <b>Créer le compte</b>. Immich s'ouvre dans votre navigateur et vous demande une adresse et un mot de passe.</li>
+</ol>
+<p>Ce premier compte est l'administrateur : il commande tous les autres. Tant qu'il n'existe pas, Immich reste fermé aux autres appareils.</p>
+<p>Le programme parle français ou anglais : <b>Réglages</b>, <b>Langue</b>.</p>
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="images/accueil-sombre.png">
+<img src="images/accueil-clair.png" width="1124" height="897" alt="Page Accueil du panneau : état d'Immich, mémoire, processeur, espace libre, traitements, dernière sauvegarde, dernière copie, adresses et services.">
+</picture>
+
+<h2 id="icone">L'icône près de l'horloge</h2>
+<p>Un clic ouvre le panneau. Un clic droit ouvre le menu : ouvrir Immich, démarrer, arrêter ou redémarrer le serveur, mettre les traitements en pause, lire les journaux. <b>Quitter</b> arrête aussi Immich.</p>
+<div class="scroll">
+<table>
+<thead><tr><th scope="col">Icône</th><th scope="col">Ce qu'elle dit</th></tr></thead>
+<tbody>
+<tr><th scope="row">En couleur</th><td>Immich est en marche.</td></tr>
+<tr><th scope="row">En couleur, pastille orange</th><td>Immich est en marche, ses traitements sont en pause. La page <b>Ressources</b> dit pourquoi.</td></tr>
+<tr><th scope="row">En gris</th><td>Immich est arrêté, ou en train de démarrer.</td></tr>
+<tr><th scope="row">En gris, pastille rouge</th><td>Immich n'a pas pu démarrer. La page <b>Accueil</b> dit pourquoi.</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2 id="photos">Ajouter des photos</h2>
+<h3>Les envoyer dans Immich</h3>
+<p>Utilisez le bouton <b>Envoyer</b> du navigateur, ou l'application mobile, qui peut envoyer seule les nouvelles photos. Les fichiers sont copiés dans le dossier des données.</p>
+<h3>Montrer un dossier existant</h3>
+<p>Immich peut suivre un dossier sans rien déplacer. Il appelle cela une bibliothèque externe.</p>
+<ol>
+<li>Dans Immich, cliquez sur votre portrait, puis sur <b>Administration</b> et <b>Bibliothèques externes</b>.</li>
+<li>Cliquez sur <b>Créer une bibliothèque</b> et choisissez à qui appartiendront les photos.</li>
+<li>Dans le cadre <b>Dossiers</b>, cliquez sur <b>Ajouter</b> et tapez le chemin, par exemple <code>D:\Photos</code>.</li>
+<li>Cliquez sur <b>Analyser</b>. Immich refait ensuite l'analyse chaque nuit.</li>
+</ol>
+<p>Le bouton <b>Ajouter</b> du cadre <b>Schéma d'exclusion</b> sert à ignorer des fichiers. Un dossier tapé là ne donne aucune photo, sans message d'erreur.</p>
+<div class="note"><p>Sur un disque de la machine, une photo supprimée dans Immich passe trente jours dans sa corbeille, puis <b>le fichier d'origine est effacé</b>. Immich fonctionne ainsi partout. Sur un cloud ou un lecteur réseau, cette édition l'en empêche.</p></div>
+
+<h2 id="cloud">Vos clouds avec RaiDrive</h2>
+<p>RaiDrive donne une lettre à votre cloud, par exemple <code>X:</code>. Ajoutez-en un dossier comme ci-dessus : <code>X:\Photos</code>. Le programme voit que ce lecteur n'est pas un disque de la machine et le ménage :</p>
+<ul>
+<li>il lit l'aperçu contenu dans les RAW et le début des vidéos, au lieu des fichiers entiers. Un JPEG, ou un RAW sans aperçu, est lu une fois en entier ;</li>
+<li>il ne modifie ni n'efface vos originaux. Une photo supprimée dans Immich reste sur le cloud ;</li>
+<li>il ne convertit pas les vidéos à l'avance. Celle que votre appareil ne sait pas lire est convertie pendant la lecture. Un clip très lourd, comme ceux d'un Lumix à 400&nbsp;Mbit/s ou plus, y sera saccadé : pour le regarder, copiez-le sur un disque de la machine ;</li>
+<li>si RaiDrive est fermé ou déconnecté, rien ne disparaît d'Immich. Les aperçus restent visibles, et les originaux reviennent avec le lecteur.</li>
+</ul>
+<p>Avant la première analyse :</p>
+<ol>
+<li>Gardez toujours la même lettre pour le même cloud. Si RaiDrive le propose, montez-le en lecture seule.</li>
+<li>Regardez dans les réglages de RaiDrive où vont ses fichiers temporaires et combien de temps il les garde. Ce cache <a href="https://docs.raidrive.com/en/gui/settings/temporary/">n'a pas de limite de taille</a> et conserve trente minutes chaque fichier lu. Une durée plus courte évite de remplir le disque.</li>
+<li>Commencez par un petit dossier.</li>
+</ol>
+<p>S'il reste moins de 5&nbsp;Go sur le disque des données ou sur celui de Windows, les traitements se mettent en pause. Ils reprennent à partir de 7&nbsp;Go. Windows vous prévient.</p>
+
+<h2 id="partager">Partager</h2>
+<h3>À la maison</h3>
+<p>Dans le panneau, page <b>Partage</b>, activez <b>Autres appareils du réseau</b>. Windows demande votre accord une seule fois, pour une règle de pare-feu limitée à Immich et aux réseaux privés.</p>
+<p>Sur un téléphone, installez l'application <b>Immich</b>. Elle demande l'adresse du serveur : donnez-lui celle qu'affiche <b>Réseau local</b>.</p>
+<h3>À distance</h3>
+<p>N'ouvrez pas le port d'Immich sur votre box. Ces trois outils chiffrent la connexion ; la page <b>Partage</b> donne leur commande à copier et leur documentation :</p>
+<div class="scroll">
+<table>
+<thead><tr><th scope="col">Outil</th><th scope="col">Pour qui</th><th scope="col">Quoi faire</th></tr></thead>
+<tbody>
+<tr><th scope="row">Tailscale</th><td>Vos propres appareils, sans nom de domaine</td><td><code>tailscale serve --bg 2283</code></td></tr>
+<tr><th scope="row">Cloudflare Tunnel</th><td>Vous avez un nom de domaine</td><td>Un tunnel vers <code>http://127.0.0.1:2283</code>. La formule gratuite refuse l'envoi d'un fichier de plus de 100&nbsp;Mo.</td></tr>
+<tr><th scope="row">Caddy</th><td>Cette machine reçoit déjà Internet</td><td><code>reverse_proxy 127.0.0.1:2283</code> sous votre nom de domaine</td></tr>
+</tbody>
+</table>
+</div>
+<p>Écrivez ensuite votre adresse complète dans <b>Adresse publique</b>, par exemple <code>https://photos.exemple.fr</code>, puis cliquez sur <b>Enregistrer</b> et sur <b>Redémarrer</b>. Immich l'écrira dans vos liens. <code>127.0.0.1</code> ne sert qu'à l'outil choisi.</p>
+<h3>Un album</h3>
+<p>Ouvrez l'album dans Immich, puis <b>Partager</b>. Invitez une personne qui a un compte, ou choisissez <b>Créer le lien</b> : mot de passe, date de fin et téléchargement se règlent lien par lien. <b>Liens partagés</b> les montre tous et permet de les couper.</p>
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="images/partage-sombre.png">
+<img src="images/partage-clair.png" width="1124" height="965" loading="lazy" alt="Page Partage du panneau : adresses, réseau local, application mobile, adresse publique, Tailscale, Cloudflare Tunnel et Caddy.">
+</picture>
+
+<h2 id="consommation">Régler la consommation</h2>
+<p>Les photos se consultent et s'envoient à tout moment. Les traitements consomment le plus : vignettes, conversion des vidéos, analyse des photos. La page <b>Ressources</b> les limite.</p>
+<div class="scroll">
+<table>
+<thead><tr><th scope="col">Réglage</th><th scope="col">Au départ</th><th scope="col">À savoir</th></tr></thead>
+<tbody>
+<tr><th scope="row">Processeur maximal</th><td class="amount">25&nbsp;%</td><td>Le plafond des traitements, en moyenne.</td></tr>
+<tr><th scope="row">Processeur maximal pendant une lecture vidéo</th><td class="amount">60&nbsp;%</td><td>À augmenter si une vidéo 4K ou 8K saccade.</td></tr>
+<tr><th scope="row">Mémoire à laisser libre</th><td class="amount">1,5&nbsp;Go</td><td>S'il en reste moins, les traitements attendent et l'IA se ferme.</td></tr>
+<tr><th scope="row">Mémoire maximale</th><td class="amount">4&nbsp;Go</td><td>Une vidéo 8K et l'IA sont les plus gourmandes.</td></tr>
+<tr><th scope="row">Plage horaire</th><td class="amount">Aucune</td><td>Pour ne travailler que la nuit, par exemple.</td></tr>
+<tr><th scope="row">Visages et recherche par description</th><td class="amount">Désactivé</td><td>Environ 1&nbsp;Go de mémoire pendant l'analyse, puis l'IA se ferme seule. Tout se passe sur cette machine. Il faut Visual&nbsp;C++ (x64) de Microsoft ; s'il manque, l'accueil propose de le télécharger.</td></tr>
+</tbody>
+</table>
+</div>
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="images/ressources-sombre.png">
+<img src="images/ressources-clair.png" width="1124" height="1143" loading="lazy" alt="Page Ressources du panneau : courbes du processeur et de la mémoire, puis les limites des traitements.">
+</picture>
+
+<h2 id="sauvegarder">Sauvegarder</h2>
+<p>Chaque nuit à 3&nbsp;h&nbsp;30, le programme sauvegarde les albums, les visages, les descriptions, les comptes et les réglages. Il garde les sept dernières, et toutes celles que vous demandez vous-même.</p>
+<p><b>Restaurer…</b> remet une sauvegarde en place. L'état actuel est d'abord sauvegardé, vous pourrez donc y revenir.</p>
+<h3>Copier les photos ailleurs</h3>
+<div class="note"><p><b>Les photos ne sont pas dans les sauvegardes.</b> Sans copie, une panne du disque les emporte.</p></div>
+<ol>
+<li>Page <b>Sauvegardes</b>, cliquez sur <b>Sauvegarder</b> et attendez la fin.</li>
+<li><b>Dossier de la copie</b>, <b>Choisir…</b> : prenez un dossier sur un autre disque ou sur un cloud, par exemple <code>X:\Sauvegarde Immich</code>.</li>
+<li>Cliquez sur <b>Copier</b>. Si le bouton dit <b>Arrêter</b>, la copie est déjà partie : laissez-la finir. La première fois, l'envoi vers un cloud peut durer des heures.</li>
+<li>Ouvrez ce dossier : vos photos sont sous <code>media</code>, et la sauvegarde du jour sous <code>backups</code>. La suite se fait seule chaque nuit.</li>
+</ol>
+<ul>
+<li>La copie contient les photos envoyées à Immich et les sauvegardes. Les vignettes n'y sont pas : elles se refont.</li>
+<li>Une photo supprimée dans Immich y reste. Seules les anciennes sauvegardes automatiques s'y effacent.</li>
+<li>Les photos d'une bibliothèque externe n'y sont pas : elles restent où elles sont.</li>
+<li>Elle n'est pas chiffrée. Ne partagez pas ce dossier.</li>
+<li>Si une copie échoue, Windows vous prévient et la suivante reprend où elle en était.</li>
+</ul>
+<h3>Après une panne</h3>
+<ol>
+<li>Installez le programme, laissez-le démarrer, puis cliquez sur <b>Arrêter</b>.</li>
+<li><b>Réglages</b>, <b>Dossier des données</b> : recopiez-y les dossiers <code>media</code> et <code>backups</code> de la copie.</li>
+<li>Cliquez sur <b>Démarrer</b>, puis <b>Sauvegardes</b> et <b>Restaurer…</b> sur la plus récente.</li>
+<li>Dans Immich, <b>Administration</b>, <b>Files d'attente des tâches</b>, <b>Génération des miniatures</b>, <b>Tout</b> : les vignettes se refont.</li>
+</ol>
+<h3>Changer de machine</h3>
+<ol>
+<li>Sur l'ancienne, ouvrez le menu <b>…</b> d'une sauvegarde, puis <b>Exporter…</b>. Le fichier est chiffré par une phrase secrète de votre choix : notez-la, elle ne peut pas être retrouvée.</li>
+<li>Sur la nouvelle, installez le programme, puis choisissez <b>Importer…</b> et <b>Restaurer…</b>.</li>
+<li>Recopiez le dossier des photos envoyées à Immich.</li>
+</ol>
+
+<h2 id="mise-a-jour">Mettre à jour</h2>
+<p>Windows annonce une nouvelle version. Dans la page <b>Mises à jour</b>, cliquez sur <b>Télécharger et installer</b> : elle reprend vos données et vos réglages.</p>
+<p>La base est sauvegardée, puis la nouvelle version démarre fermée à tous. Si elle ne fonctionne pas entièrement, l'ancienne revient d'elle-même avec vos données. Plus tard encore, <b>Revenir…</b> rappelle la version précédente.</p>
+<p><b>Notes de version</b> donne ce que chaque version change.</p>
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="images/mises-a-jour-sombre.png">
+<img src="images/mises-a-jour-clair.png" width="1124" height="761" loading="lazy" alt="Page Mises à jour du panneau : version installée, notes de version, version précédente et recherche quotidienne.">
+</picture>
+
+<h2 id="probleme">Si quelque chose ne va pas</h2>
+<div class="scroll">
+<table>
+<thead><tr><th scope="col">Ce que vous voyez</th><th scope="col">Quoi faire</th></tr></thead>
+<tbody>
+<tr><th scope="row">Immich ne démarre pas</th><td>La page <b>Accueil</b> donne la raison. Si un autre programme occupe le port, changez <b>Port d'Immich</b> dans <b>Réglages</b>. Sinon, regardez <b>Journaux</b>.</td></tr>
+<tr><th scope="row">Mot de passe oublié</th><td><b>Réglages</b>, <b>Mot de passe oublié</b>, <b>Modifier…</b>. Immich doit être en marche.</td></tr>
+<tr><th scope="row">Les vignettes n'arrivent pas</th><td>La page <b>Ressources</b> dit si les traitements sont en pause, et pourquoi : à votre demande, mémoire, disque presque plein, plage horaire ou vidéo en cours de lecture.</td></tr>
+<tr><th scope="row">Le téléphone ne trouve pas Immich</th><td>Page <b>Partage</b> : si une barre signale le pare-feu, cliquez sur <b>Autoriser</b>. Le téléphone doit être sur le même réseau.</td></tr>
+<tr><th scope="row">Une photo du cloud manque</th><td>Ouvrez le lecteur dans l'Explorateur : s'il répond, relancez <b>Analyser</b> dans Immich. Sinon, reconnectez-le dans RaiDrive.</td></tr>
+<tr><th scope="row">Une vidéo saccade</th><td>Elle est sans doute convertie pendant la lecture. Augmentez <b>Processeur maximal pendant une lecture vidéo</b>, ou choisissez une qualité plus basse dans le lecteur.</td></tr>
+<tr><th scope="row">Le disque se remplit</th><td><b>Réglages</b>, <b>Place occupée</b>, <b>Mesurer</b> montre ce qui prend de la place. Pensez aussi au cache de RaiDrive.</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2 id="desinstaller">Désinstaller</h2>
+<p>Ouvrez les Paramètres de Windows, <b>Applications</b>, <b>Applications installées</b>, puis désinstallez <b>Immich Windows Edition</b>. Vos photos, vos albums et vos sauvegardes restent sur le disque. L'effacement du dossier des données est proposé à part et demande deux confirmations.</p>
+
+<footer>
+<p>Immich Windows Edition est un projet indépendant, sans lien avec l'équipe d'Immich, dont il porte le nom et le logo. Logiciel libre, sous licence AGPL-3.0. Les licences des composants s'ouvrent depuis <b>Réglages</b>.</p>
+</footer>
+</main>
+
+</div>
+</body>
+</html>

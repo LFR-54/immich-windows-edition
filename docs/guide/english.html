@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Immich Windows Edition user guide</title>
+<link rel="stylesheet" href="guide.css">
+</head>
+<body>
+<div class="frame">
+
+<nav aria-label="Contents">
+<ol>
+<li><a href="#install">Install</a></li>
+<li><a href="#start">First start</a></li>
+<li><a href="#icon">The icon near the clock</a></li>
+<li><a href="#photos">Add photos</a></li>
+<li><a href="#cloud">Your clouds with RaiDrive</a></li>
+<li><a href="#share">Share</a></li>
+<li><a href="#usage">Limit resource usage</a></li>
+<li><a href="#backup">Back up</a></li>
+<li><a href="#update">Update</a></li>
+<li><a href="#trouble">If something goes wrong</a></li>
+<li><a href="#uninstall">Uninstall</a></li>
+</ol>
+<p><a href="index.html" lang="fr">Français</a></p>
+</nav>
+
+<main>
+<header>
+<img src="images/logo.svg" alt="">
+<div>
+<h1>Immich Windows Edition user guide</h1>
+</div>
+</header>
+<p>Immich Windows Edition runs Immich, your private photo library, on a Windows 11 PC or server. You then use it in a browser or with the Immich mobile app.</p>
+
+<h2 id="install">Install</h2>
+<ol>
+<li>Run <code>Immich-Windows-Edition-…-x64.exe</code>. It needs 64-bit Windows 11; administrator rights are not needed.</li>
+<li>Windows may say that it protected your PC, because the installer has no paid certificate. Click <b>More info</b>, then <b>Run anyway</b>.</li>
+<li>Choose where to keep your photo library. Allow 3&nbsp;GB to begin with, plus room for the photos you will upload. It must be a drive of this computer: not a cloud, not a network drive.</li>
+<li>Leave <b>Start with Windows</b> checked if the computer must serve your photos at all times.</li>
+</ol>
+<p>The program starts when you sign in. After the computer restarts, sign in so that Immich comes back.</p>
+
+<h2 id="start">First start</h2>
+<ol>
+<li>An icon appears near the clock. If you don't see it, click the arrow next to it, then drag the icon onto the taskbar.</li>
+<li>Click the icon: the control panel opens. This first start takes longer than the next ones.</li>
+<li>Click <b>Create the account</b>. Immich opens in your browser and asks for an address and a password.</li>
+</ol>
+<p>This first account is the administrator: it controls all the others. Until it exists, Immich stays closed to other devices.</p>
+<p>The program speaks French or English: <b>Settings</b>, <b>Language</b>.</p>
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="images/home-dark.png">
+<img src="images/home-light.png" width="1124" height="897" alt="Home page of the panel: state of Immich, memory, processor, free space, background work, last backup, last copy, addresses and services.">
+</picture>
+
+<h2 id="icon">The icon near the clock</h2>
+<p>A click opens the panel. A right click opens the menu: open Immich, start, stop or restart the server, pause background work, read the logs. <b>Quit</b> also stops Immich.</p>
+<div class="scroll">
+<table>
+<thead><tr><th scope="col">Icon</th><th scope="col">What it says</th></tr></thead>
+<tbody>
+<tr><th scope="row">In color</th><td>Immich is running.</td></tr>
+<tr><th scope="row">In color, orange dot</th><td>Immich is running and its background work is paused. The <b>Resources</b> page shows the reason.</td></tr>
+<tr><th scope="row">Grey</th><td>Immich is stopped, or starting.</td></tr>
+<tr><th scope="row">Grey, red dot</th><td>Immich could not start. The <b>Home</b> page says why.</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2 id="photos">Add photos</h2>
+<h3>Upload them to Immich</h3>
+<p>Use the <b>Upload</b> button in the browser, or the mobile app, which can upload new photos by itself. The files are copied into the data folder.</p>
+<h3>Show an existing folder</h3>
+<p>Immich can follow a folder without moving anything. It calls this an external library.</p>
+<ol>
+<li>In Immich, click your portrait, then <b>Administration</b> and <b>External Libraries</b>.</li>
+<li>Click <b>Create Library</b> and choose who will own the photos.</li>
+<li>In the <b>Folders</b> box, click <b>Add</b> and type the path, for example <code>D:\Photos</code>.</li>
+<li>Click <b>Scan</b>. Immich then scans again every night.</li>
+</ol>
+<p>The <b>Add</b> button of the <b>Exclusion pattern</b> box is for ignoring files. A folder typed there brings no photos, and no error message.</p>
+<div class="note"><p>On a drive of this computer, a photo deleted in Immich spends thirty days in its trash, then <b>the original file is erased</b>. Immich works this way everywhere. On a cloud or a network drive, this edition prevents it.</p></div>
+
+<h2 id="cloud">Your clouds with RaiDrive</h2>
+<p>RaiDrive gives your cloud a letter, for example <code>X:</code>. Add one of its folders as above: <code>X:\Photos</code>. The program sees that this is not a drive of the computer and goes easy on it:</p>
+<ul>
+<li>it reads the preview inside RAW files and the beginning of videos, instead of the whole files. A JPEG, or a RAW without a preview, is read once in full;</li>
+<li>it neither changes nor erases your originals. A photo deleted in Immich stays on the cloud;</li>
+<li>it does not convert videos in advance. One that your device cannot play is converted while it plays. A very heavy clip, such as those of a Lumix at 400&nbsp;Mbit/s or more, will stutter: to watch it, copy it to a drive of this computer;</li>
+<li>if RaiDrive is closed or disconnected, nothing disappears from Immich. Previews stay visible, and the originals come back with the drive.</li>
+</ul>
+<p>Before the first scan:</p>
+<ol>
+<li>Always keep the same letter for the same cloud. If RaiDrive offers it, mount it read-only.</li>
+<li>Check in RaiDrive's settings where its temporary files go and how long it keeps them. This cache <a href="https://docs.raidrive.com/en/gui/settings/temporary/">has no size limit</a> and keeps each file it reads for thirty minutes. A shorter time avoids filling the drive.</li>
+<li>Begin with a small folder.</li>
+</ol>
+<p>If less than 5&nbsp;GB is left on the data drive or on the Windows drive, background work pauses. It resumes from 7&nbsp;GB. Windows tells you.</p>
+
+<h2 id="share">Share</h2>
+<h3>At home</h3>
+<p>In the panel, on the <b>Sharing</b> page, turn on <b>Other devices on the network</b>. Windows asks for your permission once, for a firewall rule limited to Immich and to private networks.</p>
+<p>On a phone, install the <b>Immich</b> app. It asks for the server address: give it the one shown under <b>Local network</b>.</p>
+<h3>Remotely</h3>
+<p>Do not open Immich's port on your router. These three tools encrypt the connection; the <b>Sharing</b> page gives their command to copy and their documentation:</p>
+<div class="scroll">
+<table>
+<thead><tr><th scope="col">Tool</th><th scope="col">For whom</th><th scope="col">What to do</th></tr></thead>
+<tbody>
+<tr><th scope="row">Tailscale</th><td>Your own devices, without a domain name</td><td><code>tailscale serve --bg 2283</code></td></tr>
+<tr><th scope="row">Cloudflare Tunnel</th><td>You have a domain name</td><td>A tunnel to <code>http://127.0.0.1:2283</code>. The free plan refuses uploads of files over 100&nbsp;MB.</td></tr>
+<tr><th scope="row">Caddy</th><td>This computer already receives Internet traffic</td><td><code>reverse_proxy 127.0.0.1:2283</code> under your domain name</td></tr>
+</tbody>
+</table>
+</div>
+<p>Then type your full address in <b>Public address</b>, for example <code>https://photos.example.com</code>, and click <b>Save</b>, then <b>Restart</b>. Immich will write it in your links. <code>127.0.0.1</code> is only for the tool you chose.</p>
+<h3>An album</h3>
+<p>Open the album in Immich, then <b>Share</b>. Invite someone who has an account, or choose <b>Create link</b>: password, end date and download are set link by link. <b>Shared links</b> shows them all and lets you cut them off.</p>
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="images/sharing-dark.png">
+<img src="images/sharing-light.png" width="1124" height="965" loading="lazy" alt="Sharing page of the panel: addresses, local network, mobile app, public address, Tailscale, Cloudflare Tunnel and Caddy.">
+</picture>
+
+<h2 id="usage">Limit resource usage</h2>
+<p>You can view and upload photos at any time. Background work uses the most resources: thumbnails, video conversion and photo analysis. The <b>Resources</b> page limits it.</p>
+<div class="scroll">
+<table>
+<thead><tr><th scope="col">Setting</th><th scope="col">Default</th><th scope="col">Good to know</th></tr></thead>
+<tbody>
+<tr><th scope="row">Processor limit</th><td class="amount">25%</td><td>The ceiling for background work, on average.</td></tr>
+<tr><th scope="row">Processor limit while a video plays</th><td class="amount">60%</td><td>Raise it if a 4K or 8K video stutters.</td></tr>
+<tr><th scope="row">Memory to keep free</th><td class="amount">1.5&nbsp;GB</td><td>If less is left, background work waits and the AI closes.</td></tr>
+<tr><th scope="row">Memory limit</th><td class="amount">4&nbsp;GB</td><td>An 8K video and the AI need the most.</td></tr>
+<tr><th scope="row">Working hours</th><td class="amount">None</td><td>To work only at night, for example.</td></tr>
+<tr><th scope="row">Faces and search by description</th><td class="amount">Off</td><td>About 1&nbsp;GB of memory during the analysis, then the AI closes by itself. Everything happens on this computer. Microsoft Visual&nbsp;C++ (x64) is required; if it is missing, the home page offers to download it.</td></tr>
+</tbody>
+</table>
+</div>
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="images/resources-dark.png">
+<img src="images/resources-light.png" width="1124" height="1143" loading="lazy" alt="Resources page of the panel: processor and memory curves, then the limits of background work.">
+</picture>
+
+<h2 id="backup">Back up</h2>
+<p>Every night at 3:30&nbsp;AM, the program backs up the albums, faces, descriptions, accounts and settings. It keeps the last seven, and all those you ask for yourself.</p>
+<p><b>Restore…</b> puts a backup back in place. The current state is backed up first, so you can return to it.</p>
+<h3>Copy the photos elsewhere</h3>
+<div class="note"><p><b>Your photos are not in the backups.</b> Without a copy, a drive failure takes them away.</p></div>
+<ol>
+<li><b>Backups</b> page: click <b>Back up now</b> and wait until it is done.</li>
+<li><b>Copy folder</b>, <b>Choose…</b>: pick a folder on another drive or on a cloud, for example <code>X:\Immich backup</code>.</li>
+<li>Click <b>Copy now</b>. If the button says <b>Stop</b>, the copy has already started: let it finish. The first upload to a cloud can take hours.</li>
+<li>Open this folder: your photos are in <code>media</code>, and today's backup is in <code>backups</code>. From then on it happens every night.</li>
+</ol>
+<ul>
+<li>The copy holds the photos uploaded to Immich and the backups. Thumbnails are left out: they can be made again.</li>
+<li>A photo deleted in Immich stays there. Only old automatic backups are erased.</li>
+<li>Photos of an external library are left out: they stay where they are.</li>
+<li>It is not encrypted. Do not share this folder.</li>
+<li>If a copy fails, Windows tells you and the next one continues from there.</li>
+</ul>
+<h3>After a failure</h3>
+<ol>
+<li>Install the program, let it start, then click <b>Stop</b>.</li>
+<li><b>Settings</b>, <b>Data folder</b>: copy the <code>media</code> and <code>backups</code> folders of the copy into it.</li>
+<li>Click <b>Start</b>, then <b>Backups</b> and <b>Restore…</b> on the most recent one.</li>
+<li>In Immich, <b>Administration</b>, <b>Job Queues</b>, <b>Generate Thumbnails</b>, <b>All</b>: the thumbnails are made again.</li>
+</ol>
+<h3>Move to another computer</h3>
+<ol>
+<li>On the old one, open the <b>…</b> menu of a backup, then <b>Export…</b>. The file is encrypted with a passphrase you choose. Write it down: it cannot be recovered.</li>
+<li>On the new one, install the program, then choose <b>Import…</b> and <b>Restore…</b>.</li>
+<li>Copy the folder of photos uploaded to Immich.</li>
+</ol>
+
+<h2 id="update">Update</h2>
+<p>Windows announces a new version. On the <b>Updates</b> page, click <b>Download and install</b>: it keeps your data and your settings.</p>
+<p>The database is backed up, then the new version is tested before anyone can connect. If something fails, the previous version is restored with your data. You can also return to it later with <b>Go back…</b>.</p>
+<p><b>Release notes</b> lists what each version changes.</p>
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="images/updates-dark.png">
+<img src="images/updates-light.png" width="1124" height="761" loading="lazy" alt="Updates page of the panel: installed version, release notes, previous version and daily check.">
+</picture>
+
+<h2 id="trouble">If something goes wrong</h2>
+<div class="scroll">
+<table>
+<thead><tr><th scope="col">What you see</th><th scope="col">What to do</th></tr></thead>
+<tbody>
+<tr><th scope="row">Immich does not start</th><td>The <b>Home</b> page gives the reason. If another program uses the port, change <b>Immich port</b> in <b>Settings</b>. Otherwise, look at the <b>Logs</b>.</td></tr>
+<tr><th scope="row">Forgotten password</th><td><b>Settings</b>, <b>Forgotten password</b>, <b>Change…</b>. Immich must be running.</td></tr>
+<tr><th scope="row">Thumbnails don't appear</th><td>The <b>Resources</b> page says whether background work is paused, and why: at your request, memory, drive almost full, working hours or a video being played.</td></tr>
+<tr><th scope="row">The phone cannot find Immich</th><td><b>Sharing</b> page: if a bar mentions the firewall, click <b>Allow</b>. The phone must be on the same network.</td></tr>
+<tr><th scope="row">A photo from the cloud is missing</th><td>Open the drive in File Explorer: if it responds, run <b>Scan</b> again in Immich. Otherwise, reconnect it in RaiDrive.</td></tr>
+<tr><th scope="row">A video stutters</th><td>It is probably being converted while it plays. Raise <b>Processor limit while a video plays</b>, or choose a lower quality in the player.</td></tr>
+<tr><th scope="row">The drive is filling up</th><td><b>Settings</b>, <b>Space used</b>, <b>Measure</b> shows what takes up room. Think of RaiDrive's cache too.</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2 id="uninstall">Uninstall</h2>
+<p>Open Windows Settings, <b>Apps</b>, <b>Installed apps</b>, then uninstall <b>Immich Windows Edition</b>. Your photos, albums and backups stay on the drive. Erasing the data folder is offered separately and asks for two confirmations.</p>
+
+<footer>
+<p>Immich Windows Edition is an independent project, not affiliated with the Immich team, whose name and logo it carries. Free software, under the AGPL-3.0 license. The licenses of the components open from <b>Settings</b>.</p>
+</footer>
+</main>
+
+</div>
+</body>
+</html>
