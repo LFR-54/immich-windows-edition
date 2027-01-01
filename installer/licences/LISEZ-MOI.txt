@@ -1,0 +1,16 @@
+Immich Windows Edition, sur Immich 4.0.1
+Assemblage indépendant pour Windows, sans lien avec l’équipe d’Immich.
+Ne pas le présenter comme une édition officielle.
+
+Le code original modifié du serveur, du site et de l’IA reste sous licence GNU AGPL 3.
+Les correctifs Windows portent notamment sur les chemins, les médias, les services privés,
+les lecteurs distants, la lecture vidéo et la reprise. Le détail des modifications et les
+scripts de construction se trouvent dans le dépôt du projet, sous server, ml, host et installer.
+
+AGPL-3.0.txt contient les conditions de l’application. Les dépendances gardent leurs propres
+conditions. Voir inventaire.json, wheels.json, les textes joints ici et les fichiers de
+licence des paquets dans versions. Le module FUTO Backups d’Immich est retiré de cette édition.
+
+Les sources. immich-windows-edition-sources.zip, dans ce dossier, contient notre code, nos correctifs
+et les scripts de construction. Les sources des composants GPL, LGPL, MPL et AGPL sont réunies dans
+sources-tierces.tar, publié au même endroit que l’installateur de cette version.
