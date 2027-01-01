@@ -11,6 +11,7 @@ namespace PanneauEssai;
 /// <c>PanneauEssai captures</c> avec une photothèque inventée ;
 /// <c>PanneauEssai captures clair</c> ou <c>sombre</c> dans un seul thème, pour lancer les deux ensemble ;
 /// <c>PanneauEssai captures light</c> ou <c>dark</c> de même, en anglais ;
+/// <c>PanneauEssai captures light dossier</c> avec ses données dans ce dossier neuf, celui que les images montrent ;
 /// <c>PanneauEssai captures --instance canal --data dossier</c> sur une vraie, sans rien y changer.
 /// </summary>
 static class Program
@@ -28,7 +29,7 @@ static class Program
   {
     Console.OutputEncoding = Encoding.UTF8;
     // La langue d'abord, comme dans le vrai programme.
-    Speech.Use(args is [_, "light" or "dark"] ? Tongue.En : Tongue.Fr);
+    Speech.Use(args is [_, "light" or "dark", ..] ? Tongue.En : Tongue.Fr);
     var app = new App { ShutdownMode = ShutdownMode.OnExplicitShutdown };
     using var bindings = new BindingFaults();
     app.DispatcherUnhandledException += (_, e) =>
@@ -41,12 +42,12 @@ static class Program
       try
       {
         var folder = Directory.CreateDirectory(args[0]).FullName;
-        var theme = args is [_, "clair" or "sombre" or "light" or "dark"] ? args[1] : null;
+        var theme = args is [_, "clair" or "sombre" or "light" or "dark", ..] ? args[1] : null;
         if (theme is null && Place.From(args[1..]) is { } place) await new Captures(folder, theme).Visit(place);
         else
         {
           await Logic.Run();
-          await new Captures(folder, theme).Run();
+          await new Captures(folder, theme).Run(theme is null ? null : args.ElementAtOrDefault(2));
         }
         Check("toutes les liaisons de l'interface trouvent leur source", bindings.Texts.Count == 0, string.Join("\n  ", bindings.Texts.Distinct()));
         using var own = Process.GetCurrentProcess();

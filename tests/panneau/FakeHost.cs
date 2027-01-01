@@ -17,7 +17,7 @@ sealed class FakeHost : IHost
   /// Mêmes noms et mêmes formes que `host/src/status.rs`.
   public JsonObject Status { get; } = Parse($$"""
     {
-      "phase": "running", "message": "", "language": "{{(Speech.Now.Tongue == Tongue.Fr ? "fr" : "en")}}", "url": "http://localhost:2283", "publicUrl": "https://photos.exemple.fr",
+      "phase": "running", "message": "", "language": "{{(Speech.Now.Tongue == Tongue.Fr ? "fr" : "en")}}", "url": "http://localhost:2283", "publicUrl": "{{Say("https://photos.exemple.fr", "https://photos.example.com")}}",
       "addresses": ["http://192.168.1.20:2283"], "lanBlocked": false, "version": "{{Installed}}", "hostVersion": "0.1.0",
       "startedAt": "{{Now}}", "paused": null, "pausedUntil": null, "restartNeeded": false, "settingsChanges": 1,
       "machine": { "totalMb": 16383, "freeMb": 6120, "cpuPercent": 31.4 },
@@ -37,9 +37,9 @@ sealed class FakeHost : IHost
     """);
 
   /// Mêmes noms et mêmes formes que `host/src/settings.rs`.
-  public JsonObject Settings { get; private set; } = Parse("""
+  public JsonObject Settings { get; private set; } = Parse($$"""
     {
-      "web": { "port": 2283, "lan": true, "checkFirewall": true, "publicUrl": "https://photos.exemple.fr" },
+      "web": { "port": 2283, "lan": true, "checkFirewall": true, "publicUrl": "{{Say("https://photos.exemple.fr", "https://photos.example.com")}}" },
       "ports": { "postgres": 22832, "valkey": 22833, "ml": 22834 },
       "limits": { "cpuPercent": 25, "playbackPercent": 60, "minFreeMb": 1536, "minCommitMb": 2048, "minDiskMb": 5120, "maxHeavyMb": 4096, "window": null },
       "startup": { "startServer": true },
@@ -124,7 +124,7 @@ sealed class FakeHost : IHost
 
   static object Backups() => new
   {
-    folder = @"C:\Users\essai\AppData\Local\Immich Windows Edition\backups",
+    folder = Say(@"C:\Photothèque Immich\backups", @"C:\Immich library\backups"),
     items = new[]
     {
       new { name = "c", size = 48_200_000L, created = Now, reason = "manual", version = Installed },

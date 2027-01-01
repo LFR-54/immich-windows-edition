@@ -69,9 +69,10 @@ sealed class Captures(string folder, string? theme)
     window.Close();
   }
 
-  public async Task Run()
+  public async Task Run(string? chosen)
   {
-    var data = Directory.CreateTempSubdirectory("iwe-panneau-").FullName;
+    if (Directory.Exists(chosen)) throw new IOException($"{chosen} existe déjà");
+    var data = chosen is null ? Directory.CreateTempSubdirectory("iwe-panneau-").FullName : Directory.CreateDirectory(chosen).FullName;
     try
     {
       Directory.CreateDirectory(Path.Combine(data, "tmp", "installateur"));
