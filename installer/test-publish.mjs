@@ -1,4 +1,4 @@
-// node test-publish.mjs <dossier temporaire> <installateur local de test>
+// node test-publish.mjs <temporary folder> <local test installer>
 import assert from 'node:assert/strict';
 import { createHash, createPublicKey, verify } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
@@ -35,10 +35,10 @@ try {
   assert.equal(await hash(key), before);
 
   await copyFile(image, source);
-  await writeFile(notes, 'Lecture directe améliorée.\r\n');
+  await writeFile(notes, 'Direct playback improved.\r\n');
   const exposed = run(source, work, notes);
   assert.equal(exposed.status, 1);
-  assert.match(exposed.stderr, /Clé privée dans le dossier publié/);
+  assert.match(exposed.stderr, /Private key in the published folder/);
   const posted = run(source, dest, notes);
   assert.equal(posted.status, 0, posted.stderr);
   assert.equal(run(source, dest, notes).status, 0);
@@ -49,7 +49,7 @@ try {
   assert(check());
   const release = JSON.parse(data);
   assert.equal(release.version, '4.0.1.2');
-  assert.equal(release.notes, 'Lecture directe améliorée.');
+  assert.equal(release.notes, 'Direct playback improved.');
   assert.equal(release.file, file);
   assert.equal(release.sha256, await hash(join(dest, file)));
   assert.equal(release.sha256, await hash(source));
@@ -68,7 +68,7 @@ try {
   assert.equal(run(source, dest, notes).status, 1);
   assert.equal(await hash(join(dest, file)), release.sha256);
   assert.deepEqual(await readFile(join(dest, 'latest.json')), data);
-  console.log('ECDSA P-256 SPKI OK | 64 octets P1363 | altérations JSON, signature et EXE refusées | écrasement refusé');
+  console.log('ECDSA P-256 SPKI OK | 64 bytes P1363 | altered JSON, signature and EXE refused | overwriting refused');
 } finally {
   await rm(work, { recursive: true, force: true });
 }

@@ -36,27 +36,27 @@ const seen = {}, inventory = [], dependencies = [], npm = [], msys = new Map(), 
 const official = 'https://github.com/immich-app/immich/tree/v4.0.1';
 const items = {
   host: ['0.1.0', 'AGPL-3.0-only', 'host/Cargo.lock'],
-  node: ['26.15.1', 'MIT + tiers', 'https://nodejs.org/dist/v26.15.1/'],
-  server: ['4.0.1', 'AGPL-3.0 + tiers', official + '/server'],
-  build: ['4.0.1', 'AGPL-3.0 + tiers', official + '/web'],
-  postgres: ['19.0', 'PostgreSQL + tiers', 'https://www.enterprisedb.com/download-postgresql-binaries'],
+  node: ['26.15.1', 'MIT + third parties', 'https://nodejs.org/dist/v26.15.1/'],
+  server: ['4.0.1', 'AGPL-3.0 + third parties', official + '/server'],
+  build: ['4.0.1', 'AGPL-3.0 + third parties', official + '/web'],
+  postgres: ['19.0', 'PostgreSQL + third parties', 'https://www.enterprisedb.com/download-postgresql-binaries'],
   valkey: ['9.1.5', 'BSD-3-Clause + MSYS2', 'https://github.com/valkey-io/valkey/tree/9.1.5'],
   ffmpeg: ['8.1.3-2', 'GPL-3.0-or-later', 'https://github.com/jellyfin/jellyfin-ffmpeg/releases/tag/v8.1.3-2'],
-  ml: ['4.0.1', 'AGPL-3.0 + tiers', official + '/machine-learning'],
+  ml: ['4.0.1', 'AGPL-3.0 + third parties', official + '/machine-learning'],
 };
 const guide = join(top, '../docs/guide');
 if (opt.panel || existsSync(join(guide, 'index.html'))) {
   checkGuide([...walk(guide)]);
   items.guide = [ver, 'AGPL-3.0', 'docs/guide/'];
 }
-if (opt.panel) items.panel = [ver, 'AGPL-3.0 + tiers', 'panel/'];
+if (opt.panel) items.panel = [ver, 'AGPL-3.0 + third parties', 'panel/'];
 function* walk(root, prefix = '') {
   for (const dirent of readdirSync(join(root, prefix), { withFileTypes: true })) {
     const name = prefix + dirent.name;
-    if (dirent.isSymbolicLink()) throw Error('Lien interne interdit ' + name);
+    if (dirent.isSymbolicLink()) throw Error('Internal link not allowed ' + name);
     if (dirent.isDirectory()) yield* walk(root, name + '/');
     else if (dirent.isFile()) yield name;
-    else throw Error('Fichier spécial ' + name);
+    else throw Error('Special file ' + name);
   }
 }
 function select(part, name) {
@@ -70,14 +70,14 @@ function select(part, name) {
     case 'ffmpeg': return /^ff(mpeg|probe)\.exe$/.test(name);
     case 'valkey': return /^valkey-(server|cli|check-aof|check-rdb)\.exe$|^msys-[^/]+\.dll$/.test(name);
     case 'server':
-      if (/(?:^|\/)node_modules\/(?:@esbuild|esbuild|prettier)\/|\.map$/i.test(name)) throw Error('Outil de construction livré ' + name);
+      if (/(?:^|\/)node_modules\/(?:@esbuild|esbuild|prettier)\/|\.map$/i.test(name)) throw Error('Build tool shipped ' + name);
       return name !== 'PRET.txt';
     default: return true;
   }
 }
 function check(key, value) {
   seen[key] = value;
-  if (!opt.freeze && pinned[key] !== value) throw Error(`Mismatch ${key} : ${value}`);
+  if (!opt.freeze && pinned[key] !== value) throw Error(`Mismatch ${key}: ${value}`);
 }
 function row(name, version, license, source, hash) {
   return { name, version, license, source, sha256: hash };
@@ -89,7 +89,7 @@ function licence(src, dst) {
   if (!opt.freeze) copy(src, join(bundle, name));
 }
 if (!opt.freeze) {
-  if (existsSync(bundle)) throw Error('La destination doit être neuve.');
+  if (existsSync(bundle)) throw Error('The destination must be new.');
   mkdirSync(join(base, 'v8'), { recursive: true });
 }
 for (const [part, fields] of Object.entries(items)) {
@@ -112,33 +112,33 @@ for (const [part, fields] of Object.entries(items)) {
     if (part === 'ml' && name === 'python/python314.dll') dependencies.push(row('CPython', '3.14.11', 'PSF', 'https://www.python.org/ftp/python/3.14.11/', hash));
     if (part === 'server' && name === 'bundled-packages.json') {
       const packages = json(file);
-      if (!Array.isArray(packages) || !packages.length) throw Error('Aucun paquet intégré au serveur');
+      if (!Array.isArray(packages) || !packages.length) throw Error('No package bundled into the server');
       const notices = text(join(src, 'THIRD-PARTY-NOTICES.txt'));
       for (const pkg of packages) {
         if (!/^[a-f0-9]{64}$/.test(pkg.sha256) || !notices.includes('=== ' + pkg.name + ' ' + pkg.version + ' ===')) {
-          throw Error('Notice absente pour ' + pkg.name);
+          throw Error('Notice missing for ' + pkg.name);
         }
-        npm.push(row(pkg.name, pkg.version, pkg.license ?? 'voir notices',
+        npm.push(row(pkg.name, pkg.version, pkg.license ?? 'see notices',
           pkg.repository ?? 'https://registry.npmjs.org/' + pkg.name, pkg.sha256));
       }
     }
     if (part === 'server' && /(?:^|\/)node_modules\/(?:@[^/]+\/)?[^/]+\/package\.json$/.test(name)) {
       const pkg = json(file);
-      npm.push(row(pkg.name, pkg.version, pkg.license ?? 'voir paquet', pkg.repository?.url ?? pkg.repository ?? 'https://registry.npmjs.org/' + pkg.name, hash));
+      npm.push(row(pkg.name, pkg.version, pkg.license ?? 'see package', pkg.repository?.url ?? pkg.repository ?? 'https://registry.npmjs.org/' + pkg.name, hash));
     }
     if ((part === 'server' && name.includes('/@immich/native-core/') || part === 'valkey') && name.endsWith('.dll')) {
       msys.set(basename(name).toLowerCase(), hash);
     }
   }
-  if (!files.length) throw Error('Vide ' + part);
+  if (!files.length) throw Error('Empty ' + part);
   const hash = fingerprint(files);
   check(part, hash);
   inventory.push({ ...row(part, ...fields, hash), before, after, count: files.length });
-  console.log(`${part}: ${before} -> ${after} (${files.length} fichiers)`);
+  console.log(`${part}: ${before} -> ${after} (${files.length} files)`);
 }
 if (opt.panel) {
   const panel = resolve(opt.panel);
-  if (!statSync(join(panel, 'ImmichWindowsEditionPanel.exe')).isFile()) throw Error('Programme du panneau absent');
+  if (!statSync(join(panel, 'ImmichWindowsEditionPanel.exe')).isFile()) throw Error('Panel program missing');
   const libs = json(join(panel, 'ImmichWindowsEditionPanel.deps.json')).libraries;
   const packages = resolve(opt.nuget || process.env.NUGET_PACKAGES || 'C:/iwe/nuget');
   for (const [component, texts] of [
@@ -147,11 +147,11 @@ if (opt.panel) {
   ]) {
     const prefix = 'runtimepack.' + component + '/';
     const version = Object.keys(libs).find(key => key.startsWith(prefix))?.slice(prefix.length);
-    if (!/^10\.0\.\d+$/.test(version)) throw Error('Runtime autonome inconnu ' + component);
+    if (!/^10\.0\.\d+$/.test(version)) throw Error('Unknown self-contained runtime ' + component);
     const id = component.toLowerCase(), folder = join(packages, id, version);
     for (const text of texts) licence(join(folder, text), component + '/' + text + (text === 'LICENSE' ? '.txt' : ''));
     const packageFile = join(folder, id + '.' + version + '.nupkg');
-    dependencies.push(row(component, version, 'MIT + tiers', 'https://www.nuget.org/packages/' + component + '/' + version, digest(packageFile)));
+    dependencies.push(row(component, version, 'MIT + third parties', 'https://www.nuget.org/packages/' + component + '/' + version, digest(packageFile)));
   }
 }
 for (const name of walk(join(top, 'licences'))) licence(join(top, 'licences', name), name);
@@ -182,7 +182,7 @@ for (const folder of readdirSync(pac).sort()) {
     licence(join(opt.msys,path), 'MSYS2/' + pkg + '/' + path.split('/share/licenses/')[1]);
   }
 }
-for (const [dll,hash] of msys) dependencies.push(row(dll,'à qualifier','à qualifier','à qualifier',hash));
+for (const [dll,hash] of msys) dependencies.push(row(dll,'to be identified','to be identified','to be identified',hash));
 const wheels = join(top, '../ml/wheels.json');
 licence(wheels,'wheels.json');
 for (const [name,[url,hash]] of Object.entries(json(wheels))) {
@@ -190,7 +190,7 @@ for (const [name,[url,hash]] of Object.entries(json(wheels))) {
   const [pkg,version] = name.split('-');
   const path = join(stage,'ml/python/Lib',pkg+'-'+version+'.dist-info/METADATA');
   const meta = existsSync(path) ? text(path) : '';
-  dependencies.push(row(pkg,version,meta.match(/^License(?:-Expression)?: (.+)$/mi)?.[1] ?? 'voir .dist-info',url,hash));
+  dependencies.push(row(pkg,version,meta.match(/^License(?:-Expression)?: (.+)$/mi)?.[1] ?? 'see .dist-info',url,hash));
 }
 check('licences', fingerprint(blobs));
 npm.sort((a,b) => sorted([a.name + a.sha256],[b.name + b.sha256]));
@@ -198,7 +198,7 @@ const noticesJson = JSON.stringify({ inventory, dependencies, npm },null,2)+'\n'
 check('inventaire',sha(JSON.stringify({ dependencies, npm })));
 if (opt.freeze) put(opt.lock, JSON.stringify(seen,null,2)+'\n');
 else {
-  for (const key of Object.keys(pinned)) if (!(key in seen)) throw Error('Absent '+key);
+  for (const key of Object.keys(pinned)) if (!(key in seen)) throw Error('Missing '+key);
   put(join(notices,'inventaire.json'), noticesJson);
 }
-console.log('DLL sans correspondance exacte avec la base locale MSYS2', [...msys.keys()]);
+console.log('DLLs without an exact match in the local MSYS2 database', [...msys.keys()]);

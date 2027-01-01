@@ -126,7 +126,7 @@ try:
                     snap(h, 'message')
                     print(mode, 'message', ascii(low)[:300], flush=True)
                     post(ok, 245, 0, 0)
-                    # Un installateur d'avant la 4.0.1.6 ne sait pas lire ce numéro : il refuse aussi, sans dire pourquoi.
+                    # An installer from before 4.0.1.6 cannot read this number: it refuses too, without saying why.
                     reason = 'impossible de vérifier' if '-4.0.1-' in filename.name else 'plus récente'
                     assert mode == 'refusal' and reason in low, low
                     seen.add('refused')
@@ -167,22 +167,22 @@ try:
                     stream.seek(max(0,log.stat().st_size-2048))
                     tail=stream.read(2048)
             if b'PrepareToInstall failed:' in tail:
-                snap(h,'erreur')
+                snap(h,'error')
                 post(h,16,0,0)
                 wait(pi.process,10000)
                 raise RuntimeError('PrepareToInstall failed')
-            if 'accepte' in low or 'agreement' in low: key='1-licence'
-            elif 'photothèque' in low or 'dossier des données' in low: key='2-dossiers'
+            if 'accepte' in low or 'agreement' in low: key='1-license'
+            elif 'photothèque' in low or 'dossier des données' in low: key='2-folders'
             elif any(classname(t).lower().endswith('checklistbox') for t in children):key='3-options'
-            elif any(t.lower() in ('terminer','finish') for _,t in buttons):key='5-fin'
+            elif any(t.lower() in ('terminer','finish') for _,t in buttons):key='5-finish'
             elif any('progressbar' in classname(t).lower() for t in children):key='4-installation'
-            else: key='autre'
+            else: key='other'
             if key not in seen:
                 time.sleep(.28)
                 snap(h,key)
                 print(key,cls,ascii([t for _,t in buttons])[:140],flush=True)
                 seen.add(key)
-            if key=='1-licence':
+            if key=='1-license':
                 accept=next((x for x,t in buttons if 'accepte' in t.lower() and 'pas' not in t.lower()),None)
                 if accept:post(accept,245,0,0)
             if key in clicked:continue

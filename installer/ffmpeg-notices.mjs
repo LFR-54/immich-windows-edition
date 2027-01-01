@@ -1,7 +1,7 @@
-// Avis de droits des bibliothèques liées dans ffmpeg.exe et ffprobe.exe. Jellyfin livre les deux programmes sans eux.
-//   node ffmpeg-notices.mjs   relit chaque licence à la version liée et écrit licences/ffmpeg-tiers.txt
-// Les versions sont celles des recettes du dossier msys2 de jellyfin-ffmpeg. À revoir quand il change.
-// Les bibliothèques GPL et LGPL sont dans SOURCES.md, avec leurs sources.
+// Copyright notices of the libraries linked into ffmpeg.exe and ffprobe.exe. Jellyfin ships both programs without them.
+//   node ffmpeg-notices.mjs   reads each license at the linked version and writes licences/ffmpeg-tiers.txt
+// The versions are those of the recipes in the msys2 folder of jellyfin-ffmpeg. To be reviewed when it changes.
+// The GPL and LGPL libraries are in SOURCES.md, with their sources.
 import { writeFileSync } from 'node:fs';
 
 const github = (repository, tag, ...files) => files.map((file) => `https://raw.githubusercontent.com/${repository}/${tag}/${file}`);
@@ -12,7 +12,7 @@ const list = [
   ['Brotli 1.2.0', github('google/brotli', 'v1.2.0', 'LICENSE')],
   ['bzip2 1.0.8', github('libarchive/bzip2', 'bzip2-1.0.8', 'LICENSE')],
   ['dav1d 1.5.4', github('videolan/dav1d', '1.5.4', 'COPYING')],
-  ['FDK AAC, variante Fedora, sans HE-AAC ni HE-AAC v2, 9896ddc', gitlab('gitlab.freedesktop.org', 'wtaymans/fdk-aac-stripped', '9896ddc0d08bb3f764f01d5e372bec1c068ad8f5', 'NOTICE')],
+  ['FDK AAC, Fedora variant, without HE-AAC or HE-AAC v2, 9896ddc', gitlab('gitlab.freedesktop.org', 'wtaymans/fdk-aac-stripped', '9896ddc0d08bb3f764f01d5e372bec1c068ad8f5', 'NOTICE')],
   ['Fontconfig 2.17.1', gitlab('gitlab.freedesktop.org', 'fontconfig/fontconfig', '2.17.1', 'COPYING')],
   ['FreeType 2.14.3', github('freetype/freetype', 'VER-2-14-3', 'docs/FTL.TXT')],
   ['glslang', github('KhronosGroup/glslang', vulkan, 'LICENSE.txt')],
@@ -46,7 +46,7 @@ async function read(url) {
   const answer = await fetch(url);
   if (!answer.ok || /text\/html/.test(answer.headers.get('content-type'))) throw Error(`${url} : ${answer.status}`);
   const text = (await answer.text()).replaceAll('\r\n', '\n');
-  // Un en-tête de code ne porte ses droits que dans son premier commentaire.
+  // A source header only carries its copyright in its first comment.
   return (url.endsWith('.h') ? /\/\*[^]*?\*\//.exec(text)[0] : text).trim();
 }
 
@@ -55,13 +55,13 @@ const parts = await Promise.all(list.map(async ([name, urls]) => {
   const texts = await Promise.all(urls.map((url) => read(url).catch((error) => void missing.push(error.message))));
   return `=== ${name} ===\n${urls.join('\n')}\n\n${texts.join('\n\n')}\n`;
 }));
-if (missing.length) throw Error(`Licences introuvables :\n${missing.join('\n')}`);
-writeFileSync(new URL('licences/ffmpeg-tiers.txt', import.meta.url), `Bibliothèques liées dans ffmpeg.exe et ffprobe.exe
+if (missing.length) throw Error(`Licenses not found:\n${missing.join('\n')}`);
+writeFileSync(new URL('licences/ffmpeg-tiers.txt', import.meta.url), `Libraries linked into ffmpeg.exe and ffprobe.exe
 
-Ces programmes sont ceux que publie Jellyfin, sans changement. Les bibliothèques GPL et LGPL qu'ils contiennent
-sont dans SOURCES.md, avec l'adresse de leurs sources.
+These programs are those published by Jellyfin, unchanged. The GPL and LGPL libraries they contain
+are in SOURCES.md, with the address of their sources.
 
 This software is based in part on the work of the FreeType Project.
 
 ${parts.join('\n\n')}`);
-console.log(list.length, 'bibliothèques');
+console.log(list.length, 'libraries');

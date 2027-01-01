@@ -5,7 +5,7 @@ param(
   [Parameter(Mandatory)][string]$Photo,
   [string]$Compiler = 'C:\iwe\tools\inno',
   [string]$Python = 'C:\iwe\astra\embed\python.exe',
-  # Programme déjà livré, d'où partira la mise à jour. Sans lui, les trois versions ont le même contenu.
+  # Program already delivered, from which the update will start. Without it, the three versions have the same content.
   [string]$Previous,
   [switch]$Reuse,
   [switch]$SkipCaptures
@@ -35,25 +35,25 @@ foreach ($Entry in $Hashes.PSObject.Properties) {
 & $Node "$PSScriptRoot\test-paths.mjs" $Work "$Bundle\ImmichWindowsEdition.exe"
 if ($LASTEXITCODE) { throw 'Path checks failed.' }
 if (!$Reuse) {
-  # La version livrée s'installe avec son propre installateur, tiré des sources qui l'accompagnent.
+  # The delivered version installs with its own installer, taken from the sources that come with it.
   if ($Previous) {
     $Archive = Get-ChildItem -LiteralPath "$Previous\licences" -Filter '*-sources.zip'
     Expand-Archive -LiteralPath $Archive.FullName -DestinationPath "$Work\precedent"
   }
-  # Ensemble : chacune ne compresse que sur un cœur.
+  # Together: each one only compresses on one core.
   $Compilations = foreach ($Number in 1,2,3) {
     $From, $Source, $Script, $Name = $Bundle, $Release, "$PSScriptRoot\setup.iss", "4.0.1.$Number"
     if ($Number -eq 1 -and $Previous) {
       $From, $Source = $Previous, (Get-ChildItem -LiteralPath "$Previous\versions" -Directory).Name
       $Script = (Get-ChildItem -LiteralPath "$Work\precedent\installer" -Filter '*.iss').FullName
-      # Son numéro garde son écriture : 4.0.1-5 et avant, 4.0.1.6 et après.
+      # Its number keeps its spelling: 4.0.1-5 and before, 4.0.1.6 and after.
       if ($Source -match '-\d+$') { $Name = '4.0.1-1' }
     }
     $Settings = @('/Q', '/DTrialBuild', "/DSourceRelease=$Source", "/DRelease=$Name", "/DBundle=$From", "/DOutput=$Work")
     if ($Number -eq 3) { $Settings += '/DBrokenBuild' }
     $Line = ($Settings + $Script | ForEach-Object { '"' + $_ + '"' }) -join ' '
     $Compilation = Start-Process "$Compiler\ISCC.exe" -ArgumentList $Line -WindowStyle Hidden -PassThru
-    # Sans cette lecture, PowerShell 5.1 ne rend pas le code de sortie.
+    # Without this read, PowerShell 5.1 does not return the exit code.
     $null = $Compilation.Handle
     $Compilation
   }

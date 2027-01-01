@@ -1,7 +1,7 @@
-Bibliothèques liées dans ffmpeg.exe et ffprobe.exe
+Libraries linked into ffmpeg.exe and ffprobe.exe
 
-Ces programmes sont ceux que publie Jellyfin, sans changement. Les bibliothèques GPL et LGPL qu'ils contiennent
-sont dans SOURCES.md, avec l'adresse de leurs sources.
+These programs are those published by Jellyfin, unchanged. The GPL and LGPL libraries they contain
+are in SOURCES.md, with the address of their sources.
 
 This software is based in part on the work of the FreeType Project.
 

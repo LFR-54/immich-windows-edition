@@ -1,5 +1,5 @@
 ﻿#ifndef Release
-  ; Le numéro de la version ne s'écrit qu'à un endroit.
+  ; The version number is written in one place only.
   #define ReleaseFile FileOpen(SourcePath + "release.txt")
   #define Release Trim(FileRead(ReleaseFile))
   #expr FileClose(ReleaseFile)
@@ -7,8 +7,8 @@
 #ifndef Style
   #define Style "dynamic"
 #endif
-; Jusqu'à la 4.0.1.3, le programme s'appelait autrement. L'identifiant ne change pas : c'est par lui que Windows
-; reconnaît une installation à mettre à jour.
+; Up to 4.0.1.3, the program had another name. The identifier does not change: it is how Windows
+; recognizes an installation to update.
 #ifdef TrialBuild
   #define Product "Immich Windows Edition Essai"
   #define Former "Vitrine Essai"
@@ -55,11 +55,11 @@ MinVersion=10.0.22000
 WizardStyle=modern {#Style} windows11
 WizardSizePercent=115
 SetupIconFile=..\host\assets\app.ico
-; Le logo d'Immich, sur fond transparent : les mêmes images servent en clair et en sombre.
-WizardImageFile=images\grande.png
-WizardImageFileDynamicDark=images\grande.png
-WizardSmallImageFile=images\petite.png
-WizardSmallImageFileDynamicDark=images\petite.png
+; The Immich logo, on a transparent background: the same images are used in light and dark.
+WizardImageFile=images\large.png
+WizardImageFileDynamicDark=images\large.png
+WizardSmallImageFile=images\small.png
+WizardSmallImageFileDynamicDark=images\small.png
 UninstallDisplayIcon={app}\{#Program}.exe
 LicenseFile={#Bundle}\licences\AGPL-3.0.txt
 CloseApplications=no
@@ -73,7 +73,7 @@ LZMAUseSeparateProcess=no
 UsePreviousLanguage=yes
 UsePreviousTasks=yes
 SetupLogging=no
-; Aucune association de fichiers : c'est ainsi que l'Explorateur relit les icônes, sinon il garde les anciennes.
+; No file association: this is how File Explorer reads the icons again, otherwise it keeps the old ones.
 ChangesAssociations=yes
 UninstallFilesDir={app}\setup
 ShowLanguageDialog=no
@@ -131,6 +131,7 @@ Name: startup; Description: "{cm:Startup}"
 Name: desktopicon; Description: "{cm:Desktop}"; Flags: unchecked
 
 [InstallDelete]
+Type: files; Name: "{app}\licences\LISEZ-MOI.txt"
 #if FileExists(Bundle + "\panel\" + Program + "Panel.exe")
 Type: filesandordirs; Name: "{app}\panel"; Check: ReplacingFiles
 #endif
@@ -141,7 +142,7 @@ Type: filesandordirs; Name: "{app}\guide"; Check: ReplacingFiles
 [Files]
 Source: "{#Bundle}\versions\{#SourceRelease}\node\node.exe"; Flags: dontcopy solidbreak
 Source: "setup.mjs"; Flags: dontcopy
-; Posé avant tout le reste, retiré par « commit » : sa présence est celle d'une copie interrompue.
+; Placed before everything else, removed by "commit": its presence is that of an interrupted copy.
 Source: "copie.txt"; DestDir: "{app}\setup"; Flags: ignoreversion
 Source: "setup.mjs"; DestDir: "{app}\setup"; Flags: ignoreversion
 Source: "{#Bundle}\{#Program}.exe"; DestDir: "{app}"; DestName: "{#Program}.new"; Flags: ignoreversion
@@ -163,7 +164,7 @@ Name: "{autodesktop}\{#Product}"; Filename: "{app}\{#Program}.exe"; Tasks: deskt
 [Registry]
 Root: HKCU; Subkey: "{#Run}"; ValueType: string; ValueName: "{#Product}"; ValueData: """{app}\{#Program}.exe"" --background"; Tasks: startup; Check: ApplyStartup; Flags: uninsdeletevalue
 Root: HKCU; Subkey: "{#Run}"; ValueType: none; ValueName: "{#Product}"; Tasks: not startup; Check: ApplyStartup; Flags: deletevalue
-; Coché ici, il démarre, même désactivé auparavant dans le Gestionnaire des tâches.
+; Checked here, it starts, even if it was turned off before in Task Manager.
 Root: HKCU; Subkey: "{#Approved}"; ValueType: none; ValueName: "{#Product}"; Tasks: startup; Check: ApplyStartup; Flags: deletevalue dontcreatekey
 Root: HKCU; Subkey: "{#Run}"; ValueType: string; ValueName: "{#Product}"; ValueData: """{app}\{#Program}.exe"" --background"; Check: CarryStartup; Flags: uninsdeletevalue
 
@@ -195,15 +196,15 @@ function GetVolumeInformation(Path: String; Volume: Integer; Size: Cardinal;
 function SetEnvironment(Name, Value: String): Boolean;
   external 'SetEnvironmentVariableW@kernel32.dll stdcall';
 
-// Une mise à jour sans interaction conserve le choix actuel du panneau,
-// même si l'option cochée dans le premier assistant était différente.
+// An update without interaction keeps the current choice of the panel,
+// even if the option checked in the first wizard was different.
 function ApplyStartup: Boolean;
 begin
   Result := not (WizardSilent and ExistingInstall);
 end;
 
-// Vrai si l'ancien programme est le nôtre : Windows le montre comme tel, ou notre raccourci du menu Démarrer l'ouvre. Un
-// fichier du même nom ne suffit pas, il peut appartenir à l'utilisateur.
+// True if the old program is ours: Windows shows it as such, or our Start menu shortcut opens it. A
+// file with the same name is not enough, it may belong to the user.
 function IsFormerInstall: Boolean;
 var
   Icon, Shortcut: String;
@@ -221,8 +222,8 @@ begin
   end;
 end;
 
-// Retire ce qui porte l'ancien nom, une fois le nouveau programme en place : une copie interrompue laisse ainsi une
-// installation qui s'ouvre encore. Le raccourci du menu en dernier, puisqu'il prouve ce qui reste à retirer.
+// Removes what carries the old name, once the new program is in place: an interrupted copy thus leaves an
+// installation that still opens. The menu shortcut goes last, since it proves what is left to remove.
 procedure ForgetFormer;
 begin
   if not FormerInstall then Exit;
@@ -233,13 +234,13 @@ begin
   DeleteFile(ExpandConstant('{autoprograms}\{#Former}.lnk'));
 end;
 
-// Sans interaction, le démarrage avec Windows reste comme l'utilisateur l'avait laissé.
+// Without interaction, the start with Windows stays as the user left it.
 function CarryStartup: Boolean;
 begin
   Result := FormerStartup and not ApplyStartup;
 end;
 
-// Le Gestionnaire des tâches garde l'inscription et la désactive ailleurs : un premier octet impair.
+// Task Manager keeps the registration and turns it off elsewhere: an odd first byte.
 function StartsWithWindows(Name: String): Boolean;
 var
   Approval: AnsiString;
@@ -249,8 +250,8 @@ begin
     Result := (Ord(Approval[1]) and 1) = 0;
 end;
 
-// Les cases montrent ce qui est, et non ce qui fut coché la première fois : l'utilisateur a pu désactiver le démarrage ou
-// supprimer le raccourci depuis. Sans interaction, le raccourci suit la même règle.
+// The boxes show what is, and not what was checked the first time: the user may have turned off the start or
+// deleted the shortcut since. Without interaction, the shortcut follows the same rule.
 procedure CurPageChanged(CurPageID: Integer);
 var
   Startup, Desktop: String;
@@ -272,13 +273,13 @@ begin
   if FormerInstall and not FileExists(Result) then Result := AppDir + '\Vitrine.exe';
 end;
 
-// Les réglages ne s'écrivent qu'une fois changés : c'est à sa base de données qu'une photothèque se reconnaît.
+// The settings are only written once changed: a library is recognized by its database.
 function IsLibrary(Path: String): Boolean;
 begin
   Result := FileExists(Path + '\db\PG_VERSION');
 end;
 
-// Une photothèque gardée après une désinstallation peut porter l'ancien nom.
+// A library kept after an uninstall can have the old name.
 function DefaultData: String;
 var
   Older: String;
@@ -288,7 +289,7 @@ begin
   if IsLibrary(Older) and not IsLibrary(Result) then Result := Older;
 end;
 
-// PrepareToInstall a vérifié l'ancienne installation et attendu la fin du panneau.
+// PrepareToInstall has checked the old installation and waited for the end of the panel.
 function ReplacingFiles: Boolean;
 begin
   Result := FileExists(AppDir + '\install.json');
@@ -328,7 +329,7 @@ begin
   Result := Exec(Node, Args, ExtractFileDir(Node), SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0);
 end;
 
-// Sans programme, plus rien ne tourne : une installation abîmée doit pouvoir se réparer ou se retirer.
+// Without a program, nothing runs any more: it must be possible to repair or remove a damaged installation.
 function Host(Command: String): Boolean;
 var
   Code: Integer;
@@ -337,7 +338,7 @@ begin
     SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0);
 end;
 
-// Jusqu'à la 4.0.1.4, une fenêtre ouverte au mauvais moment retenait le serveur, qui n'entendait plus « quit ».
+// Up to 4.0.1.4, a window open at the wrong moment held the server back, and it no longer heard "quit".
 procedure ClosePanel;
 var
   Service, Panels, Panel: Variant;
@@ -477,7 +478,7 @@ begin
   Code := ReadState('check', Size);
   if Code <> 0 then begin Result := Problem(Code); Exit; end;
   if not DiskOK(DataDir) then begin Result := CustomMessage('DriveError'); Exit; end;
-  // Lu avant toute copie : l'assistant inscrit ensuite le nouveau programme à la place de l'ancien.
+  // Read before any copy: the wizard then registers the new program in place of the old one.
   FormerInstall := FileExists(AppDir + '\install.json') and IsFormerInstall;
   FormerStartup := FormerInstall and StartsWithWindows('{#Former}');
   if not FileExists(AppDir + '\install.json') then Exit;

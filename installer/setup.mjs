@@ -15,7 +15,7 @@ const former = 'Vitrine.exe';
 // The first five releases were written 4.0.1-5: one of them may be the version installed.
 const shape = /^\d+\.\d+\.\d+[.-]\d+$/;
 function ordinary(path, directory, optional = false) {
-  // existsSync suit le lien et peut manquer une jonction dont la cible est indisponible.
+  // existsSync follows the link and can miss a junction whose target is unavailable.
   const stat = lstatSync(path, { throwIfNoEntry: !optional });
   if (!stat && optional) return;
   if (stat.isSymbolicLink() || (directory ? !stat.isDirectory() : !stat.isFile())) stop(13);
@@ -103,15 +103,15 @@ try {
   const copying = join(root, 'setup', 'copie.txt');
   if (op === 'inspect' || op === 'check' || op === 'commit') {
     if (!shape.test(version)) stop(11);
-    // Une mise à jour en attente ou à l'essai cède la place à une plus récente. Si l'essai avait commencé, l'hôte remet
-    // d'abord la version et la base d'avant, puis prend celle-ci.
+    // An update that is pending or on trial gives way to a more recent one. If the trial had started, the host first
+    // puts back the version and the database from before, then takes this one.
     if (existing && compare(version, install.pending ?? install.current) < 0) stop(10);
     if (op !== 'commit') {
-      // Ne jamais supprimer un dossier préexistant qui ne provient pas de l'installation.
-      // L'assistant efface les anciennes DLL du panneau après quit, avant de déposer les nouvelles.
+      // Never delete an existing folder that does not come from the installation.
+      // The wizard erases the old DLLs of the panel after quit, before placing the new ones.
       for (const file of [program + '.exe', program + '.new', former]) ordinary(join(root, file), false, true);
       ordinary(join(root, 'versions'), true, true);
-      // Écrit par la copie, donc après ce contrôle, et retiré par « commit » : ces dossiers sont alors les nôtres.
+      // Written by the copy, so after this check, and removed by "commit": these folders are then ours.
       ordinary(join(root, 'setup'), true, true);
       const interrupted = !!ordinary(copying, false, true) && readFileSync(copying, 'utf8').startsWith('Immich Windows Edition');
       for (const name of ['panel', 'guide', 'setup', 'licences', join('versions', version)]) {
@@ -136,7 +136,7 @@ try {
       const staged = join(root, program + '.new');
       ordinary(staged,false);
       publish(staged,join(root, program + '.exe'));
-      // Un essai interrompu revient d'abord à la version d'avant : c'est d'elle que l'on part.
+      // An interrupted trial first goes back to the version from before: that is the one we start from.
       const pending = (install.trial ? install.previous : install.current) === version ? undefined : version;
       if (!existing) atomic(manifest, { current: version, data: dir });
       else if (install.pending !== pending) atomic(manifest, { ...install, pending });
