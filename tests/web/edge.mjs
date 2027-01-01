@@ -13,13 +13,13 @@ export async function until(fn, seconds = 30, interval = 200) {
     try { const result = await fn(); if (result) return result; } catch (e) { error = e; }
     await sleep(interval);
   }
-  throw error ?? Error('Délai dépassé');
+  throw error ?? Error('Timed out');
 }
 export async function edge(exe, folder, { largeFiles = false, locale = 'en-US' } = {}) {
   const profile = resolve(folder, 'edge-' + randomUUID());
   mkdirSync(profile);
-  // Pour éviter toute interception du corps des envois volumineux, fermer
-  // toute connexion hors bouclage sur un proxy local sans lecture ni retransmission.
+  // To avoid any interception of the body of large uploads, close
+  // any connection outside the loopback on a local proxy, without reading or forwarding.
   let reject;
   if (largeFiles) {
     reject = createServer(socket => socket.destroy());
@@ -44,7 +44,7 @@ export async function edge(exe, folder, { largeFiles = false, locale = 'en-US' }
   let ws;
   try {
     const [port,path] = await until(() => {
-      if (child.exitCode != null) throw Error('Edge a quitté');
+      if (child.exitCode != null) throw Error('Edge has quit');
       const [port,path] = readFileSync(join(profile,'DevToolsActivePort'),'utf8').trim().split(/\r?\n/);
       if (/^\d+$/.test(port) && path?.startsWith('/devtools/browser/')) return [port,path];
     },150);
@@ -65,7 +65,7 @@ export async function edge(exe, folder, { largeFiles = false, locale = 'en-US' }
     else p.ok(result);
   };
   ws.onclose = () => {
-    for (const p of pending.values()) { clearTimeout(p.timer); p.fail(Error('CDP déconnecté')); }
+    for (const p of pending.values()) { clearTimeout(p.timer); p.fail(Error('CDP disconnected')); }
     pending.clear();
   };
   const call = (method,params={},sessionId) => new Promise((ok,fail) => {
@@ -75,7 +75,7 @@ export async function edge(exe, folder, { largeFiles = false, locale = 'en-US' }
     if (ws.readyState !== WebSocket.OPEN) {
       clearTimeout(timer);
       pending.delete(id);
-      return fail(Error('CDP déconnecté'));
+      return fail(Error('CDP disconnected'));
     }
     ws.send(JSON.stringify({ id, method, params, sessionId }));
   });

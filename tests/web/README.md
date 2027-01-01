@@ -1,71 +1,71 @@
-# Parcours Edge
+# Journeys in Edge
 
-Le banc ouvre Microsoft Edge sans fenêtre avec un profil neuf sous le dossier de travail. La connexion DevTools utilise le WebSocket de Node. Les paramètres du serveur sont écrits avant son démarrage et les ports sont choisis sur la boucle locale. Il faut un programme assemblé, Node 26, le corpus Immich de test, une vidéo HEVC de test et un dossier neuf sur NTFS.
-
-```powershell
-node .\tests\web\parcours.mjs C:\travail\Programme C:\travail\web-1 C:\corpus\test-assets C:\corpus\4k-hevc.mp4
-```
-
-Le mode courant utilise une bibliothèque externe locale avec des copies des six fichiers. Le banc désactive la conversion persistante et active la diffusion à la demande dans sa propre instance. On peut indiquer le chemin de `msedge.exe` en dernier argument. Aucune installation de pilote dans ces scripts.
-
-Pour le profil distant, fournir le chemin absolu de Python 3 dans `VITRINE_TEST_PYTHON` et ajouter `--remote`. Le banc associe la lettre libre `R:` au sous-dossier temporaire `subst-vitrine` après démarrage des rôles et la libère à la fin. Il refuse de remplacer une lettre existante. Il utilise un vrai dossier local pour tester les décisions du serveur, sans reproduire les caches ni les délais d’un fournisseur.
-
-Le banc crée le compte, se connecte et envoie un JPEG depuis la page. Il attend les vignettes dans la chronologie, vérifie les dimensions des images de la visionneuse, recherche par nom, ouvre la carte et vérifie la réponse des marqueurs. Le trafic des pages est limité à la boucle locale. Le style cartographique distant est donc bloqué et sa requête est consignée. La présence du canevas et le succès de l’API ne prouvent pas le rendu du fond de carte.
-
-Pour la vidéo, le contrôle porte sur l’élément du lecteur, la position, les dimensions décodées, les réponses HTTP et le niveau choisi. Le test H.264 vérifie l’absence de manifeste HLS. Le test HEVC accepte la lecture native si le navigateur la prend en charge. En local, l’analyse complète des paquets fournit un index et le lecteur peut utiliser HLS. L’album et le lien sont créés par l’API. Leur ouverture et la lecture utilisent un contexte distinct, sans les cookies du propriétaire.
-
-Les résultats se trouvent dans `rapport.json` et dans les captures PNG. Inspecter les requêtes annulées, les blocages volontaires et les erreurs de console, y compris si le programme rend 0. Le rapport retire les paramètres d’URL et la clé de partage des chemins. Le profil de navigateur, les bases et les journaux contiennent des données de test sensibles. Les garder hors du dépôt.
-
-## Le guide de mise en place
-
-[guide.mjs](guide.mjs) suit la mise en place d'un serveur dans Edge, en français : comptes, bibliothèque externe, album partagé, lien protégé puis coupé, restauration. Il copie ensuite les photos et remonte une seconde installation à partir de cette copie. À relancer après toute modification des pages d'Immich. Le dernier argument, facultatif, reçoit trois images. Le banc crée `C:\Photos` et l'efface ; il refuse de démarrer si ce dossier existe.
+The bench opens Microsoft Edge without a window, with a new profile under the work folder. The DevTools connection uses Node's WebSocket. The server settings are written before it starts and the ports are chosen on the loopback interface. It needs an assembled program, Node 26, the Immich test corpus, a test HEVC video and a new folder on NTFS.
 
 ```powershell
-node .\tests\web\guide.mjs C:\travail\Programme C:\travail\guide-1 C:\corpus\test-assets docs\images
+node .\tests\web\journey.mjs C:\work\Program C:\work\web-1 C:\corpus\test-assets C:\corpus\4k-hevc.mp4
 ```
 
-## Mesure séparée de FFmpeg
+The usual mode uses a local external library with copies of the six files. The bench turns off persistent conversion and turns on on-demand streaming in its own instance. The path of `msedge.exe` can be given as the last argument. These scripts install no driver.
 
-Sous Windows x64, avec Python 3.14 et `ffprobe.exe` à côté de `ffmpeg.exe`, exécuter dans un Job limité à la charge voulue.
+For the remote profile, give the absolute path of Python 3 in `VITRINE_TEST_PYTHON` and add `--remote`. The bench assigns the free letter `R:` to the temporary subfolder `subst-vitrine` once the roles are running, and releases it at the end. It refuses to replace an existing letter. It uses a real local folder to test the decisions of the server, without reproducing the caches or delays of a provider.
+
+The bench creates the account, signs in and uploads a JPEG from the page. It waits for the thumbnails in the timeline, checks the size of the images in the viewer, searches by name, opens the map and checks the answer of the markers. The traffic of the pages is limited to the loopback interface. The remote map style is therefore blocked and its request is recorded. The presence of the canvas and the success of the API do not prove that the base map is drawn.
+
+For video, the check covers the player element, the position, the decoded size, the HTTP answers and the quality chosen. The H.264 test makes sure that there is no HLS manifest. The HEVC test accepts native playback if the browser supports it. Locally, the complete analysis of the packets provides an index and the player can use HLS. The album and the link are created through the API. They are opened and played in a separate context, without the owner's cookies.
+
+The results are in `report.json` and in the PNG screenshots. Look at the cancelled requests, the deliberate blocks and the console errors, even if the program returns 0. The report removes the URL parameters and the sharing key from the paths. The browser profile, the databases and the logs contain sensitive test data. Keep them out of the repository.
+
+## The setup guide
+
+[guide.mjs](guide.mjs) follows the setup of a server in Edge, in French: accounts, external library, shared album, protected and then removed link, restore. It then copies the photos and builds a second installation from that copy. Run it again after any change to the pages of Immich. The last argument, optional, receives three images. The bench creates `C:\Photos` and erases it; it refuses to start if this folder exists.
 
 ```powershell
-python -I -B .\tests\web\mesure-video.py C:\travail\ffmpeg\ffmpeg.exe C:\corpus\4k-hevc.mp4 C:\travail\mesure-1
+node .\tests\web\guide.mjs C:\work\Program C:\work\guide-1 C:\corpus\test-assets docs\images
 ```
 
-Le programme relève le pic de mémoire privée engagée de chaque FFmpeg et le maximum de son ensemble résident, puis compare les empreintes des mêmes images 720p non compressées. L’écart entre paquets reçus et images sorties est un indicateur du travail en vol. Le nombre de surfaces allouées par le décodeur ne se déduit pas de cette seule valeur.
+## Measuring FFmpeg on its own
 
-## Onze fichiers de prise de vue
-
-Ce parcours exige des originaux autorisés sur NTFS, une copie de travail du programme, Python Windows x64 et un dossier neuf sur C:. Aucun fichier privé ne fait partie du dépôt. Le corpus comprend un DNG, quatre JPEG, trois RW2 et trois MOV. La liste triée doit suivre l’ordre de `corpus-prive.py`. La première vidéo sert aussi au test de diffusion à la volée. Ne pas substituer un dossier de photos complet au corpus de onze éléments.
+On Windows x64, with Python 3.14 and `ffprobe.exe` next to `ffmpeg.exe`, run it in a job limited to the desired load.
 
 ```powershell
-$env:VITRINE_TEST_PYTHON = 'C:\outils\python.exe'
-& $env:VITRINE_TEST_PYTHON -I -B .\tests\web\corpus-prive.py copier A:\corpus-autorise C:\essai\copies
-node .\tests\web\medias.mjs C:\essai\Programme C:\essai\parcours C:\essai\copies\Photos
-& $env:VITRINE_TEST_PYTHON -I -B .\tests\web\corpus-prive.py verifier A:\corpus-autorise C:\essai\copies
+python -I -B .\tests\web\measure-video.py C:\work\ffmpeg\ffmpeg.exe C:\corpus\4k-hevc.mp4 C:\work\measure-1
 ```
 
-Le dossier parent `C:\essai` doit déjà exister. Le premier script refuse les points de réanalyse dans les chemins du corpus, attribue des noms neutres aux copies et vérifie leur empreinte SHA-256. Exécuter le dernier contrôle même si Edge ou le programme s’arrête en erreur. Après examen visuel et vérification, supprimer les dossiers d’essai, y compris les profils Edge, la base, les journaux, les captures, les fichiers convertis, les copies et leurs empreintes. Le banc ne supprime aucun répertoire automatiquement. Si le banc a été tué brutalement, vérifier la lettre temporaire et n’appeler `server/tools/subst-test.py detach` qu’avec le dossier `subst-vitrine` de cet essai.
+The program records the peak of private committed memory of each FFmpeg and the maximum of its resident set, then compares the digests of the same uncompressed 720p images. The gap between packets received and images produced indicates the work in flight. The number of surfaces allocated by the decoder cannot be deduced from this value alone.
 
-Le banc crée un compte par l’API avant de se connecter à la page d’Immich. Il garde les réglages de conversion de la version livrée. La carte et le géocodage inverse sont désactivés pour ces essais. Le bouton d’envoi ouvre le sélecteur d’Edge pour chaque copie. La réponse du serveur et l’apparition dans la photothèque sont toutes deux requises. Une deuxième série est créée par l’API des bibliothèques externes avec les mêmes copies locales. Enfin, la première vidéo est copiée sur le lecteur temporaire décrit plus haut.
+## Eleven camera files
 
-Deux profils Edge distincts permettent de tester le propriétaire et un invité. Le navigateur limite la résolution des noms et dirige le trafic hors boucle locale vers un proxy de refus sans relais. Le banc observe les URL sans intercepter les corps d’envoi volumineux. Il vérifie l’archive réellement téléchargée par le bouton de la page, sa table des entrées, les CRC et la présence du fichier de lecture. Il ouvre l’aide du propriétaire depuis le menu du compte, puis télécharge les sources. Côté invité, il utilise les boutons de l’album, du formulaire de mot de passe, de l’album déverrouillé et du partage individuel. Chaque bouton doit déclencher un téléchargement natif, sans navigation du routeur ni nouvelle erreur de console. Chaque archive est comparée à celle de l’installation.
-
-Les métriques dans `mesures.json` concernent le dossier d’essai. Conserver ce fichier localement jusqu’au dépouillement.
-
-- `mesure-conversions.py` repère les sorties MP4 créées par FFmpeg dans `encoded-video`. Les mesures vont de la première détection du processus à sa disparition. Le contrôle final exige aussi la confirmation de succès d’Immich et mesure le fichier produit.
-- `peakMiB` correspond au plus grand pic de mémoire privée engagée rapporté pour FFmpeg. `stackMiB` est la plus grande somme instantanée des octets privés de l’hôte et de ses descendants. Ces mesures excluent Edge. Les compteurs de temps processeur sont divisés par le temps réel et le nombre de processeurs logiques. `groupPercent` couvre le rôle de traitement et ses enfants, `ffmpegPercent` la conversion seule. La période visée est de 250 ms. Un processus qui démarre et s’arrête entre deux relevés peut échapper à la mesure.
-- Les mesures du lecteur commencent une fois la lecture engagée. `boot` inclut la navigation. Comparer `advance` et `seconds`, puis regarder les événements d’attente, les images perdues et les déplacements. `stallMs` estime la stagnation par échantillonnage et peut manquer des interruptions brèves. Pour le HLS, vérifier les segments, le niveau de qualité et le passage en priorité de lecture. Un essai avec un dossier local sous `R:` ne mesure ni le réseau ni le cache d’un fournisseur.
-- La collecte réseau concerne les onglets pilotés. Une réponse 401 de l’API du partage et son diagnostic réseau sont attendus à l’ouverture du formulaire protégé. Le banc exige aussi que le mot de passe donne accès à l’album. Examiner chaque annulation, notamment celles liées aux changements de page, aux requêtes vidéo par plage et aux téléchargements pris en charge par Edge. Une réponse HTTP et une progression de la position ne suffisent pas à constater la qualité de l’image. Examiner les captures du média seul sur la machine de test.
-
-## Publication des vidéos et reprises
-
-Ces deux exercices utilisent les copies du parcours précédent et le même interpréteur Python. Chaque exécution crée ses propres données. N’indiquer aucun chemin de données existant. Les photographies, les vidéos, les journaux du serveur et les copies altérées restent privés et doivent être effacés après le contrôle des empreintes.
+This journey requires authorized originals on NTFS, a working copy of the program, Python for Windows x64 and a new folder on C:. No private file is part of the repository. The corpus contains one DNG, four JPEG, three RW2 and three MOV files. The sorted list must follow the order of `private-corpus.py`. The first video is also used for the on-the-fly streaming test. Do not replace the corpus of eleven items with a full photo folder.
 
 ```powershell
-node .\tests\web\ressources.mjs C:\essai\Programme C:\essai\normal C:\essai\copie\Photos normal
-node .\tests\web\ressources.mjs C:\essai\Programme C:\essai\pression C:\essai\copie\Photos pression 390
+$env:VITRINE_TEST_PYTHON = 'C:\tools\python.exe'
+& $env:VITRINE_TEST_PYTHON -I -B .\tests\web\private-corpus.py copy A:\authorized-corpus C:\test\copies
+node .\tests\web\media.mjs C:\test\Program C:\test\journey C:\test\copies\Photos
+& $env:VITRINE_TEST_PYTHON -I -B .\tests\web\private-corpus.py check A:\authorized-corpus C:\test\copies
 ```
 
-- Le premier exercice utilise les réglages d’origine. Il mesure les trois conversions d’une bibliothèque de onze éléments et altère 768 Kio au milieu d’une copie supplémentaire de la première vidéo. Il vérifie que cette copie donne encore au moins 300 images. Pour la deuxième vidéo, `plage.py` lit le début d’une réponse HTTP 206 par une petite fenêtre TCP. Il vérifie que le fichier est réellement ouvert, maintient la connexion, refuse le partage en suppression avec un second handle Windows jusqu’à trois secondes après la disparition de FFmpeg, puis termine la lecture HTTP. L’ancien contenu doit correspondre par SHA‑256 et le nouveau fichier doit avoir une autre identité NTFS. Le banc modifie la résolution cible pour que les versions diffèrent. Il compare le contenu de la réponse à une requête avec l’ancien ETag dans `If-Range` au nouveau fichier complet.
-- Pour le deuxième exercice, placer **le banc entier**, Node et tous ses enfants, dans un Job Windows x64 limité à 1 930 Mio de mémoire engagée. C’est une contrainte volontaire du banc. Le script `pression.py` refuse de réserver de la mémoire si cette limite est absente. La commande prépare d’abord une version complète du ProRes, puis réserve temporairement le nombre de Mio passé en dernier argument. Adapter cette quantité au coût à vide de l’instance si nécessaire. L’essai échoue si le premier encodage est incomplet, si la pénurie ne survient pas ou si elle empêche le serveur de répondre. Attendre les deux délais réels de deux minutes. Le travail doit apparaître dans les échecs de la file après le troisième essai. Le MP4 initial doit garder son empreinte et ses 312 images. Le banc libère ensuite la mémoire et demande la reconversion.
+The parent folder `C:\test` must already exist. The first script refuses reparse points in the paths of the corpus, gives neutral names to the copies and checks their SHA-256. Run the last check even if Edge or the program stops with an error. After looking at the images and checking the result, delete the test folders, including the Edge profiles, the database, the logs, the screenshots, the converted files, the copies and their digests. The bench never deletes a folder by itself. If the bench was killed abruptly, check the temporary letter and only call `server/tools/subst-test.py detach` with the `subst-vitrine` folder of this test.
+
+The bench creates an account through the API before signing in on the Immich page. It keeps the conversion settings of the version shipped. The map and reverse geocoding are off for these tests. The upload button opens the Edge file picker for each copy. Both the answer of the server and the appearance in the library are required. A second series is created through the external library API with the same local copies. Finally, the first video is copied to the temporary drive described above.
+
+Two separate Edge profiles are used to test the owner and a guest. The browser limits name resolution and sends any traffic outside the loopback interface to a refusing proxy without a relay. The bench watches the URLs without intercepting the large upload bodies. It checks the archive really downloaded by the button of the page, its table of entries, the CRCs and the presence of the readme file. It opens the owner's help from the account menu, then downloads the sources. On the guest side, it uses the buttons of the album, the password form, the unlocked album and the individual share. Each button must start a native download, without router navigation or any new console error. Each archive is compared with the one in the installation.
+
+The metrics in `measurements.json` cover the test folder. Keep this file locally until it has been examined.
+
+- `measure-conversions.py` finds the MP4 files created by FFmpeg in `encoded-video`. The measurements run from the first detection of the process to its disappearance. The final check also requires Immich to confirm the success, and measures the file produced.
+- `peakMiB` is the highest peak of private committed memory reported for FFmpeg. `stackMiB` is the largest instantaneous sum of the private bytes of the host and its descendants. These measurements exclude Edge. The processor time counters are divided by the elapsed time and the number of logical processors. `groupPercent` covers the processing role and its children, `ffmpegPercent` the conversion alone. The target period is 250 ms. A process that starts and stops between two readings can escape the measurement.
+- Player measurements begin once playback is under way. `boot` includes the navigation. Compare `advance` and `seconds`, then look at the waiting events, the lost frames and the seeks. `stallMs` estimates stalls by sampling and can miss short interruptions. For HLS, check the segments, the quality level and the switch to playback priority. A test with a local folder under `R:` measures neither the network nor the cache of a provider.
+- The network capture covers the tabs being driven. A 401 answer from the sharing API and its network diagnostic are expected when the protected form opens. The bench also requires the password to give access to the album. Examine each cancellation, especially those related to page changes, ranged video requests and downloads handled by Edge. An HTTP answer and a moving position are not enough to judge the quality of the image. Look at the screenshots of the media alone on the test computer.
+
+## Publishing videos and retries
+
+These two exercises use the copies of the previous journey and the same Python interpreter. Each run creates its own data. Never give an existing data path. The photographs, videos, server logs and altered copies stay private and must be erased once the digests have been checked.
+
+```powershell
+node .\tests\web\resources.mjs C:\test\Program C:\test\normal C:\test\copies\Photos normal
+node .\tests\web\resources.mjs C:\test\Program C:\test\pressure C:\test\copies\Photos pressure 390
+```
+
+- The first exercise uses the original settings. It measures the three conversions of a library of eleven items and alters 768 KiB in the middle of an extra copy of the first video. It checks that this copy still gives at least 300 images. For the second video, `range.py` reads the beginning of an HTTP 206 answer through a small TCP window. It checks that the file is really open, holds the connection, refuses delete sharing with a second Windows handle until three seconds after FFmpeg is gone, then finishes the HTTP read. The old content must match by SHA-256 and the new file must have another NTFS identity. The bench changes the target resolution so that the versions differ. It compares the content answered to a request carrying the old ETag in `If-Range` with the complete new file.
+- For the second exercise, place **the whole bench**, Node and all its children, in a Windows x64 job limited to 1,930 MiB of committed memory. This is a deliberate constraint of the bench. `pressure.py` refuses to reserve memory if this limit is missing. The command first prepares a complete version of the ProRes file, then temporarily reserves the number of MiB given as the last argument. Adapt this amount to the idle cost of the instance if needed. The test fails if the first encoding is incomplete, if the shortage does not occur or if it prevents the server from answering. Wait for both real delays of two minutes. The job must appear among the failures of the queue after the third attempt. The initial MP4 must keep its digest and its 312 images. The bench then frees the memory and asks for the conversion again.
