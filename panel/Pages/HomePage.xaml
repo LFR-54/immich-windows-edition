@@ -68,7 +68,7 @@
       <Border Style="{StaticResource Card}">
         <StackPanel>
           <TextBlock Margin="0,0,0,8" Style="{StaticResource CardTitle}" Text="{local:Say 'Adresses', 'Addresses'}" />
-          <!-- Autant que les cinq services d'à côté. -->
+          <!-- As many as the five services next to it. -->
           <controls:Addresses x:Name="Addresses" Room="180" Wanted="Share" />
         </StackPanel>
       </Border>

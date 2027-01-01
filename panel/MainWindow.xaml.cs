@@ -11,23 +11,23 @@ using WindowsEdition.Panel.Pages;
 
 namespace WindowsEdition.Panel;
 
-/// <summary>Fenêtre unique : les pages à gauche, celle qu'on lit à droite, les questions par-dessus.</summary>
+/// <summary>Single window: the pages on the left, the one being read on the right, questions on top.</summary>
 public sealed partial class MainWindow : Window, IShell
 {
   readonly DispatcherTimer clock = new() { Interval = TimeSpan.FromSeconds(2) };
 
-  /// Dans l'ordre de `Section`, créées à leur première visite.
+  /// In the order of `Section`, created at their first visit.
   Lazy<PageBase>[] pages;
 
   PageBase? page;
 
-  /// Langue des pages créées.
+  /// Language of the pages created.
   Tongue spoken = Now.Tongue;
 
-  /// Réglages que montre la page.
+  /// Settings shown by the page.
   Settings filled = new();
 
-  /// Dernier événement affiché sans qu'une question le couvre, et dernier que l'utilisateur a lu et fermé.
+  /// Last event shown without a question covering it, and last one the user has read and closed.
   Notice? told, read;
 
   public MainWindow(Place place, Session session, string publisher = Product.PublisherKey)
@@ -49,7 +49,7 @@ public sealed partial class MainWindow : Window, IShell
 
   public string Publisher { get; }
 
-  /// Une question est ouverte.
+  /// A question is open.
   bool Asking => Layers.Children.OfType<Dialog>().Any();
 
   public void Report(string? problem) => Problem.Say(problem);
@@ -71,7 +71,7 @@ public sealed partial class MainWindow : Window, IShell
     }
   }
 
-  /// <summary>Revient devant les autres fenêtres.</summary>
+  /// <summary>Comes back in front of the other windows.</summary>
   public void ComeForward()
   {
     if (WindowState == WindowState.Minimized) SystemCommands.RestoreWindow(this);
@@ -90,7 +90,7 @@ public sealed partial class MainWindow : Window, IShell
     new(() => new OptionsPage { Shell = this }),
   ];
 
-  /// <summary>Suit l'état tant que la fenêtre est visible ; réduite, elle ne demande plus rien.</summary>
+  /// <summary>Follows the status while the window is visible; minimized, it no longer asks for anything.</summary>
   async void Follow()
   {
     clock.IsEnabled = WindowState != WindowState.Minimized;
@@ -119,8 +119,8 @@ public sealed partial class MainWindow : Window, IShell
   }
 
   /// <summary>
-  /// Suit la langue de l'hôte. Les pages déjà faites portent des textes de l'autre : on les refait, mais pas sous une
-  /// question encore ouverte, qui appartient à l'une d'elles.
+  /// Follows the language of the host. Pages already made hold texts of the other one: they are made again, but not under
+  /// a question that is still open and belongs to one of them.
   /// </summary>
   void Speak(Tongue tongue)
   {
@@ -128,7 +128,7 @@ public sealed partial class MainWindow : Window, IShell
     spoken = tongue;
     Use(tongue);
     Language = XmlLanguage.GetLanguage(Culture.IetfLanguageTag);
-    // Écrit dans l'autre langue, et déjà vu.
+    // Written in the other language, and already seen.
     if (News.Shown) read = told;
     foreach (var made in pages.Where(made => made.IsValueCreated)) made.Value.Leave();
     pages = Create();
@@ -137,7 +137,7 @@ public sealed partial class MainWindow : Window, IShell
     page.MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
   }
 
-  /// <summary>Montre le dernier événement, jusqu'à ce que l'utilisateur le ferme ou qu'il ait plus d'un jour.</summary>
+  /// <summary>Shows the last event, until the user closes it or it is more than a day old.</summary>
   void Tell(Notice? notice)
   {
     if (notice == read || Format.Parse(notice?.Date) is not { } date || date < DateTime.Now.AddDays(-1))
@@ -157,7 +157,7 @@ public sealed partial class MainWindow : Window, IShell
     Enter(Host);
   }
 
-  /// <summary>Met à l'écran la page choisie à gauche.</summary>
+  /// <summary>Brings up the page chosen on the left.</summary>
   void Display()
   {
     page = pages[Navigation.SelectedIndex].Value;
@@ -170,7 +170,7 @@ public sealed partial class MainWindow : Window, IShell
     if (Session.Status is { } status) page.Show(status);
   }
 
-  /// <summary>Entrée discrète de la page, sauf si l'utilisateur a coupé les animations de Windows.</summary>
+  /// <summary>Discreet entrance of the page, unless the user has turned off Windows animations.</summary>
   static void Enter(UIElement element)
   {
     if (!SystemParameters.ClientAreaAnimation) return;

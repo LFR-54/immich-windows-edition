@@ -17,69 +17,69 @@ public enum Section
   Options,
 }
 
-/// <summary>Ce que la fenêtre offre à ses pages.</summary>
+/// <summary>What the window offers its pages.</summary>
 public interface IShell
 {
   Place Place { get; }
   Session Session { get; }
 
-  /// <summary>Clé publique de qui signe les mises à jour.</summary>
+  /// <summary>Public key of whoever signs the updates.</summary>
   string Publisher { get; }
 
-  /// <summary>Pose une question par-dessus la fenêtre ; rend vrai si l'utilisateur l'a menée au bout.</summary>
+  /// <summary>Asks a question on top of the window; returns true if the user saw it through.</summary>
   Task<bool> Ask(Dialog dialog);
 
-  /// <summary>Montre un problème en haut de la fenêtre ; <c>null</c> l'efface.</summary>
+  /// <summary>Shows a problem at the top of the window; <c>null</c> clears it.</summary>
   void Report(string? problem);
 
   void Go(Section section);
 }
 
-/// <summary>Page du panneau. Elle ne garde rien : l'état et les réglages viennent toujours de l'hôte.</summary>
+/// <summary>Page of the panel. It keeps nothing: the status and the settings always come from the host.</summary>
 public class PageBase : UserControl
 {
   public IShell Shell { get; init; } = null!;
 
   public string Title { get; set; } = "";
 
-  /// <summary>La page occupe toute la hauteur et défile elle-même.</summary>
+  /// <summary>The page takes the whole height and scrolls by itself.</summary>
   public bool Fills { get; set; }
 
   protected Session Session => Shell.Session;
 
-  /// <summary>La page vient à l'écran.</summary>
+  /// <summary>The page comes on screen.</summary>
   public virtual void Open() => Fill(Session.Settings);
 
-  /// <summary>La page ne servira plus : la langue change.</summary>
+  /// <summary>The page will not be used any more: the language is changing.</summary>
   public virtual void Leave() { }
 
-  /// <summary>Montre l'état, relu toutes les deux secondes.</summary>
+  /// <summary>Shows the status, read again every two seconds.</summary>
   public virtual void Show(Status status) { }
 
-  /// <summary>Montre les réglages enregistrés.</summary>
+  /// <summary>Shows the saved settings.</summary>
   public virtual void Fill(Settings settings) { }
 
   protected static Visibility If(bool shown) => shown ? Visibility.Visible : Visibility.Collapsed;
 
-  /// <summary>Va à la page que porte le bouton.</summary>
+  /// <summary>Goes to the page held by the button.</summary>
   protected void Visit(object sender, RoutedEventArgs e) => Shell.Go((Section)((FrameworkElement)sender).Tag);
 
   // ----- Questions -----
 
-  /// <summary>Paragraphe d'une question, avec un espace dessous si quelque chose le suit.</summary>
+  /// <summary>Paragraph of a question, with a space below if something follows it.</summary>
   protected static TextBlock Words(string text, double below = 0) =>
     new() { Text = text, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, below) };
 
-  /// <summary>Annonce un résultat : il n'y a qu'à refermer.</summary>
+  /// <summary>Announces a result: all there is to do is close it.</summary>
   protected Task Tell(string title, string text) => Shell.Ask(new Dialog { Title = title, No = Say("Fermer", "Close"), Content = Words(text) });
 
-  /// <summary>Demande confirmation, puis agit. Un échec s'affiche dans la question elle-même.</summary>
+  /// <summary>Asks for confirmation, then acts. A failure is shown in the question itself.</summary>
   protected Task<bool> Confirm(string title, string text, string yes, Func<Task> action, bool danger = false) =>
     Shell.Ask(new Dialog { Title = title, Yes = yes, Danger = danger, Content = Words(text), Accept = action });
 
   /// <summary>
-  /// Demande un secret, une seconde fois s'il est nouveau, puis s'en sert. <paramref name="name"/> le désigne,
-  /// <paramref name="text"/> précède les champs et <paramref name="more"/> les suit.
+  /// Asks for a secret, a second time if it is new, then uses it. <paramref name="name"/> names it,
+  /// <paramref name="text"/> comes before the fields and <paramref name="more"/> after them.
   /// </summary>
   protected Task<bool> AskSecret(Dialog dialog, string? text, string name, int shortest, bool twice, Func<string, Task> use, params UIElement[] more)
   {
@@ -101,7 +101,7 @@ public class PageBase : UserControl
       {
         var same = !twice || first.Password == second.Password;
         dialog.Ready = same && first.Password.Length >= shortest;
-        // Rien à redire tant que la seconde fois est en cours de frappe.
+        // Nothing to say while the second one is being typed.
         dialog.Problem = !same && second.Password.Length >= first.Password.Length ? Say("Les deux saisies diffèrent.", "The two entries differ.") : null;
       };
     }
@@ -112,7 +112,7 @@ public class PageBase : UserControl
 
   // ----- Actions -----
 
-  /// <summary>Exécute ce que l'utilisateur demande. Le bouton attend la fin ; un refus s'affiche en haut de la fenêtre.</summary>
+  /// <summary>Does what the user asks. The button waits for the end; a refusal is shown at the top of the window.</summary>
   protected async void Do(Func<Task> action, object? source = null)
   {
     var button = source as ButtonBase;
@@ -131,7 +131,7 @@ public class PageBase : UserControl
     if (focused) button?.Focus();
   }
 
-  /// <summary>Enregistre un réglage. S'il est refusé, la page remontre le vrai.</summary>
+  /// <summary>Saves a setting. If it is refused, the page shows the real one again.</summary>
   protected void Save(object settings) => Do(async () =>
   {
     try

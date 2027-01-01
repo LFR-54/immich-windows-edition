@@ -9,7 +9,7 @@ using System.Windows.Media;
 
 namespace WindowsEdition.Panel.Controls;
 
-/// <summary>Ligne de réglage : une icône, un intitulé, une explication et, à droite, de quoi agir.</summary>
+/// <summary>Setting row: an icon, a label, an explanation and, on the right, something to act with.</summary>
 public sealed class Setting : HeaderedContentControl
 {
   public static readonly DependencyProperty GlyphProperty = Property.Of<Setting, string>(nameof(Glyph));
@@ -30,28 +30,28 @@ public sealed class Setting : HeaderedContentControl
     set => SetValue(NoteProperty, value);
   }
 
-  /// <summary>Un travail est en cours : une barre court le long du cadre.</summary>
+  /// <summary>Work is under way: a bar runs along the frame.</summary>
   public bool Busy
   {
     get => (bool)GetValue(BusyProperty);
     set => SetValue(BusyProperty, value);
   }
 
-  /// <summary>La ligne mène ailleurs : toute sa surface se clique, comme le bouton qu'elle porte.</summary>
+  /// <summary>The row leads elsewhere: its whole surface can be clicked, like the button it holds.</summary>
   public bool Leads
   {
     get => (bool)GetValue(LeadsProperty);
     set => SetValue(LeadsProperty, value);
   }
 
-  /// <summary>Arrondis du cadre, que <see cref="Group"/> accorde à ceux de ses voisins.</summary>
+  /// <summary>Rounded corners of the frame, which <see cref="Group"/> matches with those of its neighbors.</summary>
   public CornerRadius Corners
   {
     get => (CornerRadius)GetValue(CornersProperty);
     set => SetValue(CornersProperty, value);
   }
 
-  /// <summary>« Modifier… » ne dit pas quoi : un lecteur d'écran y ajoute l'intitulé de la ligne.</summary>
+  /// <summary>"Change…" does not say what: a screen reader adds the label of the row.</summary>
   public Setting() => Loaded += (_, _) =>
   {
     foreach (var button in Buttons(Content)) button.SetBinding(AutomationProperties.HelpTextProperty, Words(nameof(Header)));
@@ -70,7 +70,7 @@ public sealed class Setting : HeaderedContentControl
     if (Leads && !e.Handled && Content is Button button) button.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, button));
   }
 
-  /// <summary>Un lecteur d'écran annonce l'intitulé et l'explication avec l'interrupteur, le curseur ou la liste.</summary>
+  /// <summary>A screen reader announces the label and the explanation with the switch, the slider or the list.</summary>
   protected override void OnContentChanged(object before, object after)
   {
     base.OnContentChanged(before, after);
@@ -82,7 +82,7 @@ public sealed class Setting : HeaderedContentControl
   Binding Words(string property) => new(property) { Source = this, TargetNullValue = "" };
 }
 
-/// <summary>Chiffre à retenir, avec son nom et une précision.</summary>
+/// <summary>Figure to remember, with its name and a detail.</summary>
 public sealed class Tile : Control
 {
   public static readonly DependencyProperty GlyphProperty = Property.Of<Tile, string>(nameof(Glyph));
@@ -115,7 +115,7 @@ public sealed class Tile : Control
     set => SetValue(NoteProperty, value);
   }
 
-  /// <summary>Couleur de l'icône et de son disque.</summary>
+  /// <summary>Color of the icon and of its disc.</summary>
   public Brush? Hue
   {
     get => (Brush?)GetValue(HueProperty);

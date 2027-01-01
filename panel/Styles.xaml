@@ -3,14 +3,14 @@
                     xmlns:local="clr-namespace:WindowsEdition.Panel"
                     xmlns:controls="clr-namespace:WindowsEdition.Panel.Controls">
 
-  <!-- Le thème Fluent de WPF fournit les fonds, les encres, les listes et les curseurs ; ici, la couleur et les formes. -->
+  <!-- WPF's Fluent theme provides the backgrounds, inks, lists and sliders; here, the color and the shapes. -->
 
   <FontFamily x:Key="TextFont">Segoe UI Variable Text, Segoe UI</FontFamily>
   <FontFamily x:Key="TitleFont">Segoe UI Variable Display, Segoe UI</FontFamily>
   <FontFamily x:Key="CodeFont">Cascadia Mono, Consolas</FontFamily>
   <FontFamily x:Key="GlyphFont">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
 
-  <!-- Logo officiel d'Immich, tel que dans host/assets/immich-logo.svg. -->
+  <!-- Official Immich logo, as in host/assets/immich-logo.svg. -->
   <DrawingImage x:Key="Logo">
     <DrawingImage.Drawing>
       <DrawingGroup>
@@ -43,7 +43,7 @@
   </DrawingImage>
 
 
-  <!-- Les sept teintes d'accent de Windows, remplacées par celles d'Immich : tout le thème suit, clair comme sombre. -->
+  <!-- The seven accent shades of Windows, replaced with Immich's: the whole theme follows, light and dark. -->
 
   <Color x:Key="{x:Static SystemColors.AccentColorKey}">#6878DC</Color>
   <Color x:Key="{x:Static SystemColors.AccentColorDark1Key}">#4250AF</Color>
@@ -53,7 +53,7 @@
   <Color x:Key="{x:Static SystemColors.AccentColorLight2Key}">#ACCBFA</Color>
   <Color x:Key="{x:Static SystemColors.AccentColorLight3Key}">#C3DAFC</Color>
 
-  <!-- Couleurs des pétales, assombries pour qu'une icône blanche s'y lise. -->
+  <!-- Colors of the petals, darkened so that a white icon can be read on them. -->
 
   <SolidColorBrush x:Key="PetalBlue" Color="#2F7FE8" />
   <SolidColorBrush x:Key="PetalPink" Color="#D0559A" />
@@ -61,7 +61,7 @@
   <SolidColorBrush x:Key="PetalAmber" Color="#C07A00" />
   <SolidColorBrush x:Key="PetalGreen" Color="#1E9A48" />
 
-  <!-- Contour et arrondis que le thème lit lui-même, pour que ses listes ressemblent à nos champs. -->
+  <!-- Outline and corners that the theme reads itself, so that its lists look like our fields. -->
 
   <SolidColorBrush x:Key="FieldStroke" Color="{DynamicResource ControlStrongStrokeColorDefault}" Opacity="0.7" />
   <SolidColorBrush x:Key="ComboBoxBorderBrush" Color="{DynamicResource ControlStrongStrokeColorDefault}" Opacity="0.7" />
@@ -94,7 +94,7 @@
     <Setter Property="AutomationProperties.HeadingLevel" Value="Level2" />
   </Style>
 
-  <!-- Titre écrit dans un cadre. -->
+  <!-- Title written inside a frame. -->
   <Style x:Key="CardTitle" TargetType="TextBlock">
     <Setter Property="FontFamily" Value="{StaticResource TitleFont}" />
     <Setter Property="FontSize" Value="16" />
@@ -142,7 +142,7 @@
     <Setter Property="Padding" Value="20" />
   </Style>
 
-  <!-- Voile de la couleur d'Immich : il se pose derrière un contenu, qui garde ainsi toute sa netteté. -->
+  <!-- Veil in Immich's color: it sits behind a content, which thus stays perfectly sharp. -->
   <Style x:Key="Tint" TargetType="Border">
     <Setter Property="Background" Value="{DynamicResource AccentFillColorDefaultBrush}" />
     <Setter Property="Opacity" Value="0.1" />
@@ -209,7 +209,7 @@
                 <ContentPresenter Grid.Column="2" Margin="24,0,0,0" VerticalAlignment="Center" />
               </Grid>
             </Border>
-            <!-- Le long du bord, sans rien déplacer quand elle paraît. -->
+            <!-- Along the edge, without moving anything when it appears. -->
             <ProgressBar x:Name="Progress" Margin="18,0" VerticalAlignment="Bottom" IsIndeterminate="True" Visibility="Collapsed"
                          AutomationProperties.Name="{local:Say 'En cours', 'Working'}" />
           </Grid>
@@ -240,7 +240,7 @@
     </Setter>
   </Style>
 
-  <!-- Boutons, tous en gélule. Le survol et l'appui posent un voile de la couleur du texte. -->
+  <!-- Buttons, all pill-shaped. Hovering and pressing lay a veil in the color of the text. -->
 
   <ControlTemplate x:Key="Pill" TargetType="ButtonBase">
     <Grid x:Name="Whole">
@@ -265,7 +265,7 @@
     </ControlTemplate.Triggers>
   </ControlTemplate>
 
-  <!-- Bouton ordinaire : sans fond à lui, il prend le voile d'Immich. -->
+  <!-- Ordinary button: without a background of its own, it takes Immich's veil. -->
   <Style x:Key="Ordinary" TargetType="ButtonBase">
     <Setter Property="Background" Value="{x:Null}" />
     <Setter Property="Foreground" Value="{DynamicResource AccentTextFillColorPrimaryBrush}" />
@@ -284,7 +284,7 @@
     <Setter Property="Foreground" Value="{DynamicResource TextOnAccentFillColorPrimaryBrush}" />
   </Style>
 
-  <!-- Plus grands, là où il n'y a qu'eux à regarder : l'accueil et les questions. -->
+  <!-- Larger, where there is nothing else to look at: the home page and the questions. -->
   <Style x:Key="Large" TargetType="Button" BasedOn="{StaticResource Ordinary}">
     <Setter Property="Border.CornerRadius" Value="20" />
     <Setter Property="MinHeight" Value="40" />
@@ -301,14 +301,14 @@
     <Setter Property="Background" Value="{DynamicResource SystemFillColorCriticalBrush}" />
   </Style>
 
-  <!-- Bouton réduit à une icône ; son nom, pour les lecteurs d'écran, vient de son infobulle. -->
+  <!-- Button reduced to an icon; its name, for screen readers, comes from its tooltip. -->
   <Style x:Key="GlyphButton" TargetType="Button" BasedOn="{StaticResource Ordinary}">
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
     <Setter Property="MinWidth" Value="34" />
     <Setter Property="Width" Value="34" />
     <Setter Property="Padding" Value="0" />
-    <!-- La police d'icônes reste sur l'icône : posée sur le bouton, son menu et son infobulle en hériteraient. -->
+    <!-- The icon font stays on the icon: set on the button, its menu and its tooltip would inherit it. -->
     <Setter Property="ContentTemplate">
       <Setter.Value>
         <DataTemplate>
@@ -319,7 +319,7 @@
     <Setter Property="AutomationProperties.Name" Value="{Binding ToolTip, RelativeSource={RelativeSource Self}, TargetNullValue=''}" />
   </Style>
 
-  <!-- Choix parmi plusieurs : un seul est enfoncé. -->
+  <!-- Choice among several: only one is pressed. -->
   <Style x:Key="Chip" TargetType="RadioButton" BasedOn="{StaticResource Ordinary}">
     <Setter Property="MinWidth" Value="0" />
     <Style.Triggers>
@@ -330,7 +330,7 @@
     </Style.Triggers>
   </Style>
 
-  <!-- Ligne qui se déplie : enfoncée, elle est ouverte. -->
+  <!-- Row that unfolds: pressed, it is open. -->
   <Style x:Key="Fold" TargetType="ToggleButton">
     <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
     <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}" />
@@ -430,7 +430,7 @@
     <Grid>
       <Border x:Name="Frame" CornerRadius="12" BorderThickness="1" Background="{DynamicResource TextControlBackground}"
               BorderBrush="{DynamicResource FieldStroke}" />
-      <!-- WPF y reporte de lui-même la marge intérieure du champ. -->
+      <!-- WPF applies the inner margin of the field there by itself. -->
       <ScrollViewer x:Name="PART_ContentHost" Focusable="False" />
     </Grid>
     <ControlTemplate.Triggers>
@@ -471,7 +471,7 @@
     <Setter Property="VerticalContentAlignment" Value="Center" />
   </Style>
 
-  <!-- Volet de gauche -->
+  <!-- Left pane -->
 
   <Style x:Key="NavigationItem" TargetType="ListBoxItem">
     <Setter Property="Height" Value="44" />
@@ -532,7 +532,7 @@
 
   <Style TargetType="controls:InfoBar">
     <Style.Resources>
-      <!-- Le voile d'Immich virerait au gris sur un fond jaune ou rouge. -->
+      <!-- Immich's veil would turn gray on a yellow or red background. -->
       <Style TargetType="Button" BasedOn="{StaticResource Ordinary}">
         <Setter Property="Background" Value="{DynamicResource ControlFillColorDefaultBrush}" />
       </Style>
@@ -550,7 +550,7 @@
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
               </Grid.ColumnDefinitions>
-              <!-- L'icône suit la première ligne, qu'il y ait un titre ou non. -->
+              <!-- The icon follows the first line, whether there is a title or not. -->
               <DockPanel VerticalAlignment="Center">
                 <Grid Margin="0,1,14,0" VerticalAlignment="Top">
                   <TextBlock x:Name="Disc" Style="{StaticResource Glyph}" FontSize="18" Text="&#xF136;"
@@ -601,7 +601,7 @@
 
   <Style TargetType="controls:Dialog">
     <Style.Resources>
-      <!-- Ses cases à cocher, à 12, deviendraient des ronds. -->
+      <!-- Its checkboxes, at 12, would become circles. -->
       <CornerRadius x:Key="ControlCornerRadius">6</CornerRadius>
     </Style.Resources>
     <Setter Property="IsTabStop" Value="False" />
@@ -612,7 +612,7 @@
         <ControlTemplate TargetType="controls:Dialog">
           <Grid Background="{DynamicResource SmokeFillColorDefaultBrush}">
             <Grid Width="480" Margin="24" VerticalAlignment="Center">
-              <!-- Ombre à part : portée par le cadre lui-même, elle rendrait le texte flou. -->
+              <!-- Separate shadow: carried by the frame itself, it would blur the text. -->
               <Border CornerRadius="26" Background="{DynamicResource SolidBackgroundFillColorTertiaryBrush}">
                 <Border.Effect>
                   <DropShadowEffect BlurRadius="40" ShadowDepth="10" Direction="270" Opacity="0.3" />
@@ -682,7 +682,7 @@
     <Setter Property="Focusable" Value="True" />
   </Style>
 
-  <!-- Légende : un trait comme celui du graphique, un nom, la valeur du moment. -->
+  <!-- Legend: a line like the one of the graph, a name, the current value. -->
 
   <Style x:Key="OwnKey" TargetType="Rectangle">
     <Setter Property="Width" Value="16" />

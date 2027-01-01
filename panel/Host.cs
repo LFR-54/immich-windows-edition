@@ -6,18 +6,18 @@ using System.Text.Json.Serialization;
 
 namespace WindowsEdition.Panel;
 
-/// <summary>Une demande est refusée ou a échoué ; le message est fait pour être lu.</summary>
+/// <summary>A request is refused or has failed; the message is meant to be read.</summary>
 public sealed class RefusedException(string message) : Exception(message);
 
-/// <summary>Ce qui répond aux demandes du panneau.</summary>
+/// <summary>What answers the requests of the panel.</summary>
 public interface IHost
 {
-  /// <exception cref="RefusedException">La demande est refusée.</exception>
-  /// <exception cref="IOException">Personne ne répond.</exception>
+  /// <exception cref="RefusedException">The request is refused.</exception>
+  /// <exception cref="IOException">Nobody answers.</exception>
   Task<JsonElement> Ask(object request);
 }
 
-/// <summary>Canal de commande de l'hôte : une connexion par demande, une ligne JSON dans chaque sens.</summary>
+/// <summary>Command pipe of the host: one connection per request, one JSON line each way.</summary>
 public sealed class PipeHost(string instance) : IHost
 {
   const int Patience = 500;
@@ -26,7 +26,7 @@ public sealed class PipeHost(string instance) : IHost
 
   public async Task<JsonElement> Ask(object request)
   {
-    // Le serveur du canal ne peut pas se faire passer pour l'utilisateur.
+    // The server of the pipe cannot pass itself off as the user.
     await using var pipe = new NamedPipeClientStream(".", instance, PipeDirection.InOut, PipeOptions.Asynchronous, TokenImpersonationLevel.Identification);
     try
     {
@@ -45,7 +45,7 @@ public sealed class PipeHost(string instance) : IHost
     throw new RefusedException(answer.GetProperty("error").GetString() ?? Say("Demande refusée.", "Request refused."));
   }
 
-  /// <summary>Un autre compte a pu prendre ce nom avant l'hôte : rien ne lui est confié.</summary>
+  /// <summary>Another account may have taken this name before the host: nothing is entrusted to it.</summary>
   static void CheckOwner(PipeStream pipe)
   {
     using var user = WindowsIdentity.GetCurrent();

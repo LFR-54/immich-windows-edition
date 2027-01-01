@@ -5,7 +5,7 @@ using System.Windows.Input;
 
 namespace WindowsEdition.Panel.Controls;
 
-/// <summary>Question posée par-dessus la fenêtre.</summary>
+/// <summary>Question asked on top of the window.</summary>
 public sealed class Dialog : ContentControl
 {
   public static readonly DependencyProperty TitleProperty = Property.Of<Dialog, string>(nameof(Title));
@@ -33,7 +33,7 @@ public sealed class Dialog : ContentControl
     set => SetValue(TitleProperty, value);
   }
 
-  /// <summary>Texte du bouton principal, absent s'il n'y a rien à accepter.</summary>
+  /// <summary>Text of the main button, absent if there is nothing to accept.</summary>
   public string? Yes
   {
     get => (string?)GetValue(YesProperty);
@@ -46,14 +46,14 @@ public sealed class Dialog : ContentControl
     set => SetValue(NoProperty, value);
   }
 
-  /// <summary>Accepter détruit quelque chose : la touche Entrée n'y suffit pas.</summary>
+  /// <summary>Accepting destroys something: the Enter key is not enough.</summary>
   public bool Danger
   {
     get => (bool)GetValue(DangerProperty);
     set => SetValue(DangerProperty, value);
   }
 
-  /// <summary>Tout est rempli : le bouton principal peut servir.</summary>
+  /// <summary>Everything is filled in: the main button can be used.</summary>
   public bool Ready
   {
     get => (bool)GetValue(ReadyProperty);
@@ -66,7 +66,7 @@ public sealed class Dialog : ContentControl
     set => SetValue(BusyProperty, value);
   }
 
-  /// <summary>Ce que fait le bouton principal s'interrompt : on peut encore renoncer, et <see cref="Stopped"/> le dit.</summary>
+  /// <summary>What the main button does can be interrupted: one can still give up, and <see cref="Stopped"/> says so.</summary>
   public bool Stoppable
   {
     get => (bool)GetValue(StoppableProperty);
@@ -79,13 +79,13 @@ public sealed class Dialog : ContentControl
     set => SetValue(ProblemProperty, value);
   }
 
-  /// <summary>Ce que fait le bouton principal avant de fermer la question. Une erreur s'affiche et la laisse ouverte.</summary>
+  /// <summary>What the main button does before closing the question. An error is shown and leaves it open.</summary>
   public Func<Task> Accept { get; set; } = () => Task.CompletedTask;
 
-  /// <summary>Vrai si l'utilisateur a accepté et que tout s'est bien passé.</summary>
+  /// <summary>True if the user accepted and everything went well.</summary>
   public Task<bool> Answer => answer.Task;
 
-  /// <summary>Annulé quand la question se ferme sans être acceptée.</summary>
+  /// <summary>Cancelled when the question closes without being accepted.</summary>
   public CancellationToken Stopped => stop.Token;
 
   public void Close(bool accepted)
@@ -94,7 +94,7 @@ public sealed class Dialog : ContentControl
     answer.TrySetResult(accepted);
   }
 
-  /// <summary>Appuie sur le bouton principal à la place de l'utilisateur.</summary>
+  /// <summary>Presses the main button in place of the user.</summary>
   public async Task Act()
   {
     (Busy, Problem) = (true, null);

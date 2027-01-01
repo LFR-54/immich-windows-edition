@@ -5,14 +5,14 @@ using System.Windows.Controls.Primitives;
 
 namespace WindowsEdition.Panel.Controls;
 
-/// <summary>Bouton qui copie un texte, et le dit un instant.</summary>
+/// <summary>Button that copies a text, and says so for a moment.</summary>
 public sealed class CopyButton : Button
 {
   bool small;
 
   public CopyButton() => Small = false;
 
-  /// <summary>Réduit à une icône.</summary>
+  /// <summary>Reduced to an icon.</summary>
   public bool Small
   {
     get => small;
@@ -24,7 +24,7 @@ public sealed class CopyButton : Button
     }
   }
 
-  /// <summary>Texte à copier, demandé au moment du clic.</summary>
+  /// <summary>Text to copy, asked for at the moment of the click.</summary>
   public Func<string> Text { get; set; } = () => "";
 
   protected override async void OnClick()
@@ -37,7 +37,7 @@ public sealed class CopyButton : Button
     }
     catch (ExternalException)
     {
-      // Un autre programme tient le presse-papiers.
+      // Another program is holding the clipboard.
       Answer("\uE711", Say("Réessayez", "Try again"));
     }
     await Task.Delay(1500);
@@ -49,7 +49,7 @@ public sealed class CopyButton : Button
   void Answer(string glyph, string word) => (Content, ToolTip) = small ? (glyph, word) : (word, null);
 }
 
-/// <summary>Bouton « … » : le clic ouvre le menu qu'on lui a donné.</summary>
+/// <summary>"…" button: a click opens the menu it was given.</summary>
 public sealed class MenuButton : Button
 {
   public MenuButton()

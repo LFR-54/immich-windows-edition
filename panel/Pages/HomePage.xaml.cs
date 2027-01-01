@@ -3,10 +3,10 @@ using System.Windows.Shapes;
 
 namespace WindowsEdition.Panel.Pages;
 
-/// <summary>État du serveur d'un coup d'œil, et ce qui attend l'utilisateur.</summary>
+/// <summary>State of the server at a glance, and what is waiting for the user.</summary>
 public sealed partial class HomePage : PageBase
 {
-  /// Adresse permanente donnée par Microsoft pour la dernière version.
+  /// Permanent address given by Microsoft for the latest version.
   const string Runtime = "https://aka.ms/vc14/vc_redist.x64.exe";
 
   public HomePage() => InitializeComponent();
@@ -86,13 +86,13 @@ public sealed partial class HomePage : PageBase
     (LastCopy.Value, LastCopy.Note) = Describe(status.Copy.Running, status.Copy.Last, status.Copy.Running ? Format.Size(status.Copy.Bytes) : next);
   }
 
-  /// <summary>Travail qui tourne, ou quand il a réussi pour la dernière fois ; sinon, ce qui est prévu.</summary>
+  /// <summary>Work under way, or when it last succeeded; otherwise, what is planned.</summary>
   static (string, string) Describe(bool running, string? last, string next) =>
     running ? (Say("En cours", "Running"), next)
     : Format.Parse(last) is { } date ? (Format.Capital(Format.Day(date, brief: true)), At(date))
     : (Say("Aucune", "None"), next);
 
-  /// <summary>Le disque le plus rempli, puis l'autre s'il y en a deux.</summary>
+  /// <summary>The fullest drive, then the other one if there are two.</summary>
   static (string, string) Describe(Disk[] disks)
   {
     if (disks.OrderBy(disk => disk.FreeMb).ToArray() is not [var first, .. var others]) return ("–", "");
@@ -100,11 +100,11 @@ public sealed partial class HomePage : PageBase
     return (Format.Megabytes(first.FreeMb), Say($"Disque {first.Letter}{rest}", $"Drive {first.Letter}{rest}"));
   }
 
-  /// <summary>« à 03:30 », « 2025, à 03:30 ».</summary>
+  /// <summary>"at 03:30", "2025, at 03:30".</summary>
   static string At(DateTime date) =>
     (date.Year == DateTime.Today.Year ? "" : $"{date.Year}, ") + Say($"à {date:HH:mm}", $"at {date:HH:mm}");
 
-  /// <summary>Traitements en attente, sinon en cours, et ce qui les retient.</summary>
+  /// <summary>Jobs waiting, otherwise under way, and what holds them back.</summary>
   static (string, string) Describe(Status status)
   {
     if (!status.IsUp) return ("–", status.Mood.Word);
@@ -129,9 +129,9 @@ public sealed partial class HomePage : PageBase
   void Stop(object sender, RoutedEventArgs e) => Do(() => Session.Order("stop"), sender);
 }
 
-/// <summary>Service d'Immich, tel que l'accueil le montre.</summary>
+/// <summary>Immich service, as the home page shows it.</summary>
 sealed record Service(string Label, bool Running, string Memory, string Processor)
 {
-  /// <summary>Ce qu'un lecteur d'écran dit de la ligne.</summary>
+  /// <summary>What a screen reader says of the row.</summary>
   public override string ToString() => $"{Label}{Say(" : ", ": ")}{Memory} {Processor}".TrimEnd();
 }

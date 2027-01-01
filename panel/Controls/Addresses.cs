@@ -4,10 +4,10 @@ using System.Windows.Controls;
 
 namespace WindowsEdition.Panel.Controls;
 
-/// <summary>Adresse où l'on trouve Immich. Sans <paramref name="Url"/>, ce chemin-là est fermé.</summary>
+/// <summary>Address where Immich is found. Without <paramref name="Url"/>, this way in is closed.</summary>
 public sealed record Address(string Glyph, string Label, string? Url)
 {
-  /// <summary>Les trois chemins : cette machine, le réseau local, Internet.</summary>
+  /// <summary>The three ways in: this computer, the local network, the Internet.</summary>
   public static IEnumerable<Address> Of(Status status) =>
   [
     new("\uE977", Say("Cette machine", "This computer"), status.Url),
@@ -16,20 +16,20 @@ public sealed record Address(string Glyph, string Label, string? Url)
   ];
 }
 
-/// <summary>Adresses à ouvrir ou à copier.</summary>
+/// <summary>Addresses to open or to copy.</summary>
 public sealed class Addresses : Group
 {
   IReadOnlyList<Address> shown = [];
 
-  /// <summary>Hauteur à remplir, pour une liste déjà posée dans un cadre : ses lignes n'ont alors pas le leur.</summary>
+  /// <summary>Height to fill, for a list already placed in a frame: its rows then have none of their own.</summary>
   public double Room { get; set; }
 
-  /// <summary>L'utilisateur veut ouvrir un chemin fermé.</summary>
+  /// <summary>The user wants to open a way in that is closed.</summary>
   public event RoutedEventHandler? Wanted;
 
   public void Show(IEnumerable<Address> addresses)
   {
-    // L'état est relu toutes les deux secondes : refaire ces lignes ôterait le clavier du bouton où il se trouve.
+    // The status is read again every two seconds: remaking these rows would take the keyboard away from its button.
     if (addresses.SequenceEqual(shown)) return;
     shown = [.. addresses];
     Children.Clear();

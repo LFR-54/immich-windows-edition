@@ -1,9 +1,9 @@
 namespace WindowsEdition.Panel;
 
-/// <summary>Réglages de l'hôte, tels que les décrit <c>host/src/settings.rs</c>. Un changement s'envoie par morceaux.</summary>
+/// <summary>Settings of the host, as described by <c>host/src/settings.rs</c>. A change is sent in pieces.</summary>
 public sealed record Settings
 {
-  /// <summary>Absente, l'hôte suit la langue de Windows.</summary>
+  /// <summary>If absent, the host follows the language of Windows.</summary>
   public Tongue? Language { get; init; }
   public Web Web { get; init; } = new();
   public Limits Limits { get; init; } = new();

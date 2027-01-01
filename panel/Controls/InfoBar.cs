@@ -13,7 +13,7 @@ public enum Tone
   Bad,
 }
 
-/// <summary>Message dans la page. Son contenu, à droite, permet d'y répondre.</summary>
+/// <summary>Message in the page. Its content, on the right, lets the user answer it.</summary>
 public sealed class InfoBar : ContentControl
 {
   public static readonly DependencyProperty ToneProperty = Property.Of<InfoBar, Tone>(nameof(Tone));
@@ -21,7 +21,7 @@ public sealed class InfoBar : ContentControl
   public static readonly DependencyProperty TextProperty = Property.Of<InfoBar, string>(nameof(Text));
   public static readonly DependencyProperty ClosableProperty = Property.Of<InfoBar, bool>(nameof(Closable));
 
-  /// <summary>L'utilisateur a fermé le message.</summary>
+  /// <summary>The user closed the message.</summary>
   public event EventHandler? Closed;
 
   public Tone Tone
@@ -48,7 +48,7 @@ public sealed class InfoBar : ContentControl
     set => SetValue(ClosableProperty, value);
   }
 
-  /// <summary>Un lecteur d'écran annonce le message quand il apparaît.</summary>
+  /// <summary>A screen reader announces the message when it appears.</summary>
   public bool Shown
   {
     get => Visibility == Visibility.Visible;
@@ -60,7 +60,7 @@ public sealed class InfoBar : ContentControl
     }
   }
 
-  /// <summary>Montre ce texte, ou cache le message s'il n'y a rien à dire.</summary>
+  /// <summary>Shows this text, or hides the message if there is nothing to say.</summary>
   public void Say(string? text)
   {
     if (text is not null) Text = text;

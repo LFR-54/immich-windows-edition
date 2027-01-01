@@ -4,7 +4,7 @@ using WindowsEdition.Panel.Controls;
 
 namespace WindowsEdition.Panel.Pages;
 
-/// <summary>Par où l'on arrive à Immich : cette machine, le réseau local, Internet.</summary>
+/// <summary>The ways into Immich: this computer, the local network, the Internet.</summary>
 public sealed partial class SharingPage : PageBase
 {
   public SharingPage()
@@ -35,7 +35,7 @@ public sealed partial class SharingPage : PageBase
     Lan.On = web.Lan;
     PublicUrl.Keep(web.PublicUrl);
     Compare();
-    // Ce qu'il faut donner à chacun de ces outils, prêt à copier.
+    // What has to be given to each of these tools, ready to copy.
     Tailscale.Note = $"tailscale serve --bg {web.Port}";
     Cloudflare.Note = $"http://127.0.0.1:{web.Port}";
     Caddy.Note = $"reverse_proxy 127.0.0.1:{web.Port}";
@@ -51,7 +51,7 @@ public sealed partial class SharingPage : PageBase
   {
     try
     {
-      // La règle d'abord : si Windows n'a pas votre accord, rien ne change.
+      // The rule first: if Windows does not have your consent, nothing changes.
       if (Session.Settings.Web.CheckFirewall) await Shell.Place.Run("firewall");
       await Session.Save(new { web = new { lan = true } });
     }

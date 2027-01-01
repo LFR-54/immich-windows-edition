@@ -9,7 +9,7 @@
     <Product>Immich Windows Edition</Product>
     <Company>Immich Windows Edition</Company>
     <AssemblyTitle>Immich Windows Edition</AssemblyTitle>
-    <Description>Panneau de contrôle d'Immich Windows Edition</Description>
+    <Description>Control panel of Immich Windows Edition</Description>
     <NeutralLanguage>fr</NeutralLanguage>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -17,7 +17,7 @@
     <ApplicationIcon>..\host\assets\app.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <SatelliteResourceLanguages>fr</SatelliteResourceLanguages>
-    <!-- Program.cs décide avant de charger l'interface : App.xaml est une page comme une autre. -->
+    <!-- Program.cs decides before loading the interface: App.xaml is a page like any other. -->
     <EnableDefaultApplicationDefinition>false</EnableDefaultApplicationDefinition>
   </PropertyGroup>
 
@@ -26,7 +26,7 @@
     <SelfContained>false</SelfContained>
   </PropertyGroup>
 
-  <!-- Livré avec son propre .NET : rien à installer, aucun droit à demander. -->
+  <!-- Shipped with its own .NET: nothing to install, no right to ask for. -->
   <PropertyGroup Condition="'$(Configuration)' == 'Release'">
     <SelfContained>true</SelfContained>
     <PublishReadyToRun>true</PublishReadyToRun>

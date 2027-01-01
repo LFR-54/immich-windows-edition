@@ -9,30 +9,30 @@ using Path = System.IO.Path;
 
 namespace WindowsEdition.Panel.Pages;
 
-/// <summary>Version installée, version suivante, et de quoi passer de l'une à l'autre.</summary>
+/// <summary>Installed version, next version, and how to go from one to the other.</summary>
 public sealed partial class UpdatesPage : PageBase
 {
-  /// Dernière version publiée, si elle est plus récente que celle-ci.
+  /// Last published version, if it is more recent than this one.
   Release? release;
 
-  /// Installateur reçu et vérifié, qui n'a plus qu'à être lancé.
+  /// Installer received and checked, which only has to be started.
   string? ready;
 
-  /// Dernière recherche qui a abouti.
+  /// Last search that came through.
   DateTime? searched;
 
-  /// Version installée et endroit où chercher la suivante. Quand l'une change, tout est à relire.
+  /// Installed version and place where to look for the next one. When either changes, everything has to be read again.
   (string Version, string Address)? shown;
 
   string? previous;
 
-  /// Présent pendant un téléchargement.
+  /// Present during a download.
   CancellationTokenSource? transfer;
 
-  /// Fin du dernier installateur lancé. Commune à toutes les pages : changer de langue les refait, sans l'arrêter.
+  /// End of the last installer started. Shared by all pages: changing language makes them again, without stopping it.
   static Task installing = Task.CompletedTask;
 
-  /// Numéro de la dernière recherche : la réponse d'une autre arrive trop tard et ne compte plus.
+  /// Number of the last search: the answer to another one comes too late and no longer counts.
   int turn;
 
   bool searching;
@@ -43,17 +43,17 @@ public sealed partial class UpdatesPage : PageBase
 
   Feed Source => new(Address, Shell.Publisher);
 
-  /// Où l'installateur est copié avant d'être lancé.
+  /// Where the installer is copied before being started.
   string Workshop => Path.Combine(Shell.Place.Folder("tmp"), "installateur");
 
-  /// <summary>Chaque visite relance la recherche, sauf si un installateur arrive ou attend.</summary>
+  /// <summary>Each visit searches again, unless an installer is arriving or waiting.</summary>
   public override void Open()
   {
     base.Open();
     if (transfer is null && ready is null) shown = null;
   }
 
-  /// <summary>Personne ne verra la fin de ce téléchargement.</summary>
+  /// <summary>Nobody will see the end of this download.</summary>
   public override void Leave() => transfer?.Cancel();
 
   public override void Show(Status status)
@@ -63,7 +63,7 @@ public sealed partial class UpdatesPage : PageBase
     shown = (status.Version, Address);
     NotesRow.Note = $"Version {status.Version}";
     Do(ReadPrevious);
-    // Un téléchargement en cours vient d'un autre endroit, ou visait une autre version.
+    // A download under way comes from another place, or was meant for another version.
     transfer?.Cancel();
     (transfer, release, ready, searched) = (null, null, null, null);
     Clean();
@@ -77,7 +77,7 @@ public sealed partial class UpdatesPage : PageBase
     DailyRow.Visibility = If(Address.Length > 0);
   }
 
-  // ----- État -----
+  // ----- State -----
 
   void Set(string state, string? detail, string? light, string glyph = "")
   {
@@ -89,16 +89,16 @@ public sealed partial class UpdatesPage : PageBase
     SearchButton.IsEnabled = !searching && transfer is null;
     SearchButton.Visibility = If(Address.Length > 0);
     InstallButton.Content = ready is null ? Say("Télécharger et installer", "Download and install") : Say("Installer", "Install");
-    // Un seul bouton en couleur : celui de la mise à jour, quand il y en a une.
+    // Only one colored button: that of the update, when there is one.
     SearchButton.SetResourceReference(StyleProperty, release is null ? "LargePrimary" : "Large");
     Offer.Visibility = If(release is not null);
     PreviousRow.IsEnabled = transfer is null;
   }
 
-  /// <summary>Programme construit sans adresse : il n'y a rien à chercher.</summary>
+  /// <summary>Program built without an address: there is nothing to look for.</summary>
   void ShowNothing()
   {
-    // Une recherche est peut-être encore en route.
+    // A search may still be on its way.
     (turn, searching) = (turn + 1, false);
     Set($"Immich {shown?.Version}", null, null);
   }
@@ -148,11 +148,11 @@ public sealed partial class UpdatesPage : PageBase
   {
     if (release is not { } chosen || !installing.IsCompleted) return;
     var installer = File.Exists(ready) ? ready : await Download(chosen);
-    // Depuis une autre page, rien ne préviendrait que tout va se fermer : il attend qu'on revienne ici.
+    // From another page, nothing would warn that everything is about to close: it waits for the user to come back here.
     if (installer is not null && IsVisible) await (installing = Launch(installer));
   }, sender);
 
-  /// <summary>Rend le chemin de l'installateur, aussi gardé dans <see cref="ready"/>. Abandonné, il n'en reste rien.</summary>
+  /// <summary>Returns the path of the installer, also kept in <see cref="ready"/>. Given up, nothing of it is left.</summary>
   async Task<string?> Download(Release chosen)
   {
     ready = null;
@@ -178,7 +178,7 @@ public sealed partial class UpdatesPage : PageBase
     }
     finally
     {
-      // Sinon, la page montre déjà autre chose.
+      // Otherwise, the page already shows something else.
       if (transfer == cancel)
       {
         transfer = null;
@@ -188,8 +188,8 @@ public sealed partial class UpdatesPage : PageBase
   }
 
   /// <summary>
-  /// L'installateur montre son avancement, ferme l'hôte et ce panneau, puis les rouvre. Attendre sa fin garde le bouton
-  /// inactif : un second clic en lancerait un autre.
+  /// The installer shows its progress, closes the host and this panel, then opens them again. Waiting for its end keeps the
+  /// button disabled: a second click would start another one.
   /// </summary>
   static async Task Launch(string installer)
   {
@@ -206,7 +206,7 @@ public sealed partial class UpdatesPage : PageBase
 
   void Cancel(object sender, RoutedEventArgs e) => transfer?.Cancel();
 
-  /// <summary>Efface l'installateur de la dernière mise à jour, sauf s'il travaille encore.</summary>
+  /// <summary>Erases the installer of the last update, unless it is still working.</summary>
   void Clean()
   {
     try
@@ -215,7 +215,7 @@ public sealed partial class UpdatesPage : PageBase
     }
     catch (Exception error) when (error is IOException or UnauthorizedAccessException)
     {
-      // Ce sera pour la prochaine fois.
+      // It will be for next time.
     }
   }
 
@@ -233,7 +233,7 @@ public sealed partial class UpdatesPage : PageBase
     var name = Format.Release(previous!);
     var title = Say($"Revenir à Immich {name} ?", $"Go back to Immich {name}?");
     var text = Say("Immich s'arrête quelques minutes. Une sauvegarde est faite avant.", "Immich stops for a few minutes. A backup is made first.");
-    // L'accueil montre où en est l'opération.
+    // The home page shows how the operation is going.
     if (await Confirm(title, text, Say("Revenir", "Go back"), () => Session.Order(new { cmd = "update", version = previous }))) Shell.Go(Section.Home);
   }, sender);
 

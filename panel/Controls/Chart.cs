@@ -7,23 +7,23 @@ using System.Windows.Media;
 
 namespace WindowsEdition.Panel.Controls;
 
-/// <summary>Mesure à un instant : la part d'Immich, et toute la machine.</summary>
+/// <summary>Measurement at a given moment: Immich's share, and the whole computer.</summary>
 public readonly record struct Reading(DateTime Time, double Own, double Whole);
 
 /// <summary>
-/// Dix dernières minutes d'une mesure : Immich en couleur, toute la machine en gris, un seuil en pointillés.
-/// La souris ou les flèches du clavier donnent les valeurs d'un instant.
+/// Last ten minutes of a measurement: Immich in color, the whole computer in gray, a threshold as a dotted line.
+/// The mouse or the arrow keys give the values at a given moment.
 /// </summary>
 public sealed class Chart : FrameworkElement
 {
   const FrameworkPropertyMetadataOptions Drawn = FrameworkPropertyMetadataOptions.AffectsRender;
 
-  /// Place des graduations à gauche, des heures en bas, et de la moitié d'un texte en haut.
+  /// Room for the scale on the left, the times at the bottom, and half a line of text at the top.
   const double Left = 52, Bottom = 22, Top = 8;
 
   static readonly TimeSpan Span = TimeSpan.FromMinutes(10);
 
-  /// Au-delà, des mesures manquent : la courbe s'interrompt au lieu d'inventer.
+  /// Beyond this, measurements are missing: the curve breaks instead of making them up.
   static readonly TimeSpan Hole = TimeSpan.FromSeconds(12);
 
   public static readonly DependencyProperty AccentProperty = Property.Of<Chart, Brush>(nameof(Accent), Brushes.RoyalBlue, Drawn);
@@ -36,7 +36,7 @@ public sealed class Chart : FrameworkElement
 
   IReadOnlyList<Reading> readings = [];
 
-  /// Instant montré. Un rang ne conviendrait pas : la courbe avance toute seule.
+  /// Moment shown. A rank would not do: the curve moves on by itself.
   DateTime? picked;
 
   public Brush Accent
@@ -81,27 +81,27 @@ public sealed class Chart : FrameworkElement
     set => SetValue(BubbleEdgeProperty, value);
   }
 
-  /// <summary>Haut de l'échelle, qui commence toujours à zéro.</summary>
+  /// <summary>Top of the scale, which always starts at zero.</summary>
   public double Maximum { get; set; } = 100;
 
-  /// <summary>Seuil à ne pas dépasser. Son nom est dans la légende : écrit sur la ligne, il croiserait les courbes.</summary>
+  /// <summary>Threshold not to exceed. Its name is in the legend: written on the line, it would cross the curves.</summary>
   public double? Limit { get; set; }
 
-  /// <summary>Écriture d'une valeur, unité comprise.</summary>
+  /// <summary>How a value is written, unit included.</summary>
   public Func<double, string> Write { get; set; } = Format.Percent;
 
-  /// <summary>Mesures, de la plus ancienne à la plus récente.</summary>
+  /// <summary>Measurements, from the oldest to the most recent.</summary>
   public void Show(IReadOnlyList<Reading> readings)
   {
     this.readings = readings;
     InvalidateVisual();
   }
 
-  // ----- Dessin -----
+  // ----- Drawing -----
 
   protected override void OnRender(DrawingContext drawing)
   {
-    // Fond transparent, mais présent : la souris compte aussi entre les traits.
+    // Transparent background, but present: the mouse counts between the lines too.
     drawing.DrawRectangle(Brushes.Transparent, null, new Rect(RenderSize));
     var plot = new Rect(Left, Top, Math.Max(ActualWidth - Left, 0), Math.Max(ActualHeight - Top - Bottom, 0));
     if (plot.Width < 100 || plot.Height < 40) return;
@@ -121,7 +121,7 @@ public sealed class Chart : FrameworkElement
     {
       var y = Math.Round(plot.Bottom - part * plot.Height) + 0.5;
       drawing.DrawLine(new Pen(Grid, 1), new Point(plot.Left, y), new Point(plot.Right, y));
-      // Zéro n'a pas d'unité : « 0 Mo » jurerait sous « 8 Go ».
+      // Zero has no unit: "0 MB" would look wrong under "8 GB".
       var text = Text(part == 0 ? "0" : Write(part * Maximum), QuietInk);
       drawing.DrawText(text, new Point(plot.Left - 10 - text.Width, y - text.Height / 2));
     }
@@ -159,7 +159,7 @@ public sealed class Chart : FrameworkElement
 
   void DrawLimit(DrawingContext drawing, Rect plot, double value)
   {
-    // Mêmes pointillés que `LimitKey`, dans la légende.
+    // Same dots as `LimitKey`, in the legend.
     var pen = new Pen(QuietInk, 1.5) { DashStyle = new DashStyle([4, 8.0 / 3], 0), DashCap = PenLineCap.Flat };
     var y = Place(plot, default, value).Y;
     drawing.DrawLine(pen, new Point(plot.Left, y), new Point(plot.Right, y));
@@ -193,7 +193,7 @@ public sealed class Chart : FrameworkElement
     }
   }
 
-  /// <summary>Mesures qui se suivent sans interruption.</summary>
+  /// <summary>Measurements that follow one another without a break.</summary>
   IEnumerable<List<Reading>> Runs()
   {
     var run = new List<Reading>();
@@ -209,7 +209,7 @@ public sealed class Chart : FrameworkElement
     if (run.Count > 0) yield return run;
   }
 
-  /// Instant le plus récent : le bord droit.
+  /// Most recent moment: the right edge.
   DateTime Last => readings.Count > 0 ? readings[^1].Time : default;
 
   static string Whole => Say("Toute la machine", "Whole computer");
@@ -224,7 +224,7 @@ public sealed class Chart : FrameworkElement
     return new FormattedText(text, Culture, FlowDirection.LeftToRight, typeface, 12, brush, VisualTreeHelper.GetDpi(this).PixelsPerDip);
   }
 
-  // ----- Lecture d'un instant -----
+  // ----- Reading a given moment -----
 
   Reading? Picked() => picked is { } time && readings.Count > 0 ? readings.MinBy(reading => (reading.Time - time).Duration()) : null;
 

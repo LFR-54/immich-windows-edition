@@ -5,7 +5,7 @@
                 xmlns:controls="clr-namespace:WindowsEdition.Panel.Controls"
                 Title="{local:Say 'Mises à jour', 'Updates'}">
   <controls:Flow>
-    <!-- Comme Windows Update : l'état en grand, et le bouton qui va avec. -->
+    <!-- Like Windows Update: the state in large, and the button that goes with it. -->
     <Grid Margin="0,4,0,12">
       <Grid.ColumnDefinitions>
         <ColumnDefinition Width="Auto" />

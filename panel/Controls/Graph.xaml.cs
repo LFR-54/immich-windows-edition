@@ -3,7 +3,7 @@ using System.Windows.Controls;
 
 namespace WindowsEdition.Panel.Controls;
 
-/// <summary>Graphique dans son cadre : titre, légende avec les valeurs du moment, courbes.</summary>
+/// <summary>Graph in its frame: title, legend with the current values, curves.</summary>
 public sealed partial class Graph : UserControl
 {
   public Graph() => InitializeComponent();
@@ -18,7 +18,7 @@ public sealed partial class Graph : UserControl
     }
   }
 
-  /// <summary>Montre les mesures, avec l'écriture d'une valeur, le haut de l'échelle et le seuil à ne pas dépasser.</summary>
+  /// <summary>Shows the measurements, with how a value is written, the top of the scale and the threshold not to exceed.</summary>
   public void Show(IReadOnlyList<Reading> readings, Func<double, string> write, double maximum, (double Value, string Name) limit)
   {
     (Curves.Write, Curves.Maximum, Curves.Limit) = (write, maximum, limit.Value);

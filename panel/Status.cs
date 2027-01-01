@@ -12,7 +12,7 @@ public enum Phase
   Failed,
 }
 
-/// <summary>Pourquoi les traitements attendent.</summary>
+/// <summary>Why background work is waiting.</summary>
 public enum Pause
 {
   User,
@@ -23,7 +23,7 @@ public enum Pause
   Trial,
 }
 
-/// <summary>État publié par l'hôte, tel que le décrit <c>host/src/status.rs</c>.</summary>
+/// <summary>Status published by the host, as described by <c>host/src/status.rs</c>.</summary>
 public sealed record Status
 {
   public Phase Phase { get; init; }
@@ -40,18 +40,18 @@ public sealed record Status
   public string? PausedUntil { get; init; }
   public bool RestartNeeded { get; init; }
 
-  /// <summary>Change avec les réglages, quel que soit celui qui les a changés.</summary>
+  /// <summary>Changes with the settings, whoever changed them.</summary>
   public long SettingsChanges { get; init; }
   public Machine Machine { get; init; } = new();
 
-  /// <summary>Disque des données, puis celui de Windows s'il est différent.</summary>
+  /// <summary>Data drive, then the Windows drive if it is another one.</summary>
   public Disk[] Disks { get; init; } = [];
   public Component[] Components { get; init; } = [];
   public Queues Queues { get; init; } = new();
   public BackupState Backup { get; init; } = new();
   public CopyState Copy { get; init; } = new();
 
-  /// <summary>Version plus récente trouvée par la recherche quotidienne.</summary>
+  /// <summary>More recent version found by the daily search.</summary>
   public string? Available { get; init; }
   public bool SetupNeeded { get; init; }
   public string? BlockedRestore { get; init; }
@@ -71,7 +71,7 @@ public sealed record Status
   [JsonIgnore]
   public double OwnCpu => Components.Sum(component => component.CpuPercent);
 
-  /// <summary>L'état en deux mots, et la couleur du thème qui le montre.</summary>
+  /// <summary>The state in two words, and the theme color that shows it.</summary>
   [JsonIgnore]
   public (string Word, string Light) Mood => Phase switch
   {
@@ -83,7 +83,7 @@ public sealed record Status
     _ => (Say("Arrêté", "Stopped"), "SystemFillColorNeutralBrush"),
   };
 
-  /// <summary>Pourquoi les traitements attendent ; absent s'ils avancent.</summary>
+  /// <summary>Why background work is waiting; absent if it is moving forward.</summary>
   [JsonIgnore]
   public string? PauseText => Paused switch
   {
@@ -120,7 +120,7 @@ public sealed record Component
   public double CpuPercent { get; init; }
 }
 
-/// <summary>Tâches de fond d'Immich.</summary>
+/// <summary>Immich's background jobs.</summary>
 public sealed record Queues
 {
   public long Active { get; init; }
@@ -135,22 +135,22 @@ public sealed record BackupState
   public string? Error { get; init; }
 }
 
-/// <summary>Copie des photos et des sauvegardes dans un autre dossier.</summary>
+/// <summary>Copy of the photos and backups to another folder.</summary>
 public sealed record CopyState
 {
   public bool Running { get; init; }
   public string? Last { get; init; }
 
-  /// <summary>Ajoutés par la copie en cours, sinon par la dernière.</summary>
+  /// <summary>Added by the copy under way, otherwise by the last one.</summary>
   public long Files { get; init; }
   public long Bytes { get; init; }
   public string? Error { get; init; }
 }
 
-/// <summary>Dernier événement dont l'utilisateur doit être informé.</summary>
+/// <summary>Last event the user must be told about.</summary>
 public sealed record Notice(string Date, bool Good, string Text);
 
-/// <summary>Mesure prise par l'hôte à un instant donné.</summary>
+/// <summary>Measurement taken by the host at a given moment.</summary>
 public sealed record Sample(long Time, double Cpu, double OwnCpu, double OwnMb, double FreeMb);
 
 public sealed record Backup
@@ -164,5 +164,5 @@ public sealed record Backup
 
 public sealed record Backups(string Folder, Backup[] Items);
 
-/// <summary>Versions présentes ; la précédente est gardée après une mise à jour.</summary>
+/// <summary>Versions present; the previous one is kept after an update.</summary>
 public sealed record Versions(string? Previous);

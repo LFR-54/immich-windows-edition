@@ -6,7 +6,7 @@ using System.Windows;
 
 namespace WindowsEdition.Panel;
 
-/// <summary>Point d'entrée. Un seul panneau par installation : en ouvrir un second ramène le premier devant.</summary>
+/// <summary>Entry point. Only one panel per installation: opening a second one brings the first to the front.</summary>
 static class Program
 {
   const int AnyProcess = -1;
@@ -23,7 +23,7 @@ static class Program
     using var call = new EventWaitHandle(false, EventResetMode.AutoReset, $@"Local\{place.Instance}-panneau", out var first);
     if (!first)
     {
-      // Sans cette permission, Windows ferait seulement clignoter le panneau déjà ouvert.
+      // Without this permission, Windows would only make the panel already open blink.
       AllowSetForegroundWindow(AnyProcess);
       call.Set();
       return 0;
@@ -41,8 +41,8 @@ static class Program
   }
 
   /// <summary>
-  /// Écrit la dernière version publiée, sans ouvrir de fenêtre : une fois par jour, l'hôte le demande pour prévenir
-  /// l'utilisateur. Seule une description signée par l'éditeur compte.
+  /// Writes the last published version, without opening a window: once a day, the host asks for it to tell the
+  /// user. Only a description signed by the publisher counts.
   /// </summary>
   static int Latest(string chosen)
   {
@@ -59,7 +59,7 @@ static class Program
     }
   }
 
-  /// <summary>L'hôte lit de l'UTF-8. <c>Console.Write</c> suivrait la page de codes de Windows.</summary>
+  /// <summary>The host reads UTF-8. <c>Console.Write</c> would follow the code page of Windows.</summary>
   static void Answer(string text)
   {
     using var output = Console.OpenStandardOutput();
@@ -68,7 +68,7 @@ static class Program
 
   static string? Option(string[] args, string name) => args.SkipWhile(arg => arg != name).Skip(1).FirstOrDefault();
 
-  /// <summary>Panneau ouvert à la main : l'hôte, lui, sait où sont ses données et le rouvre avec ses options.</summary>
+  /// <summary>Panel opened by hand: the host knows where its data is, and opens it again with its options.</summary>
   static void LaunchHost()
   {
     try

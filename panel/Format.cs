@@ -2,7 +2,7 @@ using System.Globalization;
 
 namespace WindowsEdition.Panel;
 
-/// <summary>Nombres, tailles et dates tels qu'on les lit dans la langue choisie.</summary>
+/// <summary>Numbers, sizes and dates as they are read in the chosen language.</summary>
 public static class Format
 {
   const string TimeOfDay = @"hh\:mm";
@@ -14,7 +14,7 @@ public static class Format
     var units = Units;
     var unit = 0;
     for (; bytes >= 1000 && unit < units.Length - 1; unit++) bytes /= 1024;
-    // Trois chiffres au plus : « 1,2 Go », « 12 Go », « 512 Mo ».
+    // Three digits at most: "1.2 GB", "12 GB", "512 MB".
     return $"{bytes.ToString(unit > 0 && bytes < 9.95 ? "0.#" : "0", Culture)} {units[unit]}";
   }
 
@@ -22,26 +22,26 @@ public static class Format
 
   public static string Percent(double value) => $"{value.ToString(value is > 0 and < 9.95 ? "0.#" : "0", Culture)}{Say(" %", "%")}";
 
-  /// <summary>Numéro d'une version, tel qu'il s'écrit : les cinq premières se sont enregistrées <c>4.0.1-5</c>.</summary>
+  /// <summary>Number of a version, as it is written: the first five were recorded as <c>4.0.1-5</c>.</summary>
   public static string Release(string version) => version.Replace('-', '.');
 
-  /// <summary>Version d'Immich contenue dans une des nôtres : <c>4.0.1</c> pour <c>4.0.1.6</c>.</summary>
+  /// <summary>Immich version contained in one of ours: <c>4.0.1</c> for <c>4.0.1.6</c>.</summary>
   public static string Immich(string version) => string.Join('.', version.Split('.', '-').Take(3));
 
   public static string Number(long count) => count.ToString("N0", Culture);
 
-  /// <summary>Un nombre et ce qu'il compte. Zéro est au singulier en français, au pluriel en anglais.</summary>
+  /// <summary>A number and what it counts. Zero is singular in French, plural in English.</summary>
   public static string Count(long count, string name) =>
     $"{Number(count)} {name}{(count == 1 || (count == 0 && Now.Tongue == Tongue.Fr) ? "" : "s")}";
 
-  /// <summary>Date écrite par l'hôte, à l'heure de cette machine : <c>2026-01-05 03:30:00</c>.</summary>
+  /// <summary>Date written by the host, in the time of this computer: <c>2026-01-05 03:30:00</c>.</summary>
   public static DateTime? Parse(string? date) =>
     DateTime.TryParseExact(date, "yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed) ? parsed : null;
 
   public static DateTime Local(long milliseconds) => DateTimeOffset.FromUnixTimeMilliseconds(milliseconds).LocalDateTime;
 
   /// <summary>
-  /// « aujourd'hui », « hier », « 12 mai », « 1er mai 2025 » ; « May 1, 2025 » en anglais. Bref : « 23 sept. », sans l'année.
+  /// "today", "yesterday", "May 12", "May 1, 2025"; "1er mai 2025" in French. In short: "Sep 23", without the year.
   /// </summary>
   public static string Day(DateTime date, bool brief = false) => (DateTime.Today - date.Date).Days switch
   {
@@ -51,28 +51,28 @@ public static class Format
     _ => Calendar(date, year: date.Year != DateTime.Today.Year),
   };
 
-  /// <summary>Jour du calendrier, sans « hier » ni « aujourd'hui ».</summary>
+  /// <summary>Calendar day, without "yesterday" or "today".</summary>
   public static string Calendar(DateTime date, bool year = true) => year ? Written(date, "MMMM yyyy", "MMMM d, yyyy") : Written(date, "MMMM", "MMMM d");
 
-  /// <summary>Mois et année seulement en français, où le premier du mois s'écrit « 1er ».</summary>
+  /// <summary>Month and year only in French, where the first of the month is written "1er".</summary>
   static string Written(DateTime date, string french, string english) =>
     Say($"{(date.Day == 1 ? "1er" : date.Day)} {date.ToString(french, Culture)}", date.ToString(english, Culture));
 
-  /// <summary>« aujourd'hui à 14:32 », « le 12 mai à 03:30 » ; « May 12 at 03:30 » en anglais.</summary>
+  /// <summary>"today at 14:32", "May 12 at 03:30"; "le 12 mai à 03:30" in French.</summary>
   public static string Date(DateTime date)
   {
     var day = Day(date);
     return Say($"{(char.IsDigit(day[0]) ? "le " : "")}{day} à {date:HH:mm}", $"{day} at {date:HH:mm}");
   }
 
-  /// <summary>Minutes depuis minuit d'une heure <c>HH:MM</c>.</summary>
+  /// <summary>Minutes since midnight of a time such as <c>HH:MM</c>.</summary>
   public static double Minutes(string time) => TimeSpan.ParseExact(time, TimeOfDay, CultureInfo.InvariantCulture).TotalMinutes;
 
   public static string Clock(double minutes) => TimeSpan.FromMinutes(minutes).ToString(TimeOfDay, CultureInfo.InvariantCulture);
 
   public static string Capital(string text) => text.Length == 0 ? text : $"{char.ToUpper(text[0], Culture)}{text[1..]}";
 
-  /// <summary>Majuscule au début, point à la fin.</summary>
+  /// <summary>Capital at the start, period at the end.</summary>
   public static string Sentence(string text) =>
     text.Length == 0 || text[^1] is '.' or '!' or '?' or '…' or ':' ? Capital(text) : $"{Capital(text)}.";
 }

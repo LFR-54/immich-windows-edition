@@ -1,6 +1,6 @@
 namespace WindowsEdition.Panel;
 
-/// <summary>Sorte d'une note, dans l'ordre où elles se lisent.</summary>
+/// <summary>Kind of a note, in the order in which they are read.</summary>
 public enum Sort
 {
   New,
@@ -9,22 +9,22 @@ public enum Sort
   Safe,
 }
 
-/// <summary>Une chose à dire d'une version.</summary>
-/// <param name="Strong">Elle compte plus que les autres.</param>
+/// <summary>One thing to say about a version.</summary>
+/// <param name="Strong">It matters more than the others.</param>
 public sealed record Change(Sort Sort, string Text, bool Strong = false)
 {
-  /// <summary>Ce qu'un lecteur d'écran dit de la ligne.</summary>
+  /// <summary>What a screen reader says of the line.</summary>
   public override string ToString() => Text;
 }
 
-/// <summary>Ce qu'une version apporte.</summary>
+/// <summary>What a version brings.</summary>
 public sealed record Notes(string Version, DateTime Date, Change[] Changes)
 {
-  /// <summary>Version d'Immich sur laquelle elle repose : <c>4.0.1</c> pour <c>4.0.1.3</c>.</summary>
+  /// <summary>Immich version it is based on: <c>4.0.1</c> for <c>4.0.1.3</c>.</summary>
   public string Immich => Format.Immich(Version);
 }
 
-/// <summary>Notes de version, de la plus récente à la plus ancienne. La première est celle que l'on construit.</summary>
+/// <summary>Release notes, from the most recent to the oldest. The first one is the version being built.</summary>
 public static class Releases
 {
   public static Notes[] All =>

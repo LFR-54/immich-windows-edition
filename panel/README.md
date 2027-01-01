@@ -1,10 +1,10 @@
-# Le panneau : `panel\ImmichWindowsEditionPanel.exe`
+# The panel: `panel\ImmichWindowsEditionPanel.exe`
 
-WPF sur .NET 10, thème Fluent de Windows 11, clair ou sombre selon le système, formes arrondies et couleurs d'Immich. Aucun paquet tiers. L'icône l'ouvre à la demande ; une fois fermé, il n'existe plus.
+WPF on .NET 10, the Fluent theme of Windows 11, light or dark to match the system, rounded shapes and the colors of Immich. No third-party package. The icon opens it on demand; once closed, it no longer runs.
 
-Il ne connaît que le [canal de l'hôte](../host/README.md#le-canal) : tout ce qu'il montre en vient, tout ce qu'il change y passe. Une panne du panneau ne touche donc jamais le serveur.
+It only knows [the channel of the host](../host/README.md#the-channel): everything it shows comes from there, everything it changes goes through it. A failure of the panel therefore never affects the server.
 
-## Construire et vérifier
+## Building and checking
 
 ```powershell
 $env:NUGET_PACKAGES = 'C:\iwe\nuget'
@@ -13,45 +13,45 @@ $env:DOTNET_CLI_HOME = 'C:\iwe\claude\dotnet-home'
 $env:DOTNET_GENERATE_ASPNET_CERTIFICATE = 'false'
 $dotnet = 'C:\iwe\tools\dotnet\dotnet.exe'
 & $dotnet build panel --artifacts-path C:\iwe\build\dotnet
-& $dotnet run --project tests\panneau --artifacts-path C:\iwe\build\dotnet -- C:\iwe\build\captures
+& $dotnet run --project tests\panel --artifacts-path C:\iwe\build\dotnet -- C:\iwe\build\captures
 & $dotnet publish panel -c Release --artifacts-path C:\iwe\build\dotnet
 ```
 
-Sans `DOTNET_GENERATE_ASPNET_CERTIFICATE`, la première exécution de .NET ajoute un certificat de développement « localhost » au compte Windows.
+Without `DOTNET_GENERATE_ASPNET_CERTIFICATE`, the first run of .NET adds a "localhost" development certificate to the Windows account.
 
-Un avertissement est une erreur. La version publiée contient son propre .NET : l'utilisateur n'a rien à installer.
+A warning is an error. The published version contains its own .NET: the user has nothing to install.
 
-Le banc `tests/panneau` ouvre la vraie fenêtre hors de l'écran, face à un faux hôte. Il clique dans chaque page, compare les ordres envoyés à ceux attendus, vérifie la taille des caractères et les liaisons, mesure les espaces entre les cadres, cherche les textes restés dans l'autre langue, les chiffres coupés, les boutons sans intitulé et tout ce qui se clique sans montrer la main, et enregistre chaque page. Suivi de `clair`, `sombre`, `light` ou `dark`, il s'en tient à un thème et à une langue : lancés ensemble, les quatre finissent en moins d'une minute. **Les images se regardent** : un banc vert ne dit rien d'un texte coupé ni d'un alignement. Avec `--instance` et `--data`, il visite une vraie installation sans rien y changer.
+The bench in `tests/panel` opens the real window off screen, facing a fake host. It clicks through every page, compares the commands sent with those expected, checks font sizes and bindings, measures the gaps between cards, looks for texts left in the other language, truncated numbers, buttons without a label and anything clickable that does not show the hand cursor, and saves each page. Followed by `clair`, `sombre`, `light` or `dark`, it keeps to one theme and one language, French for the first two and English for the others: run together, all four finish in under a minute. **Look at the images**: a green bench says nothing about a cut text or a bad alignment. With `--instance` and `--data`, it visits a real installation without changing anything in it.
 
-## Où trouver quoi
+## Where to find what
 
-| Fichier | Rôle |
+| File | Role |
 |---|---|
-| `Program.cs`, `Place.cs` | Un seul panneau par installation ; quel hôte, quelles données |
-| `MainWindow.xaml` | Menu, titre, annonces, questions par-dessus la fenêtre |
-| `PageBase.cs` | Ce que partagent les pages : enregistrer, confirmer, demander un secret, signaler un refus |
-| `Pages/` | Une page par entrée du menu |
-| `Host.cs`, `Session.cs` | Le canal ; l'état relu toutes les deux secondes et les ordres |
-| `Status.cs`, `Settings.cs` | Les mêmes noms que `host/src/status.rs` et `host/src/settings.rs` |
-| `Feed.cs` | Recherche, téléchargement et vérification d'une mise à jour signée. `--latest` en écrit le numéro sans ouvrir de fenêtre, pour l'hôte |
-| `Controls/`, `Styles.xaml` | Ligne de réglage et leur groupe, tuile, courbe, bandeau, question ; le logo, toutes les couleurs et mesures |
-| `Format.cs` | Tailles, dates, pluriels, phrases |
-| `Speech.cs` | Français ou anglais |
-| `Releases.cs` | Notes de version, dans les deux langues |
+| `Program.cs`, `Place.cs` | One panel per installation; which host, which data |
+| `MainWindow.xaml` | Menu, title, announcements, questions on top of the window |
+| `PageBase.cs` | What the pages share: saving, confirming, asking for a secret, reporting a refusal |
+| `Pages/` | One page per menu entry |
+| `Host.cs`, `Session.cs` | The channel; the status read every two seconds and the commands |
+| `Status.cs`, `Settings.cs` | The same names as `host/src/status.rs` and `host/src/settings.rs` |
+| `Feed.cs` | Finding, downloading and checking a signed update. `--latest` writes its number without opening a window, for the host |
+| `Controls/`, `Styles.xaml` | Setting row and group, tile, chart, banner, question; the logo, every color and measure |
+| `Format.cs` | Sizes, dates, plurals, sentences |
+| `Speech.cs` | French or English |
+| `Releases.cs` | Release notes, in both languages |
 
-## Règles de la maison
+## House rules
 
-- **La page ne garde rien.** Après un ordre, elle remontre ce que l'hôte répond, y compris quand il refuse. Un réglage changé ailleurs, par une restauration, se voit aussi : l'hôte compte les changements dans `settingsChanges`. Seule exception, le texte qu'on est en train de taper : `controls:Field` le garde jusqu'à « Enregistrer » ou jusqu'à ce qu'on quitte la page.
-- **Une réponse tardive ne compte pas.** Ce qui attend le réseau s'annule avec `Dialog.Stopped` ou porte un numéro, comme la recherche de mises à jour. « Annuler » ne reste actif pendant un travail que si ce travail s'interrompt vraiment (`Stoppable`).
-- **Rien ne se lance dans le dos.** Un installateur reçu pendant qu'on lit une autre page attend un clic.
-- **Un réglage nouveau** : le champ dans `settings.rs`, le même dans `Settings.cs`, une ligne `controls:Setting` dans la page, une vérification dans `tests/panneau/Captures.cs`.
-- **Couleurs du thème seulement**, par `DynamicResource`. Une couleur écrite en dur casse le mode sombre ou le contraste élevé. Le bleu d'Immich ne fait pas exception : `Styles.xaml` remplace les sept teintes d'accent de Windows (`SystemColors.AccentColor…`), et tout le thème suit. Seules les cinq couleurs de pétales, derrière une icône blanche, sont fixes.
-- **Arrondis** : boutons en gélule, cadres à 18, questions à 26. Des lignes de réglage qui se suivent vont dans un `controls:Group`, qui accorde leurs coins et leurs écarts.
-- **Espaces** : une page est un `controls:Flow`. 12 points entre deux cadres, 28 au-dessus d'un intertitre, 4 dans un groupe. Aucune marge à la main entre deux cadres : le banc la refuse.
-- **Marge** : le bloc principal est à 10 points du haut, de la droite et du bas. Le banc le mesure dans chaque capture.
-- **Curseur** : `App.xaml.cs` donne la main à tous les boutons, menus et listes d'un coup. Un nouvel élément cliquable qui n'est pas un bouton la demande par `Cursor="Hand"`.
-- **Textes** : courts et factuels, dans les deux langues là où ils servent, `{local:Say 'Ouvrir', 'Open'}` ou `Say("Ouvrir", "Open")`. Pas de phrase d'explication : le mode d'emploi est là pour cela.
-- **Lecteurs d'écran** : un bouton « Modifier… » porte en plus l'intitulé de sa ligne, ce que `Setting` fait de lui-même. Un bouton n'est pas détruit par son propre clic, sinon le clavier perd sa place. Une case ou un bouton à deux états s'écoute par `Checked` et `Unchecked` : un lecteur d'écran le bascule sans envoyer de clic.
-- **Une nouvelle version** commence par ses notes, en tête de `Releases.cs`. Le banc refuse que la première ne soit pas celle de `installer/release.txt`.
-- **Une question destructrice** dit ce qui sera perdu, et son bouton porte le verbe, jamais « OK ».
-- **Pièges de WPF déjà rencontrés** : la langue se change après le chargement du thème, sinon des textes restent à 12 points sans rien dire (`App.xaml.cs`) ; `_` dans un texte de bouton devient un raccourci ; une liaison ratée n'apparaît que dans la trace, que le banc lit ; un menu hérite de la police de son bouton, donc une police d'icônes se pose sur l'icône seule, sinon le menu n'affiche que des carrés.
+- **The page keeps nothing.** After a command, it shows what the host answers, including when it refuses. A setting changed elsewhere, by a restore, shows too: the host counts the changes in `settingsChanges`. One exception, the text being typed: `controls:Field` keeps it until "Save" or until the page is left.
+- **A late answer does not count.** Anything waiting for the network is cancelled with `Dialog.Stopped` or carries a number, like the search for updates. "Cancel" only stays active during a job if that job can really be interrupted (`Stoppable`).
+- **Nothing starts behind the user's back.** An installer received while another page is open waits for a click.
+- **A new setting**: the field in `settings.rs`, the same one in `Settings.cs`, a `controls:Setting` row in the page, a check in `tests/panel/Captures.cs`.
+- **Theme colors only**, through `DynamicResource`. A hard-coded color breaks dark mode or high contrast. Immich's blue is no exception: `Styles.xaml` replaces the seven accent shades of Windows (`SystemColors.AccentColor…`), and the whole theme follows. Only the five petal colors, behind a white icon, are fixed.
+- **Rounding**: pill-shaped buttons, cards at 18, questions at 26. Setting rows that follow one another go in a `controls:Group`, which adjusts their corners and gaps.
+- **Spacing**: a page is a `controls:Flow`. 12 points between two cards, 28 above a subtitle, 4 inside a group. No manual margin between two cards: the bench refuses it.
+- **Margin**: the main block is 10 points away from the top, the right and the bottom. The bench measures it in each screenshot.
+- **Cursor**: `App.xaml.cs` gives the hand to all buttons, menus and lists at once. A new clickable element that is not a button asks for it with `Cursor="Hand"`.
+- **Texts**: short and factual, in both languages where they are used, `{local:Say 'Ouvrir', 'Open'}` or `Say("Ouvrir", "Open")`. No explanatory sentence: that is what the user guide is for.
+- **Screen readers**: a "Change…" button also carries the label of its row, which `Setting` does by itself. A button is not destroyed by its own click, otherwise the keyboard loses its place. Listen to a checkbox or a toggle button through `Checked` and `Unchecked`: a screen reader switches it without sending a click.
+- **A new version** starts with its notes, at the top of `Releases.cs`. The bench refuses a first entry that is not the version in `installer/release.txt`.
+- **A destructive question** says what will be lost, and its button carries the verb, never "OK".
+- **WPF traps already met**: the language is changed after the theme is loaded, otherwise some texts silently stay at 12 points (`App.xaml.cs`); `_` in a button text becomes a shortcut; a failed binding only appears in the trace, which the bench reads; a menu inherits the font of its button, so an icon font goes on the icon alone, otherwise the menu only shows squares.

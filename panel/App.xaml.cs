@@ -6,21 +6,21 @@ using System.Windows.Markup;
 
 namespace WindowsEdition.Panel;
 
-/// <summary>Thème de Windows et styles communs à toutes les pages.</summary>
+/// <summary>Windows theme and styles shared by every page.</summary>
 public sealed partial class App : Application
 {
   public App()
   {
     InitializeComponent();
-    // Le thème d'abord : il porte les textes de 12 à 14 points, et WPF retient la taille ordinaire dès qu'on touche à ses
-    // éléments, comme ici. Dans l'autre ordre, tout texte en gras ou en gris resterait à 12.
+    // The theme first: it carries the texts from 12 to 14 points, and WPF keeps the ordinary size as soon as its
+    // elements are touched, as they are here. The other way round, any bold or gray text would stay at 12.
     FrameworkElement.LanguageProperty.OverrideMetadata(
       typeof(FrameworkElement),
       new FrameworkPropertyMetadata(XmlLanguage.GetLanguage(Culture.IetfLanguageTag)));
-    // La main sur tout ce qui se clique, y compris ce qu'on ajoutera ; les barres de défilement gardent la flèche.
+    // The hand on everything that can be clicked, including what will be added later; scroll bars keep the arrow.
     foreach (var type in (Type[])[typeof(ButtonBase), typeof(ListBoxItem), typeof(ComboBox), typeof(MenuItem)]) Point(type, Cursors.Hand);
     Point(typeof(RepeatButton), null);
-    // Après le thème, sur lequel ces styles s'appuient.
+    // After the theme, on which these styles rely.
     Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/ImmichWindowsEditionPanel;component/Styles.xaml", UriKind.Relative) });
   }
 

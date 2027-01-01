@@ -4,10 +4,10 @@ using WindowsEdition.Panel.Controls;
 
 namespace WindowsEdition.Panel.Pages;
 
-/// <summary>Ce que le serveur consomme, et les limites qu'on lui donne.</summary>
+/// <summary>What the server uses, and the limits it is given.</summary>
 public sealed partial class ResourcesPage : PageBase
 {
-  /// Durée montrée par les graphiques, en millisecondes.
+  /// Duration shown by the graphs, in milliseconds.
   const long Span = 600_000;
 
   const double Evening = 22 * 60, Morning = 7 * 60;
@@ -37,7 +37,7 @@ public sealed partial class ResourcesPage : PageBase
     Draw(status.Machine.TotalMb);
   }
 
-  /// <summary>Ajoute aux courbes les mesures prises depuis la dernière fois.</summary>
+  /// <summary>Adds to the curves the measurements taken since the last time.</summary>
   async void Draw(double total)
   {
     if (reading) return;
@@ -49,7 +49,7 @@ public sealed partial class ResourcesPage : PageBase
     }
     catch (IOException)
     {
-      // L'hôte vient de se fermer : la fenêtre le dit déjà.
+      // The host has just closed: the window already says so.
     }
     finally
     {

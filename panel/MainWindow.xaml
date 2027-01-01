@@ -16,7 +16,7 @@
       <DockPanel Margin="12,10,12,14">
         <DockPanel DockPanel.Dock="Top" Margin="10,4,0,22">
           <Image Width="52" Height="52" Margin="0,0,14,0" Source="{StaticResource Logo}" />
-          <!-- Le nom entier est déjà dans la barre de titre ; sur une ligne, il ne tiendrait pas ici. -->
+          <!-- The full name is already in the title bar; on one line, it would not fit here. -->
           <StackPanel VerticalAlignment="Center">
             <TextBlock FontFamily="{StaticResource TitleFont}" FontSize="18" FontWeight="SemiBold" Text="Immich" />
             <TextBlock Margin="0,-1,0,3" FontSize="13" Text="Windows Edition" />
@@ -28,7 +28,7 @@
         </DockPanel>
         <ListBox x:Name="Navigation" Style="{StaticResource Navigation}" IsEnabled="False"
                  AutomationProperties.Name="Pages" SelectionChanged="Navigated">
-          <!-- Dans l'ordre de `Section`. -->
+          <!-- In the order of `Section`. -->
           <ListBoxItem Tag="&#xE80F;" Content="{local:Say 'Accueil', 'Home'}" />
           <ListBoxItem Tag="&#xE9D9;" Content="{local:Say 'Ressources', 'Resources'}" />
           <ListBoxItem Tag="&#xE72D;" Content="{local:Say 'Partage', 'Sharing'}" />

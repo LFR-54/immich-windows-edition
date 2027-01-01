@@ -7,32 +7,32 @@ using System.Windows.Threading;
 
 namespace WindowsEdition.Panel.Controls;
 
-/// <summary>Texte à enregistrer. Ce qui vient de l'hôte n'écrase jamais une saisie en cours.</summary>
+/// <summary>Text to save. What comes from the host never overwrites what is being typed.</summary>
 public sealed class Field : TextBox
 {
   string saved = "";
 
-  // Un contrôle dérivé ne reçoit pas de lui-même le style de celui dont il descend.
+  // A derived control does not get by itself the style of the one it descends from.
   public Field() => SetResourceReference(StyleProperty, typeof(TextBox));
 
-  /// <summary>L'utilisateur a tapé autre chose que ce qui est enregistré.</summary>
+  /// <summary>The user typed something other than what is saved.</summary>
   public bool Edited => Text.Trim() != saved;
 
-  /// <summary>Montre ce qui est enregistré, sauf sous une saisie en cours.</summary>
+  /// <summary>Shows what is saved, except under something being typed.</summary>
   public void Keep(string text)
   {
     if (!Edited) Text = text;
     saved = text;
   }
 
-  /// <summary>Rend la saisie, à enregistrer. Acceptée ou refusée, elle laisse ensuite la place à ce qui est enregistré.</summary>
+  /// <summary>Returns what was typed, to be saved. Accepted or refused, it then gives way to what is saved.</summary>
   public string Take() => saved = Text.Trim();
 
-  /// <summary>Oublie la saisie en cours.</summary>
+  /// <summary>Forgets what is being typed.</summary>
   public void Reset() => Text = saved;
 }
 
-// Ces trois contrôles préviennent quand l'utilisateur change leur valeur, jamais quand le programme la leur donne.
+// These three controls tell when the user changes their value, never when the program gives it to them.
 
 /// <summary>Interrupteur.</summary>
 public sealed class Switch : CheckBox
@@ -45,7 +45,7 @@ public sealed class Switch : CheckBox
 
   public event EventHandler? Changed;
 
-  /// <summary>Son état, écrit à côté.</summary>
+  /// <summary>Its state, written next to it.</summary>
   public string? Word
   {
     get => (string?)GetValue(WordProperty);
@@ -85,7 +85,7 @@ public sealed class Switch : CheckBox
   }
 }
 
-/// <summary>Liste de valeurs. Une valeur réglée ailleurs y prend sa place d'elle-même.</summary>
+/// <summary>List of values. A value set elsewhere takes its place in it by itself.</summary>
 public sealed class Choice : ComboBox
 {
   Func<double, string> name = value => value.ToString(Culture);
@@ -122,7 +122,7 @@ public sealed class Choice : ComboBox
     }
   }
 
-  /// <summary>Propose ces valeurs, de la plus petite à la plus grande.</summary>
+  /// <summary>Offers these values, from the smallest to the largest.</summary>
   public void Offer(Func<double, string> name, params IEnumerable<double> values)
   {
     this.name = name;
@@ -135,20 +135,20 @@ public sealed class Choice : ComboBox
     if (!quiet) Changed?.Invoke(this, EventArgs.Empty);
   }
 
-  /// <summary>Fermée, la liste laisse la molette faire défiler la page au lieu de changer de valeur.</summary>
+  /// <summary>When closed, the list lets the mouse wheel scroll the page instead of changing its value.</summary>
   protected override void OnMouseWheel(MouseWheelEventArgs e)
   {
     if (IsDropDownOpen) base.OnMouseWheel(e);
   }
 }
 
-/// <summary>Curseur en pour cent, suivi de sa valeur. Il prévient une fois posé, pas à chaque cran.</summary>
+/// <summary>Slider in percent, followed by its value. It tells once released, not at each notch.</summary>
 public sealed class Dial : UserControl
 {
   readonly Slider slider = new() { Width = 180, IsSnapToTickEnabled = true, VerticalAlignment = VerticalAlignment.Center, Cursor = Cursors.Hand };
   readonly TextBlock text = new() { Width = 52, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
   readonly DispatcherTimer settled = new() { Interval = TimeSpan.FromMilliseconds(400) };
-  /// Vrai tant qu'aucune valeur n'a été donnée : poser les bornes déplace déjà le curseur.
+  /// True until a value has been given: setting the bounds already moves the slider.
   bool quiet = true;
 
   public Dial()
@@ -190,7 +190,7 @@ public sealed class Dial : UserControl
     get => slider.Value;
     set
     {
-      // L'utilisateur est en train de le déplacer : c'est lui qui a raison.
+      // The user is moving it: the user is right.
       if (settled.IsEnabled) return;
       quiet = true;
       slider.Value = value;

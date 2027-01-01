@@ -6,13 +6,13 @@ using System.Windows.Media;
 
 namespace WindowsEdition.Panel.Pages;
 
-/// <summary>Ce que chaque version apporte : la dernière en grand, les précédentes à déplier.</summary>
+/// <summary>What each version brings: the latest in large, the earlier ones to unfold.</summary>
 public sealed partial class NotesPage : PageBase
 {
-  /// Versions précédentes dépliées par l'utilisateur.
+  /// Earlier versions unfolded by the user.
   readonly HashSet<string> unfolded = [];
 
-  /// Sorte demandée ; aucune : toutes.
+  /// Kind asked for; none: all of them.
   Sort? wanted;
 
   string? installed;
@@ -24,7 +24,7 @@ public sealed partial class NotesPage : PageBase
     foreach (var sort in Enum.GetValues<Sort>()) Offer(sort, Words(sort));
   }
 
-  /// <summary>L'utilisateur cherche ou trie : tout ce qui répond se montre déplié.</summary>
+  /// <summary>The user is searching or filtering: everything that matches is shown unfolded.</summary>
   bool Filtering => wanted is not null || Query.Text.Trim().Length > 0;
 
   public override void Show(Status status)
@@ -64,7 +64,7 @@ public sealed partial class NotesPage : PageBase
     Empty.Visibility = If(kept.Count == 0);
   }
 
-  /// <summary>Les notes demandées. Une version cherchée par son numéro donne toutes les siennes.</summary>
+  /// <summary>The notes asked for. A version searched by its number gives all of its own.</summary>
   Shown Keep(Notes notes, string query)
   {
     var named = notes.Version.Contains(query, StringComparison.OrdinalIgnoreCase);
@@ -77,11 +77,11 @@ public sealed partial class NotesPage : PageBase
     return new Shown(notes, notes.Version == installed, Filtering || unfolded.Contains(notes.Version), [.. kinds]);
   }
 
-  /// <summary>Sans égard aux accents ni aux majuscules.</summary>
+  /// <summary>Regardless of accents and capitals.</summary>
   static bool Holds(string text, string query) =>
     Culture.CompareInfo.IndexOf(text, query, CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace) >= 0;
 
-  /// <summary>Retient ce que l'utilisateur déplie. Et non `Click`, qu'un lecteur d'écran n'envoie pas.</summary>
+  /// <summary>Remembers what the user unfolds. And not `Click`, which a screen reader does not send.</summary>
   void Unfold(object sender, RoutedEventArgs e)
   {
     if (Filtering || sender is not ToggleButton { DataContext: Shown shown } fold) return;
@@ -117,7 +117,7 @@ public sealed partial class NotesPage : PageBase
   };
 }
 
-/// <summary>Notes d'une même sorte, prêtes à s'afficher.</summary>
+/// <summary>Notes of the same kind, ready to be shown.</summary>
 public sealed record Kind(string Name, string Glyph, Brush Hue, Change[] Changes)
 {
   public string Summary => $"{Name}{Say(" : ", ": ")}{Changes.Length}";
@@ -125,10 +125,10 @@ public sealed record Kind(string Name, string Glyph, Brush Hue, Change[] Changes
   public override string ToString() => Summary;
 }
 
-/// <summary>Version telle que la page la montre.</summary>
+/// <summary>Version as the page shows it.</summary>
 public sealed record Shown(Notes Notes, bool Installed, bool Open, Kind[] Kinds)
 {
-  /// Suit le bouton : WPF refait la ligne quand Windows change de thème.
+  /// Follows the button: WPF makes the row again when Windows changes theme.
   public bool Open { get; set; } = Open;
 
   public string Version => Notes.Version;

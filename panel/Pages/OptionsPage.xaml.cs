@@ -5,7 +5,7 @@ using WindowsEdition.Panel.Controls;
 
 namespace WindowsEdition.Panel.Pages;
 
-/// <summary>Langue, démarrage, réseau, données : ce que l'on règle une fois.</summary>
+/// <summary>Language, startup, network, data: what is set once.</summary>
 public sealed partial class OptionsPage : PageBase
 {
   const int ShortestPassword = 8;
@@ -22,7 +22,7 @@ public sealed partial class OptionsPage : PageBase
   public OptionsPage()
   {
     InitializeComponent();
-    // Chaque langue porte son propre nom : on la retrouve même sans lire l'autre.
+    // Each language has its own name: it can be found even without reading the other.
     Spoken.Offer(tongue => (Tongue)tongue == Tongue.Fr ? "Français" : "English", (double)Tongue.Fr, (double)Tongue.En);
   }
 
@@ -49,7 +49,7 @@ public sealed partial class OptionsPage : PageBase
     Compare();
   }
 
-  /// <summary>L'hôte change de langue ; la fenêtre la suit dès qu'elle relit son état.</summary>
+  /// <summary>The host changes language; the window follows as soon as it reads the status again.</summary>
   void ChangeLanguage(object? sender, EventArgs e) => Save(new { language = (Tongue)Spoken.Value == Tongue.Fr ? "fr" : "en" });
 
   void ChangeAutostart(object? sender, EventArgs e) => Do(async () => Autostart.On = await Session.Ask<bool>(new { cmd = "autostart", enabled = Autostart.On }));
@@ -87,7 +87,7 @@ public sealed partial class OptionsPage : PageBase
     SizeRow.Note = $"{Say($"{total}, {left} libres sur ce disque", $"{total}, {left} free on this drive")}\n{details}";
   }, sender);
 
-  /// <summary>Taille d'un dossier, sans suivre les liens qui mèneraient ailleurs.</summary>
+  /// <summary>Size of a folder, without following the links that would lead elsewhere.</summary>
   static long Weigh(string folder)
   {
     var options = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = true };

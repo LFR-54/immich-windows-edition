@@ -6,7 +6,7 @@ using WindowsEdition.Panel.Controls;
 
 namespace WindowsEdition.Panel.Pages;
 
-/// <summary>Sauvegarder, restaurer, emporter une sauvegarde ailleurs.</summary>
+/// <summary>Back up, restore, take a backup elsewhere.</summary>
 public sealed partial class BackupsPage : PageBase
 {
   const int ShortestPassphrase = 10;
@@ -15,7 +15,7 @@ public sealed partial class BackupsPage : PageBase
 
   static string FileKind => $"{Say($"Sauvegarde d'{Product.Name}", $"{Product.Name} backup")}|*.iwe;*.vitrine";
 
-  /// Ce qui a pu ajouter une sauvegarde : quand l'un des deux change, la liste est à relire.
+  /// What may have added a backup: when one of the two changes, the list has to be read again.
   (string?, Notice?) seen;
 
   public BackupsPage()
@@ -65,7 +65,7 @@ public sealed partial class BackupsPage : PageBase
     Time.Value = Format.Minutes(backup.Time);
     Keep.Value = backup.Keep;
     KeepRow.Visibility = If(backup.Daily);
-    // La copie part à la même heure, même seule.
+    // The copy leaves at the same time, even on its own.
     Time.Visibility = If(backup.Daily || DailyCopy.On);
     DailyCopyRow.Note = backup.Daily ? Say("Après la sauvegarde", "After the backup") : Say($"À {backup.Time}", $"At {backup.Time}");
     MediaRow.Note = Shell.Place.Folder("media");
@@ -85,7 +85,7 @@ public sealed partial class BackupsPage : PageBase
     }
     catch (IOException)
     {
-      // L'hôte vient de se fermer : la fenêtre le dit déjà.
+      // The host has just closed: the window already says so.
     }
   }
 
@@ -139,7 +139,7 @@ public sealed partial class BackupsPage : PageBase
       box.Unchecked += Compare;
     }
     dialog.Accept = () => Session.Order(new { cmd = "restore", name = backup.Name, database = database.IsChecked, settings = settings.IsChecked });
-    // L'accueil montre où en est l'opération.
+    // The home page shows how the operation is going.
     if (await Shell.Ask(dialog)) Shell.Go(Section.Home);
   }
 
@@ -206,7 +206,7 @@ public sealed partial class BackupsPage : PageBase
     if (chooser.ShowDialog() == true) SaveTarget(chooser.FolderName);
   }
 
-  /// <summary>Le premier dossier choisi met la copie en marche ; les suivants ne changent que l'endroit.</summary>
+  /// <summary>The first folder chosen turns the copy on; the next ones only change the place.</summary>
   public void SaveTarget(string folder)
   {
     var first = Session.Settings.Copy.Folder is null;

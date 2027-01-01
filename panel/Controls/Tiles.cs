@@ -2,12 +2,12 @@ using System.Windows;
 
 namespace WindowsEdition.Panel.Controls;
 
-/// <summary>Colonnes égales, aussi nombreuses que la largeur le permet sans laisser de rangée incomplète.</summary>
+/// <summary>Equal columns, as many as the width allows without leaving an incomplete row.</summary>
 public sealed class Tiles : System.Windows.Controls.Panel
 {
   const double Gap = Flow.Gap;
 
-  /// <summary>Largeur en dessous de laquelle une colonne ne descend pas.</summary>
+  /// <summary>Width below which a column does not go.</summary>
   public double Least { get; set; } = 180;
 
   protected override Size MeasureOverride(Size space)
@@ -29,7 +29,7 @@ public sealed class Tiles : System.Windows.Controls.Panel
     {
       foreach (var (column, child) in children.Skip(row * columns).Take(columns).Index())
       {
-        // Au point près, sinon l'arrondi de l'écran changerait l'espace entre deux colonnes.
+        // To the exact point, otherwise the rounding of the screen would change the space between two columns.
         var (left, next) = (Math.Round(column * (width + Gap)), Math.Round((column + 1) * (width + Gap)));
         child.Arrange(new Rect(left, top, Math.Max(next - Gap - left, 0), height));
       }
@@ -49,7 +49,7 @@ public sealed class Tiles : System.Windows.Controls.Panel
     return (columns, Math.Max((space + Gap) / columns - Gap, 0));
   }
 
-  /// <summary>Hauteur de chaque rangée : celle de son élément le plus haut.</summary>
+  /// <summary>Height of each row: that of its tallest element.</summary>
   static IEnumerable<double> Rows(List<UIElement> children, int columns) =>
     children.Chunk(columns).Select(row => row.Max(child => child.DesiredSize.Height));
 }

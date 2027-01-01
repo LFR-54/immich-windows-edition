@@ -4,7 +4,7 @@ using System.Windows.Controls;
 
 namespace WindowsEdition.Panel.Pages;
 
-/// <summary>Dernières lignes des journaux, pour comprendre une panne ou demander de l'aide.</summary>
+/// <summary>Last lines of the logs, to understand a failure or ask for help.</summary>
 public sealed partial class LogsPage : PageBase
 {
   const int Lines = 500;
@@ -50,12 +50,12 @@ public sealed partial class LogsPage : PageBase
     try
     {
       var lines = await Session.Ask<string[]>(new { cmd = "logs", name = journal.Name, lines = Lines });
-      // L'utilisateur a pu en choisir un autre pendant la lecture.
+      // The user may have chosen another one while it was being read.
       if (Names.SelectedItem.Equals(journal)) Put(lines.Length > 0 ? string.Join('\n', lines) : Say("Ce journal est vide.", "This log is empty."));
     }
     catch (IOException)
     {
-      // L'hôte vient de se fermer : la fenêtre le dit déjà.
+      // The host has just closed: the window already says so.
     }
     finally
     {
@@ -63,7 +63,7 @@ public sealed partial class LogsPage : PageBase
     }
   }
 
-  /// <summary>Suit la fin du journal, sauf si l'utilisateur est remonté le lire ou y a sélectionné quelque chose.</summary>
+  /// <summary>Follows the end of the log, unless the user has scrolled up to read it or has selected something in it.</summary>
   void Put(string text)
   {
     if (text == Text.Text || Text.SelectionLength > 0) return;

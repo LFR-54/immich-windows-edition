@@ -4,13 +4,13 @@ using System.Windows.Controls;
 namespace WindowsEdition.Panel.Controls;
 
 /// <summary>
-/// Lignes de réglage qui vont ensemble : le groupe a de grands arrondis au-dehors, chaque ligne de petits à l'intérieur.
+/// Setting rows that belong together: the group has large rounded corners outside, each row small ones inside.
 /// </summary>
 public class Group : StackPanel
 {
   const double Outer = 18, Inner = 6, Gap = 4;
 
-  /// <summary>Refait à chaque mesure : une ligne qui se cache laisse sa place, et ses arrondis, à sa voisine.</summary>
+  /// <summary>Done again at each measure: a row that hides leaves its place, and its corners, to its neighbor.</summary>
   protected override Size MeasureOverride(Size space)
   {
     var lines = Children.OfType<Setting>().Where(line => line.Visibility != Visibility.Collapsed).ToList();

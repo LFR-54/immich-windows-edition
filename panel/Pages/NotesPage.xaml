@@ -5,7 +5,7 @@
                 xmlns:controls="clr-namespace:WindowsEdition.Panel.Controls"
                 Title="{local:Say 'Notes de version', 'Release notes'}">
   <local:PageBase.Resources>
-    <!-- Une sorte de notes : son icône, son nom, combien il y en a, puis chacune sous un trait. -->
+    <!-- One kind of note: its icon, its name, how many there are, then each one under a line. -->
     <DataTemplate x:Key="Kind">
       <StackPanel>
         <DockPanel Margin="0,0,0,10">
@@ -37,7 +37,7 @@
       <controls:Tiles Least="250" />
     </ItemsPanelTemplate>
 
-    <!-- Une version précédente : fermée, une ligne ; ouverte, ses notes dessous. -->
+    <!-- An earlier version: closed, one row; open, its notes below. -->
     <DataTemplate x:Key="Past">
       <Border Style="{StaticResource Card}" Padding="0">
         <StackPanel>
@@ -104,7 +104,7 @@
       <WrapPanel x:Name="Choices" Margin="0,0,0,-8" />
     </DockPanel>
 
-    <!-- La dernière version, en grand. -->
+    <!-- The latest version, in large. -->
     <Grid x:Name="Latest">
       <Border Style="{StaticResource Tint}" CornerRadius="18" />
       <DockPanel Margin="24">

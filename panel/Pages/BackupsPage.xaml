@@ -64,7 +64,7 @@
     </controls:Group>
 
     <DockPanel controls:Flow.Heading="True">
-      <!-- Plus haut que le titre : il déborde, pour ne pas écarter les cadres. -->
+      <!-- Taller than the title: it overflows, so as not to push the frames apart. -->
       <Button DockPanel.Dock="Right" Margin="0,-12,0,0" Content="{local:Say 'Importer…', 'Import…'}" Click="Import" />
       <TextBlock Style="{StaticResource Section}" VerticalAlignment="Bottom" Text="{local:Say 'Sauvegardes disponibles', 'Available backups'}" />
     </DockPanel>

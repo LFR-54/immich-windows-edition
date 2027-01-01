@@ -3,17 +3,17 @@ using System.Text.Json;
 
 namespace WindowsEdition.Panel;
 
-/// <summary>Lien vivant avec l'hôte : son état, relu régulièrement, et les ordres qu'on lui donne.</summary>
+/// <summary>Live link with the host: its status, read regularly, and the commands it is given.</summary>
 public sealed class Session(IHost host)
 {
   bool reading;
 
-  /// <summary>Dernier état connu ; absent si l'hôte ne tourne pas.</summary>
+  /// <summary>Last known status; absent if the host is not running.</summary>
   public Status? Status { get; private set; }
 
   public Settings Settings { get; private set; } = new();
 
-  /// <summary>Prévient après chaque lecture de l'état.</summary>
+  /// <summary>Tells after each reading of the status.</summary>
   public event Action? Refreshed;
 
   public async Task Refresh()
@@ -23,7 +23,7 @@ public sealed class Session(IHost host)
     try
     {
       var status = await Ask<Status>(new { cmd = "status" });
-      // Une restauration ou une autre commande a pu les changer. Le compte repart de zéro avec lui, d'où la phase.
+      // A restore or another command may have changed them. The count starts from zero with the host, hence the phase.
       if (status.SettingsChanges != Status?.SettingsChanges || status.Phase != Status.Phase) await ReadSettings();
       Status = status;
     }
@@ -46,7 +46,7 @@ public sealed class Session(IHost host)
     return answer.Deserialize<T>(PipeHost.Json) ?? throw new IOException(Say("Réponse illisible.", "Unreadable answer."));
   }
 
-  /// <summary>Donne un ordre, puis montre aussitôt ce qu'il a changé.</summary>
+  /// <summary>Gives a command, then shows at once what it changed.</summary>
   public async Task Order(object request)
   {
     await host.Ask(request);
@@ -55,7 +55,7 @@ public sealed class Session(IHost host)
 
   public Task Order(string command) => Order(new { cmd = command });
 
-  /// <summary>Enregistre les seuls réglages donnés ; les autres gardent leur valeur.</summary>
+  /// <summary>Saves only the settings given; the others keep their value.</summary>
   public async Task Save(object settings)
   {
     await host.Ask(new { cmd = "save", settings });
