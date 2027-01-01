@@ -2,7 +2,7 @@
 // Only run on a new disposable data folder. The database is left in maintenance.
 import assert from 'node:assert/strict';
 import { connect } from 'node:net';
-import { Vitrine, until } from '../../tests/hote/banc.mjs';
+import { Vitrine, until } from '../../tests/host/bench.mjs';
 
 const [root, data] = process.argv.slice(2);
 const h = await Vitrine.create(root, data, { limits: { cpuPercent: 25, playbackPercent: 25 } });

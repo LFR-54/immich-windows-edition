@@ -23,7 +23,7 @@ function movie(start, size, { wide = false, fixed = false, count = 1, pad = 0 } 
   const description = box('stsd', words(0, 1, 8), Buffer.from('avc1'));
   const padding = box('free', Buffer.alloc(pad, 0xdb));
   const table = box('stbl', description, sizes, padding, offsets, timing);
-  const title = box('hdlr', words(0, 0), Buffer.from('vide'));
+  const title = box('hdlr', words(0, 0), Buffer.from('void'));
   const media = box('mdia', title, box('mdhd', words(0, 0, 0, 90000)), box('minf', table));
   return box('moov', box('trak', media), box('udta', box('PANA', Buffer.from('sample'))));
 }

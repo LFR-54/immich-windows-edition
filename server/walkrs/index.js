@@ -1,4 +1,4 @@
-// Chargeur Windows de @immich/walkrs 0.0.17 : même API que lib/index.js du paquet d'origine.
+// Windows loader of @immich/walkrs 0.0.17: same API as lib/index.js of the original package.
 import { createRequire } from 'node:module';
 
 const native = createRequire(import.meta.url)('./walkrs.node');

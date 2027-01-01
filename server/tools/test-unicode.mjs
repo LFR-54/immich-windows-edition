@@ -43,7 +43,7 @@ try {
         image.close();
         return size.join('x');
       } catch (error) {
-        return 'ÉCHEC ' + String(error.message).split('\n')[0].slice(0, 110);
+        return 'FAILED ' + String(error.message).split('\n')[0].slice(0, 110);
       }
     };
     for (const [i, name] of files.entries()) {
@@ -53,9 +53,9 @@ try {
       try {
         const plain = await attempt(source);
         const accent = await attempt(copy);
-        console.log(plain === accent ? 'pareil' : 'DIFFÈRE', name, plain, accent === plain ? '' : accent);
+        console.log(plain === accent ? 'same' : 'DIFFERENT', name, plain, accent === plain ? '' : accent);
         if (plain !== accent) process.exitCode = 1;
-        if (/\.(rw2|cr2|arw|raf|nef)$/i.test(name) && !plain.startsWith('ÉCHEC')) {
+        if (/\.(rw2|cr2|arw|raf|nef)$/i.test(name) && !plain.startsWith('FAILED')) {
           assert.deepEqual(await imageDimensions(copy), await imageDimensions(source), basename(name));
         }
       } finally { await unlink(copy); }

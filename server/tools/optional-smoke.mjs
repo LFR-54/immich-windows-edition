@@ -16,7 +16,7 @@ const root = await mkdtemp(join(tmpdir(),'vitrine-check-'));
 try {
   const { EmailRepository } = await repo('email');
   const data = {displayName:'Test',baseUrl:'https://example.invalid/',username:'Test',password:'OfflineTest',
-    albumId:'test',senderName:'Test',recipientName:'Test',albumName:'Album hors ligne',cid:'thumb'};
+    albumId:'test',senderName:'Test',recipientName:'Test',albumName:'Offline album',cid:'thumb'};
   for (const template of ['test','welcome','album-invite','album-update']) {
     const { html, text } = await new EmailRepository(logger).renderEmail({template,data,customTemplate:''});
     assert.ok(/<html/i.test(html) && html.length > 800 && text.length > 10);

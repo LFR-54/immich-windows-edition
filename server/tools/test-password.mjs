@@ -16,7 +16,7 @@ assert.equal(env.REDIS_HOSTNAME, '127.0.0.1');
 assert(!env.IMMICH_CONFIG_FILE && !existsSync(join(env.IMMICH_MEDIA_LOCATION, 'upload', '.immich')));
 assert(/^\d+$/.test(env.IMMICH_PORT));
 const sandbox = mkdtempSync(join(tmpdir(), 'password-'));
-const email = 'essai@vitrine.localhost';
+const email = 'test@vitrine.localhost';
 const secrets = [];
 const secret = (length = 32) => {
   const value = randomBytes(length).toString('base64url').slice(0, length);
@@ -106,7 +106,7 @@ try {
   await ready();
   await reset({ password: untouched }, 'no-admin');
   console.log('OK before ready, no admin');
-  await request('/auth/admin-sign-up', { method: 'POST', body: { email, password: initial, name: 'Essai' } });
+  await request('/auth/admin-sign-up', { method: 'POST', body: { email, password: initial, name: 'Test' } });
   const first = await login(initial);
   for (const input of [{}, { password: '' }, { password: secret(7) }, { password: 12345678 }, { password: null }]) {
     await reset({ ...input, disconnect: true }, 'invalid');

@@ -1,4 +1,4 @@
-// Déclarations du contrat Windows. Contrat de native_core/src/{image,io}.rs et native_core_node/src/lib.rs.
+// Declarations of the Windows contract. Contract of native_core/src/{image,io}.rs and native_core_node/src/lib.rs.
 export type Profile = 'srgb' | 'p3';
 export type Fit = 'inside' | 'outside';
 export type Format = 'webp' | 'jpeg' | 'jxl';

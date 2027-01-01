@@ -15,7 +15,7 @@ const own = input => {
 };
 export function writeNotices(tree, out, inputs, legal) {
   const dirs = [...new Set(inputs.map(own).filter(Boolean))].sort();
-  const texts = ['Immich Windows Edition — licences et avis des dépendances intégrées au serveur'];
+  const texts = ['Immich Windows Edition: licenses and notices of the dependencies bundled into the server'];
   const bundled = [];
   const supplement = name => decode.decode(readFileSync(new URL('./licenses/'+name+'.txt',import.meta.url)));
   const supplied = new Map([

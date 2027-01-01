@@ -88,8 +88,8 @@ diff --git a/server/src/utils/vitrine-remote.ts b/server/src/utils/vitrine-remot
 +    for (const root of this.unobserved) {
 +      if (!this.noHistory.has(root)) {
 +        throw new RemoteReadError(
-+          `Analyse suspendue. Aucun fichier retrouvé dans « ${this.roots.get(root)} ». Vérifiez la connexion du lecteur. ` +
-+          'Si vous avez vidé ce dossier volontairement, retirez-le des chemins de la bibliothèque. Les fiches sont conservées.',
++          `Scan suspended. No file found in "${this.roots.get(root)}". Check the connection of the drive. ` +
++          'If you emptied this folder on purpose, remove it from the paths of the library. The entries are kept.',
 +        );
 +      }
 +    }
@@ -407,7 +407,7 @@ diff --git a/server/src/services/library.service.ts b/server/src/services/librar
        } else {
 -        this.logger.warn(`Skipping invalid import path: ${importPath}. Reason: ${validation.message}`);
 +        this.logger.warn(process.env.VITRINE_EMBEDDED
-+          ? `Analyse suspendue. Dossier inaccessible « ${importPath} ». Vérifiez le lecteur. Les fiches sont conservées.`
++          ? `Scan suspended. Folder not reachable "${importPath}". Check the drive. The entries are kept.`
 +          : `Skipping invalid import path: ${importPath}. Reason: ${validation.message}`);
        }
      }

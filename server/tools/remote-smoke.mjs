@@ -22,7 +22,7 @@ try {
   assert.equal(remote.isRemote(image[0].toLowerCase() + image.slice(1)), true);
   assert.equal(remote.isRemote(process.env.VITRINE_LOCAL_DRIVES + ':/Photos/local.jpg'), false);
   assert.equal(remote.isRemote('relative.jpg'), false);
-  const scope = new remote.RemoteCoverage(['R:/Photos', 'R:/Photos/2020', 'R:/PhotosPlus', 'R:/Dossiers']);
+  const scope = new remote.RemoteCoverage(['R:/Photos', 'R:/Photos/2020', 'R:/PhotosPlus', 'R:/Folders']);
   scope.assets([{ originalPath: 'r:/photos/2020/test.jpg' }, { originalPath: 'R:/PhotosPlus/file.jpg' }]);
   scope.files(['R:/PhotosPlus/file.jpg', 'R:/Photos/image.jpg']);
   assert.throws(() => scope.check(), remote.RemoteReadError);
