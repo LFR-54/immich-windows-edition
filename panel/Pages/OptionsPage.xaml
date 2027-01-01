@@ -1,0 +1,76 @@
+<local:PageBase x:Class="WindowsEdition.Panel.Pages.OptionsPage"
+                xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                xmlns:local="clr-namespace:WindowsEdition.Panel"
+                xmlns:controls="clr-namespace:WindowsEdition.Panel.Controls"
+                Title="{local:Say 'Réglages', 'Settings'}">
+  <controls:Flow>
+    <TextBlock Style="{StaticResource Section}" Text="{local:Say 'Langue', 'Language'}" />
+    <controls:Group>
+      <controls:Setting Glyph="&#xE8C1;" Header="{local:Say 'Langue de l\'interface', 'Interface language'}"
+                        Note="{local:Say 'Panneau, icône et messages', 'Panel, icon and messages'}">
+        <controls:Choice x:Name="Spoken" Changed="ChangeLanguage" />
+      </controls:Setting>
+    </controls:Group>
+
+    <TextBlock Style="{StaticResource Section}" Text="{local:Say 'Démarrage', 'Startup'}" />
+    <controls:Group>
+      <controls:Setting Glyph="&#xE7E8;" Header="{local:Say 'Ouvrir avec Windows', 'Open with Windows'}" Note="{local:Say 'À l\'ouverture de session, sans fenêtre', 'When you sign in, without a window'}">
+        <controls:Switch x:Name="Autostart" Changed="ChangeAutostart" />
+      </controls:Setting>
+      <controls:Setting Glyph="&#xE768;" Header="{local:Say 'Démarrer Immich', 'Start Immich'}" Note="{local:Say 'Dès l\'ouverture de l\'application', 'As soon as the application opens'}">
+        <controls:Switch x:Name="StartServer" Changed="ChangeStart" />
+      </controls:Setting>
+    </controls:Group>
+
+    <TextBlock Style="{StaticResource Section}" Text="{local:Say 'Réseau', 'Network'}" />
+    <controls:Group>
+      <controls:Setting Glyph="&#xE968;" Header="{local:Say 'Port d\'Immich', 'Immich port'}" Note="{local:Say 'Entre 1024 et 65535', 'Between 1024 and 65535'}">
+        <StackPanel Orientation="Horizontal">
+          <controls:Field x:Name="Port" Width="90" MaxLength="5" AutomationProperties.Name="{local:Say 'Port d\'Immich', 'Immich port'}" TextChanged="Typed" />
+          <Button x:Name="Keep" Margin="8,0,0,0" Content="{local:Say 'Enregistrer', 'Save'}" Click="KeepPort" />
+        </StackPanel>
+      </controls:Setting>
+      <controls:Setting Glyph="&#xEA18;" Header="{local:Say 'Vérifier le pare-feu', 'Check the firewall'}"
+                        Note="{local:Say 'Réseau local ouvert seulement avec une règle Windows', 'Local network opens only with a Windows rule'}">
+        <controls:Switch x:Name="Firewall" Changed="ChangeFirewall" />
+      </controls:Setting>
+    </controls:Group>
+
+    <TextBlock Style="{StaticResource Section}" Text="{local:Say 'Compte administrateur', 'Administrator account'}" />
+    <controls:Group>
+      <controls:Setting Glyph="&#xE72E;" Header="{local:Say 'Mot de passe oublié', 'Forgotten password'}" Note="{local:Say 'Immich doit être en marche', 'Immich must be running'}">
+        <Button x:Name="PasswordButton" Content="{local:Say 'Modifier…', 'Change…'}" Click="ChangePassword" />
+      </controls:Setting>
+    </controls:Group>
+
+    <TextBlock Style="{StaticResource Section}" Text="{local:Say 'Données', 'Data'}" />
+    <controls:Group>
+      <controls:Setting x:Name="DataRow" Glyph="&#xE8B7;" Header="{local:Say 'Dossier des données', 'Data folder'}">
+        <Button Content="{local:Say 'Ouvrir', 'Open'}" Click="OpenData" />
+      </controls:Setting>
+      <controls:Setting x:Name="SizeRow" Glyph="&#xEDA2;" Header="{local:Say 'Place occupée', 'Space used'}">
+        <Button Content="{local:Say 'Mesurer', 'Measure'}" Click="Measure" />
+      </controls:Setting>
+    </controls:Group>
+
+    <TextBlock Style="{StaticResource Section}" Text="{local:Say 'À propos', 'About'}" />
+    <Border Style="{StaticResource Card}">
+      <DockPanel>
+        <Image Width="64" Height="64" Margin="4,0,24,0" VerticalAlignment="Center" Source="{StaticResource Logo}" />
+        <StackPanel>
+          <TextBlock x:Name="Versions" Style="{StaticResource Strong}" />
+          <TextBlock Margin="0,4,0,0" Style="{StaticResource Quiet}"
+                     Text="{local:Say 'Projet indépendant, sans lien avec l\'équipe d\'Immich. Logiciel libre, licence AGPL-3.0.', 'Independent project, not affiliated with the Immich team. Free software, AGPL-3.0 license.'}" />
+          <TextBlock Margin="0,10,0,0">
+            <Hyperlink Click="OpenGuide"><Run Text="{local:Say 'Mode d\'emploi', 'User guide'}" /></Hyperlink>
+            <Run Text="   " />
+            <Hyperlink Click="OpenLicences"><Run Text="{local:Say 'Licences et composants', 'Licenses and components'}" /></Hyperlink>
+            <Run Text="   " />
+            <Hyperlink Click="OpenImmichSite">immich.app</Hyperlink>
+          </TextBlock>
+        </StackPanel>
+      </DockPanel>
+    </Border>
+  </controls:Flow>
+</local:PageBase>

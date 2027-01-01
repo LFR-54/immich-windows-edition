@@ -1,0 +1,74 @@
+<local:PageBase x:Class="WindowsEdition.Panel.Pages.BackupsPage"
+                xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                xmlns:local="clr-namespace:WindowsEdition.Panel"
+                xmlns:controls="clr-namespace:WindowsEdition.Panel.Controls"
+                Title="{local:Say 'Sauvegardes', 'Backups'}">
+  <controls:Flow>
+    <controls:InfoBar x:Name="Refused" Tone="Warning" Visibility="Collapsed" 
+                      Title="{local:Say 'La restauration attend votre décision', 'The restore is waiting for your decision'}"
+                      Text="{local:Say 'La base actuelle ne peut pas être sauvegardée. Elle sera mise de côté, pas effacée.', 'The current database cannot be backed up. It will be set aside, not deleted.'}">
+      <StackPanel Orientation="Horizontal">
+        <Button Content="{local:Say 'Renoncer', 'Cancel restore'}" Click="GiveUp" />
+        <Button Margin="8,0,0,0" Content="{local:Say 'Remplacer', 'Replace'}" Click="Replace" />
+      </StackPanel>
+    </controls:InfoBar>
+    <controls:InfoBar x:Name="Failure" Tone="Bad" Visibility="Collapsed" 
+                      Title="{local:Say 'La dernière sauvegarde a échoué', 'The last backup failed'}" />
+    <controls:InfoBar x:Name="Missing" Tone="Bad" Visibility="Collapsed"
+                      Title="{local:Say 'La dernière copie est incomplète', 'The last copy is incomplete'}" />
+
+    <TextBlock Style="{StaticResource Section}" Text="{local:Say 'Albums, comptes et réglages', 'Albums, accounts and settings'}" />
+    <controls:Group>
+      <controls:Setting x:Name="Now" Glyph="&#xE74E;" Header="{local:Say 'Dernière sauvegarde', 'Last backup'}">
+        <Button x:Name="SaveButton" Style="{StaticResource Primary}" Content="{local:Say 'Sauvegarder', 'Back up now'}" Click="BackUp" />
+      </controls:Setting>
+      <controls:Setting Glyph="&#xE787;" Header="{local:Say 'Chaque jour', 'Every day'}"
+                        Note="{local:Say 'Rattrapée si la machine était éteinte', 'Runs at the next start if missed'}">
+        <StackPanel Orientation="Horizontal">
+          <controls:Choice x:Name="Time" MinWidth="90" Margin="0,0,16,0" AutomationProperties.Name="{local:Say 'Heure de la sauvegarde', 'Backup time'}" Changed="ChangeTime" />
+          <controls:Switch x:Name="Daily" AutomationProperties.Name="{local:Say 'Sauvegarde quotidienne', 'Daily backup'}" Changed="ChangeDaily" />
+        </StackPanel>
+      </controls:Setting>
+      <controls:Setting x:Name="KeepRow" Glyph="&#xE81C;" Header="{local:Say 'Sauvegardes quotidiennes à garder', 'Daily backups to keep'}">
+        <controls:Choice x:Name="Keep" Changed="ChangeKeep" />
+      </controls:Setting>
+      <controls:Setting x:Name="FolderRow" Glyph="&#xE8B7;" Header="{local:Say 'Dossier des sauvegardes', 'Backup folder'}">
+        <StackPanel Orientation="Horizontal">
+          <Button Content="{local:Say 'Ouvrir', 'Open'}" Click="OpenFolder" />
+          <Button Margin="8,0,0,0" Content="{local:Say 'Modifier…', 'Change…'}" Click="ChangeFolder" />
+        </StackPanel>
+      </controls:Setting>
+    </controls:Group>
+
+    <TextBlock Style="{StaticResource Section}" Text="{local:Say 'Copie des photos et des sauvegardes', 'Copy of the photos and backups'}" />
+    <controls:Group>
+      <controls:Setting x:Name="CopyRow" Glyph="&#xE753;" Header="{local:Say 'Dernière copie', 'Last copy'}">
+        <StackPanel Orientation="Horizontal">
+          <Button x:Name="CopyButton" Content="{local:Say 'Copier', 'Copy now'}" Click="CopyAll" />
+          <Button x:Name="StopButton" Content="{local:Say 'Arrêter', 'Stop'}" Visibility="Collapsed" Click="StopCopy" />
+        </StackPanel>
+      </controls:Setting>
+      <controls:Setting x:Name="DailyCopyRow" Glyph="&#xE787;" Header="{local:Say 'Chaque jour', 'Every day'}">
+        <controls:Switch x:Name="DailyCopy" Changed="ChangeDailyCopy" />
+      </controls:Setting>
+      <controls:Setting x:Name="TargetRow" Glyph="&#xE8B7;" Header="{local:Say 'Dossier de la copie', 'Copy folder'}">
+        <StackPanel Orientation="Horizontal">
+          <Button x:Name="TargetButton" Margin="0,0,8,0" Content="{local:Say 'Ouvrir', 'Open'}" Click="OpenTarget" />
+          <Button x:Name="ChooseButton" Click="ChangeTarget" />
+        </StackPanel>
+      </controls:Setting>
+      <controls:Setting x:Name="MediaRow" Glyph="&#xE91B;" Header="{local:Say 'Photos envoyées à Immich', 'Photos uploaded to Immich'}">
+        <Button Content="{local:Say 'Ouvrir', 'Open'}" Click="OpenMedia" />
+      </controls:Setting>
+    </controls:Group>
+
+    <DockPanel controls:Flow.Heading="True">
+      <!-- Plus haut que le titre : il déborde, pour ne pas écarter les cadres. -->
+      <Button DockPanel.Dock="Right" Margin="0,-12,0,0" Content="{local:Say 'Importer…', 'Import…'}" Click="Import" />
+      <TextBlock Style="{StaticResource Section}" VerticalAlignment="Bottom" Text="{local:Say 'Sauvegardes disponibles', 'Available backups'}" />
+    </DockPanel>
+    <controls:Group x:Name="Items" />
+    <TextBlock x:Name="Empty" Style="{StaticResource Quiet}" Visibility="Collapsed" Text="{local:Say 'Aucune', 'None'}" />
+  </controls:Flow>
+</local:PageBase>

@@ -1,0 +1,64 @@
+<local:PageBase x:Class="WindowsEdition.Panel.Pages.UpdatesPage"
+                xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                xmlns:local="clr-namespace:WindowsEdition.Panel"
+                xmlns:controls="clr-namespace:WindowsEdition.Panel.Controls"
+                Title="{local:Say 'Mises à jour', 'Updates'}">
+  <controls:Flow>
+    <!-- Comme Windows Update : l'état en grand, et le bouton qui va avec. -->
+    <Grid Margin="0,4,0,12">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="Auto" />
+        <ColumnDefinition />
+        <ColumnDefinition Width="Auto" />
+      </Grid.ColumnDefinitions>
+      <Grid Width="72" Height="72" Margin="0,0,20,0" VerticalAlignment="Center">
+        <TextBlock Style="{StaticResource Glyph}" FontSize="60" HorizontalAlignment="Center"
+                   Foreground="{DynamicResource AccentFillColorDefaultBrush}" Text="&#xE895;" />
+        <Grid x:Name="Badge" Width="30" Height="30" Margin="0,0,-1,2" HorizontalAlignment="Right" VerticalAlignment="Bottom">
+          <Ellipse Fill="{DynamicResource SolidBackgroundFillColorBaseBrush}" />
+          <Ellipse Fill="{DynamicResource LayerFillColorDefaultBrush}" />
+          <Ellipse x:Name="BadgeColor" Margin="4" />
+          <TextBlock x:Name="BadgeGlyph" Style="{StaticResource Glyph}" FontSize="12" HorizontalAlignment="Center"
+                     Foreground="{DynamicResource TextOnAccentFillColorPrimaryBrush}" />
+        </Grid>
+      </Grid>
+      <StackPanel Grid.Column="1" VerticalAlignment="Center">
+        <TextBlock x:Name="State" Style="{StaticResource Heading}" AutomationProperties.LiveSetting="Polite" />
+        <TextBlock x:Name="Detail" Margin="0,4,0,0" Style="{StaticResource Quiet}" />
+        <ProgressBar x:Name="Searching" Margin="0,12,0,0" IsIndeterminate="True" Visibility="Collapsed"
+                     AutomationProperties.Name="{local:Say 'Recherche de mises à jour', 'Checking for updates'}" />
+      </StackPanel>
+      <Button x:Name="SearchButton" Grid.Column="2" Margin="24,0,0,0" VerticalAlignment="Center" Style="{StaticResource LargePrimary}"
+              Content="{local:Say 'Rechercher des mises à jour', 'Check for updates'}" Click="Search" />
+    </Grid>
+
+    <controls:Group x:Name="Offer" Visibility="Collapsed">
+      <controls:Setting x:Name="Found" Glyph="&#xE896;">
+        <StackPanel Orientation="Horizontal">
+          <StackPanel x:Name="Transfer" Width="180" Margin="0,0,16,0" VerticalAlignment="Center" Visibility="Collapsed">
+            <TextBlock x:Name="Received" Margin="0,0,0,6" Style="{StaticResource Caption}" TextAlignment="Right" />
+            <ProgressBar x:Name="Amount" AutomationProperties.Name="{local:Say 'Téléchargement', 'Download'}" />
+          </StackPanel>
+          <Button x:Name="InstallButton" Style="{StaticResource Primary}" Click="Install" />
+          <Button x:Name="CancelButton" Content="{local:Say 'Annuler', 'Cancel'}" Visibility="Collapsed" Click="Cancel" />
+        </StackPanel>
+      </controls:Setting>
+    </controls:Group>
+
+    <TextBlock Style="{StaticResource Section}" Text="{local:Say 'Autres options', 'More options'}" />
+    <controls:Group>
+      <controls:Setting x:Name="NotesRow" Glyph="&#xE81C;" Leads="True" Header="{local:Say 'Notes de version', 'Release notes'}">
+        <Button Style="{StaticResource GlyphButton}" Content="&#xE76C;" ToolTip="{local:Say 'Ouvrir', 'Open'}"
+                Tag="{x:Static local:Section.Notes}" Click="Visit" />
+      </controls:Setting>
+      <controls:Setting x:Name="DailyRow" Glyph="&#xE787;" Header="{local:Say 'Rechercher chaque jour', 'Check every day'}"
+                        Note="{local:Say 'Annonce par une notification Windows', 'Announced by a Windows notification'}">
+        <controls:Switch x:Name="Daily" Changed="ChangeDaily" />
+      </controls:Setting>
+      <controls:Setting x:Name="PreviousRow" Glyph="&#xE7A7;" Visibility="Collapsed" Header="{local:Say 'Version précédente', 'Previous version'}">
+        <Button x:Name="BackButton" Content="{local:Say 'Revenir…', 'Go back…'}" Click="GoBack" />
+      </controls:Setting>
+    </controls:Group>
+  </controls:Flow>
+</local:PageBase>

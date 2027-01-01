@@ -1,0 +1,16 @@
+<local:PageBase x:Class="WindowsEdition.Panel.Pages.LogsPage"
+                xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                xmlns:local="clr-namespace:WindowsEdition.Panel"
+                xmlns:controls="clr-namespace:WindowsEdition.Panel.Controls"
+                Title="{local:Say 'Journaux', 'Logs'}" Fills="True">
+  <DockPanel>
+    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
+      <Button DockPanel.Dock="Right" Margin="8,0,0,0" Content="{local:Say 'Ouvrir le dossier', 'Open the folder'}" Click="OpenFolder" />
+      <controls:CopyButton x:Name="Copy" DockPanel.Dock="Right" />
+      <ComboBox x:Name="Names" Width="260" HorizontalAlignment="Left" AutomationProperties.Name="{local:Say 'Journal', 'Log'}" DisplayMemberPath="Label" SelectionChanged="Choose" />
+    </DockPanel>
+    <TextBox x:Name="Text" IsReadOnly="True" FontFamily="{StaticResource CodeFont}" FontSize="12" VerticalContentAlignment="Top" Padding="12"
+             HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="{local:Say 'Contenu du journal', 'Log contents'}" />
+  </DockPanel>
+</local:PageBase>

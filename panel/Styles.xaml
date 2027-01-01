@@ -1,0 +1,716 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:local="clr-namespace:WindowsEdition.Panel"
+                    xmlns:controls="clr-namespace:WindowsEdition.Panel.Controls">
+
+  <!-- Le thème Fluent de WPF fournit les fonds, les encres, les listes et les curseurs ; ici, la couleur et les formes. -->
+
+  <FontFamily x:Key="TextFont">Segoe UI Variable Text, Segoe UI</FontFamily>
+  <FontFamily x:Key="TitleFont">Segoe UI Variable Display, Segoe UI</FontFamily>
+  <FontFamily x:Key="CodeFont">Cascadia Mono, Consolas</FontFamily>
+  <FontFamily x:Key="GlyphFont">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
+
+  <!-- Logo officiel d'Immich, tel que dans host/assets/immich-logo.svg. -->
+  <DrawingImage x:Key="Logo">
+    <DrawingImage.Drawing>
+      <DrawingGroup>
+        <GeometryDrawing Brush="#FA2921"
+                         Geometry="F1 M375.48,267.63c38.64,34.21,69.78,70.87,89.82,105.42c34.42-61.56,57.42-134.71,57.71-181.3
+                                    c0-0.33,0-0.63,0-0.91c0-68.94-68.77-95.77-128.01-95.77s-128.01,26.83-128.01,95.77
+                                    c0,0.94,0,2.2,0,3.72 C300.01,209.24,339.15,235.47,375.48,267.63z" />
+        <GeometryDrawing Brush="#ED79B5"
+                         Geometry="F1 M164.7,455.63c24.15-26.87,61.2-55.99,103.01-80.61c44.48-26.18,88.97-44.47,128.02-52.84
+                                    c-47.91-51.76-110.37-96.24-154.6-110.91c-0.31-0.1-0.6-0.19-0.86-0.28
+                                    c-65.57-21.3-112.34,35.81-130.64,92.15 c-18.3,56.34-14.04,130.04,51.53,151.34
+                                    C162.05,454.77,163.25,455.16,164.7,455.63z" />
+        <GeometryDrawing Brush="#FFB400"
+                         Geometry="F1 M681.07,302.19c-18.3-56.34-65.07-113.45-130.64-92.15c-0.9,0.29-2.1,0.68-3.54,1.15
+                                    c-3.75,35.93-16.6,81.27-35.96,125.76c-20.59,47.32-45.84,88.27-72.51,118
+                                    c69.18,13.72,145.86,12.98,190.26-1.14 c0.31-0.1,0.6-0.2,0.86-0.28
+                                    C695.11,432.22,699.37,358.52,681.07,302.19z" />
+        <GeometryDrawing Brush="#1E83F7"
+                         Geometry="F1 M336.54,510.71c-11.15-50.39-14.8-98.36-10.7-138.08c-64.03,29.57-125.63,75.23-153.26,112.76
+                                    c-0.19,0.26-0.37,0.51-0.53,0.73c-40.52,55.78-0.66,117.91,47.27,152.72
+                                    c47.92,34.82,119.33,53.54,159.86-2.24 c0.56-0.76,1.3-1.78,2.19-3.01
+                                    C363.28,602.32,347.02,558.08,336.54,510.71z" />
+        <GeometryDrawing Brush="#18C249"
+                         Geometry="F1 M617.57,482.52c-35.33,7.54-82.42,9.33-130.72,4.66c-51.37-4.96-98.11-16.32-134.63-32.5
+                                    c8.33,70.03,32.73,142.73,59.88,180.6c0.19,0.26,0.37,0.51,0.53,0.73
+                                    c40.52,55.78,111.93,37.06,159.86,2.24 c47.92-34.82,87.79-96.95,47.27-152.72
+                                    C619.2,484.77,618.46,483.75,617.57,482.52z" />
+      </DrawingGroup>
+    </DrawingImage.Drawing>
+  </DrawingImage>
+
+
+  <!-- Les sept teintes d'accent de Windows, remplacées par celles d'Immich : tout le thème suit, clair comme sombre. -->
+
+  <Color x:Key="{x:Static SystemColors.AccentColorKey}">#6878DC</Color>
+  <Color x:Key="{x:Static SystemColors.AccentColorDark1Key}">#4250AF</Color>
+  <Color x:Key="{x:Static SystemColors.AccentColorDark2Key}">#3A479C</Color>
+  <Color x:Key="{x:Static SystemColors.AccentColorDark3Key}">#2F3A80</Color>
+  <Color x:Key="{x:Static SystemColors.AccentColorLight1Key}">#8FB4F5</Color>
+  <Color x:Key="{x:Static SystemColors.AccentColorLight2Key}">#ACCBFA</Color>
+  <Color x:Key="{x:Static SystemColors.AccentColorLight3Key}">#C3DAFC</Color>
+
+  <!-- Couleurs des pétales, assombries pour qu'une icône blanche s'y lise. -->
+
+  <SolidColorBrush x:Key="PetalBlue" Color="#2F7FE8" />
+  <SolidColorBrush x:Key="PetalPink" Color="#D0559A" />
+  <SolidColorBrush x:Key="PetalRed" Color="#DC4A3D" />
+  <SolidColorBrush x:Key="PetalAmber" Color="#C07A00" />
+  <SolidColorBrush x:Key="PetalGreen" Color="#1E9A48" />
+
+  <!-- Contour et arrondis que le thème lit lui-même, pour que ses listes ressemblent à nos champs. -->
+
+  <SolidColorBrush x:Key="FieldStroke" Color="{DynamicResource ControlStrongStrokeColorDefault}" Opacity="0.7" />
+  <SolidColorBrush x:Key="ComboBoxBorderBrush" Color="{DynamicResource ControlStrongStrokeColorDefault}" Opacity="0.7" />
+  <SolidColorBrush x:Key="ComboBoxBorderBrushPointerOver" Color="{DynamicResource ControlStrongStrokeColorDefault}" Opacity="0.7" />
+
+  <CornerRadius x:Key="ControlCornerRadius">12</CornerRadius>
+  <CornerRadius x:Key="PopupCornerRadius">14</CornerRadius>
+
+  <!-- Textes -->
+
+  <Style x:Key="PageTitle" TargetType="TextBlock">
+    <Setter Property="FontFamily" Value="{StaticResource TitleFont}" />
+    <Setter Property="FontSize" Value="30" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="AutomationProperties.HeadingLevel" Value="Level1" />
+  </Style>
+
+  <Style x:Key="Heading" TargetType="TextBlock">
+    <Setter Property="FontFamily" Value="{StaticResource TitleFont}" />
+    <Setter Property="FontSize" Value="22" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="TextWrapping" Value="Wrap" />
+  </Style>
+
+  <Style x:Key="Section" TargetType="TextBlock">
+    <Setter Property="FontFamily" Value="{StaticResource TitleFont}" />
+    <Setter Property="FontSize" Value="16" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="controls:Flow.Heading" Value="True" />
+    <Setter Property="AutomationProperties.HeadingLevel" Value="Level2" />
+  </Style>
+
+  <!-- Titre écrit dans un cadre. -->
+  <Style x:Key="CardTitle" TargetType="TextBlock">
+    <Setter Property="FontFamily" Value="{StaticResource TitleFont}" />
+    <Setter Property="FontSize" Value="16" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="AutomationProperties.HeadingLevel" Value="Level2" />
+  </Style>
+
+  <Style x:Key="Strong" TargetType="TextBlock">
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="TextWrapping" Value="Wrap" />
+  </Style>
+
+  <Style x:Key="Quiet" TargetType="TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+    <Setter Property="TextWrapping" Value="Wrap" />
+  </Style>
+
+  <Style x:Key="Caption" TargetType="TextBlock" BasedOn="{StaticResource Quiet}">
+    <Setter Property="FontSize" Value="12" />
+  </Style>
+
+  <Style x:Key="Glyph" TargetType="TextBlock">
+    <Setter Property="FontFamily" Value="{StaticResource GlyphFont}" />
+    <Setter Property="FontSize" Value="16" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+
+  <Style TargetType="Hyperlink">
+    <Setter Property="Foreground" Value="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+    <Setter Property="TextDecorations" Value="None" />
+    <Style.Triggers>
+      <Trigger Property="IsMouseOver" Value="True">
+        <Setter Property="TextDecorations" Value="Underline" />
+      </Trigger>
+    </Style.Triggers>
+  </Style>
+
+  <!-- Cadres -->
+
+  <Style x:Key="Card" TargetType="Border">
+    <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="18" />
+    <Setter Property="Padding" Value="20" />
+  </Style>
+
+  <!-- Voile de la couleur d'Immich : il se pose derrière un contenu, qui garde ainsi toute sa netteté. -->
+  <Style x:Key="Tint" TargetType="Border">
+    <Setter Property="Background" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+    <Setter Property="Opacity" Value="0.1" />
+  </Style>
+
+  <Style x:Key="Focus" TargetType="Control">
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Control">
+          <Rectangle Margin="-3" RadiusX="20" RadiusY="20" StrokeThickness="2"
+                     Stroke="{DynamicResource TextFillColorPrimaryBrush}" SnapsToDevicePixels="True" />
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <Style TargetType="controls:Tile">
+    <Setter Property="IsTabStop" Value="False" />
+    <Setter Property="Hue" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="controls:Tile">
+          <Border Style="{StaticResource Card}" Padding="16">
+            <StackPanel>
+              <Grid Width="38" Height="38" HorizontalAlignment="Left">
+                <Ellipse Fill="{TemplateBinding Hue}" />
+                <TextBlock Style="{StaticResource Glyph}" FontSize="17" HorizontalAlignment="Center"
+                           Foreground="White" Text="{TemplateBinding Glyph}" />
+              </Grid>
+              <TextBlock Margin="0,14,0,0" Style="{StaticResource Caption}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                         Text="{TemplateBinding Label}" />
+              <TextBlock Margin="0,1,0,3" FontFamily="{StaticResource TitleFont}" FontSize="24" FontWeight="SemiBold"
+                         TextTrimming="CharacterEllipsis" Text="{TemplateBinding Value}" />
+              <TextBlock Style="{StaticResource Caption}" Text="{TemplateBinding Note}" />
+            </StackPanel>
+          </Border>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <Style TargetType="controls:Setting">
+    <Setter Property="IsTabStop" Value="False" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="controls:Setting">
+          <Grid>
+            <Border x:Name="Frame" Style="{StaticResource Card}" Padding="16,12" MinHeight="72" CornerRadius="{TemplateBinding Corners}">
+              <Grid>
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="Auto" />
+                  <ColumnDefinition />
+                  <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <Grid x:Name="Icon" Width="40" Height="40" Margin="0,0,16,0" VerticalAlignment="Center">
+                  <Border Style="{StaticResource Tint}" CornerRadius="13" />
+                  <TextBlock Style="{StaticResource Glyph}" FontSize="18" HorizontalAlignment="Center"
+                             Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" Text="{TemplateBinding Glyph}" />
+                </Grid>
+                <StackPanel x:Name="Words" Grid.Column="1" VerticalAlignment="Center">
+                  <TextBlock TextWrapping="Wrap" Text="{Binding Header, RelativeSource={RelativeSource TemplatedParent}}" />
+                  <TextBlock x:Name="Explanation" Margin="0,2,0,0" Style="{StaticResource Caption}" Text="{TemplateBinding Note}" />
+                </StackPanel>
+                <ContentPresenter Grid.Column="2" Margin="24,0,0,0" VerticalAlignment="Center" />
+              </Grid>
+            </Border>
+            <!-- Le long du bord, sans rien déplacer quand elle paraît. -->
+            <ProgressBar x:Name="Progress" Margin="18,0" VerticalAlignment="Bottom" IsIndeterminate="True" Visibility="Collapsed"
+                         AutomationProperties.Name="{local:Say 'En cours', 'Working'}" />
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="Busy" Value="True">
+              <Setter TargetName="Progress" Property="Visibility" Value="Visible" />
+            </Trigger>
+            <Trigger Property="Leads" Value="True">
+              <Setter Property="Cursor" Value="Hand" />
+            </Trigger>
+            <MultiTrigger>
+              <MultiTrigger.Conditions>
+                <Condition Property="Leads" Value="True" />
+                <Condition Property="IsMouseOver" Value="True" />
+              </MultiTrigger.Conditions>
+              <Setter TargetName="Frame" Property="Background" Value="{DynamicResource ControlFillColorSecondaryBrush}" />
+            </MultiTrigger>
+            <Trigger Property="Glyph" Value="{x:Null}">
+              <Setter TargetName="Icon" Property="Visibility" Value="Collapsed" />
+              <Setter TargetName="Words" Property="Margin" Value="4,0,0,0" />
+            </Trigger>
+            <Trigger Property="Note" Value="{x:Null}">
+              <Setter TargetName="Explanation" Property="Visibility" Value="Collapsed" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- Boutons, tous en gélule. Le survol et l'appui posent un voile de la couleur du texte. -->
+
+  <ControlTemplate x:Key="Pill" TargetType="ButtonBase">
+    <Grid x:Name="Whole">
+      <Border x:Name="Fill" CornerRadius="{TemplateBinding Border.CornerRadius}" Background="{TemplateBinding Background}" />
+      <Border x:Name="Veil" CornerRadius="{TemplateBinding Border.CornerRadius}" Background="{TemplateBinding Foreground}" Opacity="0" />
+      <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+    </Grid>
+    <ControlTemplate.Triggers>
+      <Trigger Property="Background" Value="{x:Null}">
+        <Setter TargetName="Fill" Property="Background" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+        <Setter TargetName="Fill" Property="Opacity" Value="0.1" />
+      </Trigger>
+      <Trigger Property="IsMouseOver" Value="True">
+        <Setter TargetName="Veil" Property="Opacity" Value="0.07" />
+      </Trigger>
+      <Trigger Property="IsPressed" Value="True">
+        <Setter TargetName="Veil" Property="Opacity" Value="0.14" />
+      </Trigger>
+      <Trigger Property="IsEnabled" Value="False">
+        <Setter TargetName="Whole" Property="Opacity" Value="0.4" />
+      </Trigger>
+    </ControlTemplate.Triggers>
+  </ControlTemplate>
+
+  <!-- Bouton ordinaire : sans fond à lui, il prend le voile d'Immich. -->
+  <Style x:Key="Ordinary" TargetType="ButtonBase">
+    <Setter Property="Background" Value="{x:Null}" />
+    <Setter Property="Foreground" Value="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+    <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}" />
+    <Setter Property="Border.CornerRadius" Value="17" />
+    <Setter Property="MinHeight" Value="34" />
+    <Setter Property="MinWidth" Value="92" />
+    <Setter Property="Padding" Value="16,0,16,1" />
+    <Setter Property="Template" Value="{StaticResource Pill}" />
+  </Style>
+
+  <Style TargetType="Button" BasedOn="{StaticResource Ordinary}" />
+
+  <Style x:Key="Primary" TargetType="Button" BasedOn="{StaticResource Ordinary}">
+    <Setter Property="Background" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource TextOnAccentFillColorPrimaryBrush}" />
+  </Style>
+
+  <!-- Plus grands, là où il n'y a qu'eux à regarder : l'accueil et les questions. -->
+  <Style x:Key="Large" TargetType="Button" BasedOn="{StaticResource Ordinary}">
+    <Setter Property="Border.CornerRadius" Value="20" />
+    <Setter Property="MinHeight" Value="40" />
+    <Setter Property="MinWidth" Value="112" />
+    <Setter Property="Padding" Value="22,0,22,1" />
+  </Style>
+
+  <Style x:Key="LargePrimary" TargetType="Button" BasedOn="{StaticResource Large}">
+    <Setter Property="Background" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource TextOnAccentFillColorPrimaryBrush}" />
+  </Style>
+
+  <Style x:Key="LargeDanger" TargetType="Button" BasedOn="{StaticResource LargePrimary}">
+    <Setter Property="Background" Value="{DynamicResource SystemFillColorCriticalBrush}" />
+  </Style>
+
+  <!-- Bouton réduit à une icône ; son nom, pour les lecteurs d'écran, vient de son infobulle. -->
+  <Style x:Key="GlyphButton" TargetType="Button" BasedOn="{StaticResource Ordinary}">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+    <Setter Property="MinWidth" Value="34" />
+    <Setter Property="Width" Value="34" />
+    <Setter Property="Padding" Value="0" />
+    <!-- La police d'icônes reste sur l'icône : posée sur le bouton, son menu et son infobulle en hériteraient. -->
+    <Setter Property="ContentTemplate">
+      <Setter.Value>
+        <DataTemplate>
+          <TextBlock Style="{StaticResource Glyph}" FontSize="14" Text="{Binding}" />
+        </DataTemplate>
+      </Setter.Value>
+    </Setter>
+    <Setter Property="AutomationProperties.Name" Value="{Binding ToolTip, RelativeSource={RelativeSource Self}, TargetNullValue=''}" />
+  </Style>
+
+  <!-- Choix parmi plusieurs : un seul est enfoncé. -->
+  <Style x:Key="Chip" TargetType="RadioButton" BasedOn="{StaticResource Ordinary}">
+    <Setter Property="MinWidth" Value="0" />
+    <Style.Triggers>
+      <Trigger Property="IsChecked" Value="True">
+        <Setter Property="Background" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource TextOnAccentFillColorPrimaryBrush}" />
+      </Trigger>
+    </Style.Triggers>
+  </Style>
+
+  <!-- Ligne qui se déplie : enfoncée, elle est ouverte. -->
+  <Style x:Key="Fold" TargetType="ToggleButton">
+    <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+    <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ToggleButton">
+          <Border x:Name="Frame" MinHeight="70" Padding="20,12" CornerRadius="17" Background="Transparent">
+            <DockPanel>
+              <TextBlock x:Name="Arrow" DockPanel.Dock="Right" Margin="20,1,0,0" Style="{StaticResource Glyph}" FontSize="12" Text="&#xE70D;" />
+              <ContentPresenter VerticalAlignment="Center" />
+            </DockPanel>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="Frame" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+            </Trigger>
+            <Trigger Property="IsChecked" Value="True">
+              <Setter TargetName="Arrow" Property="Text" Value="&#xE70E;" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <Style x:Key="Badge" TargetType="Border">
+    <Style.Resources>
+      <Style TargetType="TextBlock">
+        <Setter Property="Foreground" Value="White" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+      </Style>
+    </Style.Resources>
+    <Setter Property="CornerRadius" Value="10" />
+    <Setter Property="Padding" Value="9,1,9,2" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Background" Value="#1B7A43" />
+  </Style>
+
+  <Style TargetType="controls:Switch">
+    <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}" />
+    <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="controls:Switch">
+          <StackPanel Orientation="Horizontal" Background="Transparent">
+            <TextBlock x:Name="Word" VerticalAlignment="Center" Margin="0,0,12,0" Text="{TemplateBinding Word}" />
+            <Grid Width="46" Height="26" VerticalAlignment="Center">
+              <Border x:Name="Track" CornerRadius="13" BorderThickness="1.5"
+                      BorderBrush="{DynamicResource ControlStrongStrokeColorDefaultBrush}"
+                      Background="{DynamicResource ControlAltFillColorSecondaryBrush}" />
+              <Ellipse x:Name="Knob" Width="16" Height="16" Margin="5,0,0,0" HorizontalAlignment="Left"
+                       Fill="{DynamicResource TextFillColorSecondaryBrush}">
+                <Ellipse.RenderTransform>
+                  <TranslateTransform />
+                </Ellipse.RenderTransform>
+              </Ellipse>
+            </Grid>
+          </StackPanel>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="Track" Property="Background" Value="{DynamicResource ControlAltFillColorTertiaryBrush}" />
+            </Trigger>
+            <Trigger Property="IsChecked" Value="True">
+              <Trigger.EnterActions>
+                <BeginStoryboard>
+                  <Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="Knob" To="20" Duration="0:0:0.15"
+                                     Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.X)" />
+                  </Storyboard>
+                </BeginStoryboard>
+              </Trigger.EnterActions>
+              <Trigger.ExitActions>
+                <BeginStoryboard>
+                  <Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="Knob" To="0" Duration="0:0:0.15"
+                                     Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.X)" />
+                  </Storyboard>
+                </BeginStoryboard>
+              </Trigger.ExitActions>
+              <Setter TargetName="Track" Property="Background" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+              <Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+              <Setter TargetName="Knob" Property="Fill" Value="{DynamicResource TextOnAccentFillColorPrimaryBrush}" />
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+              <Setter Property="Opacity" Value="0.45" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- Champs -->
+
+  <ControlTemplate x:Key="Field" TargetType="Control">
+    <Grid>
+      <Border x:Name="Frame" CornerRadius="12" BorderThickness="1" Background="{DynamicResource TextControlBackground}"
+              BorderBrush="{DynamicResource FieldStroke}" />
+      <!-- WPF y reporte de lui-même la marge intérieure du champ. -->
+      <ScrollViewer x:Name="PART_ContentHost" Focusable="False" />
+    </Grid>
+    <ControlTemplate.Triggers>
+      <Trigger Property="IsMouseOver" Value="True">
+        <Setter TargetName="Frame" Property="Background" Value="{DynamicResource TextControlBackgroundPointerOver}" />
+      </Trigger>
+      <Trigger Property="IsKeyboardFocused" Value="True">
+        <Setter TargetName="Frame" Property="Background" Value="{DynamicResource TextControlBackgroundFocused}" />
+        <Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+        <Setter TargetName="Frame" Property="BorderThickness" Value="2" />
+      </Trigger>
+      <Trigger Property="IsEnabled" Value="False">
+        <Setter Property="Opacity" Value="0.45" />
+      </Trigger>
+    </ControlTemplate.Triggers>
+  </ControlTemplate>
+
+  <Style TargetType="TextBox">
+    <Setter Property="Template" Value="{StaticResource Field}" />
+    <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+    <Setter Property="CaretBrush" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+    <Setter Property="SelectionBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+    <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+    <Setter Property="MinHeight" Value="34" />
+    <Setter Property="Padding" Value="10,0" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+
+  <Style TargetType="PasswordBox">
+    <Setter Property="Template" Value="{StaticResource Field}" />
+    <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+    <Setter Property="CaretBrush" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+    <Setter Property="SelectionBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+    <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+    <Setter Property="PasswordChar" Value="●" />
+    <Setter Property="MinHeight" Value="36" />
+    <Setter Property="Padding" Value="10,0" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+
+  <!-- Volet de gauche -->
+
+  <Style x:Key="NavigationItem" TargetType="ListBoxItem">
+    <Setter Property="Height" Value="44" />
+    <Setter Property="Margin" Value="0,1" />
+    <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+    <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ListBoxItem">
+          <Grid Background="Transparent">
+            <Border x:Name="Fill" CornerRadius="22" />
+            <StackPanel Orientation="Horizontal" Margin="18,0">
+              <TextBlock Style="{StaticResource Glyph}" FontSize="18" Width="18" Margin="0,0,16,0"
+                         Text="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" />
+              <ContentPresenter VerticalAlignment="Center" />
+            </StackPanel>
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="Fill" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+            </Trigger>
+            <Trigger Property="IsSelected" Value="True">
+              <Setter TargetName="Fill" Property="Background" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+              <Setter TargetName="Fill" Property="Opacity" Value="0.14" />
+              <Setter Property="Foreground" Value="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+              <Setter Property="FontWeight" Value="SemiBold" />
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+              <Setter Property="Foreground" Value="{DynamicResource TextFillColorDisabledBrush}" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <Style x:Key="Navigation" TargetType="ListBox">
+    <Setter Property="ItemContainerStyle" Value="{StaticResource NavigationItem}" />
+    <Setter Property="ItemsPanel">
+      <Setter.Value>
+        <ItemsPanelTemplate>
+          <controls:Rail />
+        </ItemsPanelTemplate>
+      </Setter.Value>
+    </Setter>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ListBox">
+          <Border Background="Transparent" Padding="{TemplateBinding Padding}">
+            <ItemsPresenter />
+          </Border>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- Messages -->
+
+  <Style TargetType="controls:InfoBar">
+    <Style.Resources>
+      <!-- Le voile d'Immich virerait au gris sur un fond jaune ou rouge. -->
+      <Style TargetType="Button" BasedOn="{StaticResource Ordinary}">
+        <Setter Property="Background" Value="{DynamicResource ControlFillColorDefaultBrush}" />
+      </Style>
+    </Style.Resources>
+    <Setter Property="IsTabStop" Value="False" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="controls:InfoBar">
+          <Border x:Name="Frame" CornerRadius="18" BorderThickness="1" Padding="18,13,14,13"
+                  BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                  Background="{DynamicResource SystemFillColorAttentionBackgroundBrush}">
+            <Grid>
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <!-- L'icône suit la première ligne, qu'il y ait un titre ou non. -->
+              <DockPanel VerticalAlignment="Center">
+                <Grid Margin="0,1,14,0" VerticalAlignment="Top">
+                  <TextBlock x:Name="Disc" Style="{StaticResource Glyph}" FontSize="18" Text="&#xF136;"
+                             Foreground="{DynamicResource SystemFillColorAttentionBrush}" />
+                  <TextBlock x:Name="Sign" Style="{StaticResource Glyph}" FontSize="18" Text="&#xF13F;"
+                             Foreground="{DynamicResource TextOnAccentFillColorPrimaryBrush}" />
+                </Grid>
+                <StackPanel>
+                  <TextBlock x:Name="Headline" Style="{StaticResource Strong}" Text="{TemplateBinding Title}" />
+                  <TextBlock x:Name="Body" TextWrapping="Wrap" Text="{TemplateBinding Text}" />
+                </StackPanel>
+              </DockPanel>
+              <ContentPresenter Grid.Column="1" Margin="16,0,0,0" VerticalAlignment="Center" />
+              <Button x:Name="Close" Grid.Column="2" Margin="6,-6,-4,-6" VerticalAlignment="Center" Visibility="Collapsed"
+                      Style="{StaticResource GlyphButton}" ToolTip="{local:Say 'Fermer', 'Close'}" Content="&#xE711;" />
+            </Grid>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="Tone" Value="Good">
+              <Setter TargetName="Sign" Property="Text" Value="&#xF13E;" />
+              <Setter TargetName="Disc" Property="Foreground" Value="{DynamicResource SystemFillColorSuccessBrush}" />
+              <Setter TargetName="Frame" Property="Background" Value="{DynamicResource SystemFillColorSuccessBackgroundBrush}" />
+            </Trigger>
+            <Trigger Property="Tone" Value="Warning">
+              <Setter TargetName="Sign" Property="Text" Value="&#xF13C;" />
+              <Setter TargetName="Disc" Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}" />
+              <Setter TargetName="Frame" Property="Background" Value="{DynamicResource SystemFillColorCautionBackgroundBrush}" />
+            </Trigger>
+            <Trigger Property="Tone" Value="Bad">
+              <Setter TargetName="Sign" Property="Text" Value="&#xF13D;" />
+              <Setter TargetName="Disc" Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}" />
+              <Setter TargetName="Frame" Property="Background" Value="{DynamicResource SystemFillColorCriticalBackgroundBrush}" />
+            </Trigger>
+            <Trigger Property="Title" Value="{x:Null}">
+              <Setter TargetName="Headline" Property="Visibility" Value="Collapsed" />
+            </Trigger>
+            <Trigger Property="Text" Value="{x:Null}">
+              <Setter TargetName="Body" Property="Visibility" Value="Collapsed" />
+            </Trigger>
+            <Trigger Property="Closable" Value="True">
+              <Setter TargetName="Close" Property="Visibility" Value="Visible" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <Style TargetType="controls:Dialog">
+    <Style.Resources>
+      <!-- Ses cases à cocher, à 12, deviendraient des ronds. -->
+      <CornerRadius x:Key="ControlCornerRadius">6</CornerRadius>
+    </Style.Resources>
+    <Setter Property="IsTabStop" Value="False" />
+    <Setter Property="KeyboardNavigation.TabNavigation" Value="Cycle" />
+    <Setter Property="KeyboardNavigation.ControlTabNavigation" Value="Cycle" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="controls:Dialog">
+          <Grid Background="{DynamicResource SmokeFillColorDefaultBrush}">
+            <Grid Width="480" Margin="24" VerticalAlignment="Center">
+              <!-- Ombre à part : portée par le cadre lui-même, elle rendrait le texte flou. -->
+              <Border CornerRadius="26" Background="{DynamicResource SolidBackgroundFillColorTertiaryBrush}">
+                <Border.Effect>
+                  <DropShadowEffect BlurRadius="40" ShadowDepth="10" Direction="270" Opacity="0.3" />
+                </Border.Effect>
+              </Border>
+              <Border CornerRadius="26" BorderThickness="1" BorderBrush="{DynamicResource SurfaceStrokeColorDefaultBrush}"
+                      Background="{DynamicResource SolidBackgroundFillColorTertiaryBrush}">
+                <DockPanel Margin="28,24">
+                  <TextBlock DockPanel.Dock="Top" Margin="0,0,0,12" Style="{StaticResource Heading}" Text="{TemplateBinding Title}" />
+                  <StackPanel DockPanel.Dock="Bottom" Margin="0,12,0,0" Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button x:Name="YesButton" IsDefault="True" Style="{StaticResource LargePrimary}" Content="{TemplateBinding Yes}" />
+                    <Button x:Name="NoButton" Margin="10,0,0,0" IsCancel="True" Style="{StaticResource Large}" Content="{TemplateBinding No}" />
+                  </StackPanel>
+                  <ProgressBar x:Name="Progress" DockPanel.Dock="Bottom" IsIndeterminate="True" Visibility="Hidden" />
+                  <TextBlock x:Name="Complaint" DockPanel.Dock="Bottom" Margin="0,0,0,8" TextWrapping="Wrap"
+                             AutomationProperties.LiveSetting="Assertive"
+                             Foreground="{DynamicResource SystemFillColorCriticalBrush}" Text="{TemplateBinding Problem}" />
+                  <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
+                    <ContentPresenter Margin="0,0,0,12" />
+                  </ScrollViewer>
+                </DockPanel>
+              </Border>
+            </Grid>
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="Danger" Value="True">
+              <Setter TargetName="YesButton" Property="Style" Value="{StaticResource LargeDanger}" />
+              <Setter TargetName="YesButton" Property="IsDefault" Value="False" />
+            </Trigger>
+            <Trigger Property="Yes" Value="{x:Null}">
+              <Setter TargetName="YesButton" Property="Visibility" Value="Collapsed" />
+            </Trigger>
+            <Trigger Property="Problem" Value="{x:Null}">
+              <Setter TargetName="Complaint" Property="Visibility" Value="Collapsed" />
+            </Trigger>
+            <Trigger Property="Ready" Value="False">
+              <Setter TargetName="YesButton" Property="IsEnabled" Value="False" />
+            </Trigger>
+            <Trigger Property="Busy" Value="True">
+              <Setter TargetName="YesButton" Property="IsEnabled" Value="False" />
+              <Setter TargetName="Progress" Property="Visibility" Value="Visible" />
+            </Trigger>
+            <MultiTrigger>
+              <MultiTrigger.Conditions>
+                <Condition Property="Busy" Value="True" />
+                <Condition Property="Stoppable" Value="False" />
+              </MultiTrigger.Conditions>
+              <Setter TargetName="NoButton" Property="IsEnabled" Value="False" />
+            </MultiTrigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- Graphiques -->
+
+  <Style TargetType="controls:Chart">
+    <Setter Property="Accent" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+    <Setter Property="Muted" Value="{DynamicResource ControlStrongFillColorDefaultBrush}" />
+    <Setter Property="Grid" Value="{DynamicResource DividerStrokeColorDefaultBrush}" />
+    <Setter Property="Ink" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+    <Setter Property="QuietInk" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+    <Setter Property="Bubble" Value="{DynamicResource SolidBackgroundFillColorTertiaryBrush}" />
+    <Setter Property="BubbleEdge" Value="{DynamicResource SurfaceStrokeColorFlyoutBrush}" />
+    <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}" />
+    <Setter Property="Focusable" Value="True" />
+  </Style>
+
+  <!-- Légende : un trait comme celui du graphique, un nom, la valeur du moment. -->
+
+  <Style x:Key="OwnKey" TargetType="Rectangle">
+    <Setter Property="Width" Value="16" />
+    <Setter Property="Height" Value="3" />
+    <Setter Property="RadiusX" Value="1.5" />
+    <Setter Property="RadiusY" Value="1.5" />
+    <Setter Property="Margin" Value="0,1,8,0" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Fill" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+  </Style>
+
+  <Style x:Key="WholeKey" TargetType="Rectangle" BasedOn="{StaticResource OwnKey}">
+    <Setter Property="Fill" Value="{DynamicResource ControlStrongFillColorDefaultBrush}" />
+  </Style>
+
+  <Style x:Key="LimitKey" TargetType="Line">
+    <Setter Property="X2" Value="16" />
+    <Setter Property="Margin" Value="0,1,8,0" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Stroke" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+    <Setter Property="StrokeThickness" Value="1.5" />
+    <Setter Property="StrokeDashArray" Value="4,2.667" />
+  </Style>
+
+  <Style x:Key="LegendValue" TargetType="TextBlock">
+    <Setter Property="Margin" Value="6,0,0,0" />
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+
+</ResourceDictionary>

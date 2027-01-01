@@ -1,0 +1,106 @@
+<local:PageBase x:Class="WindowsEdition.Panel.Pages.HomePage"
+                xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                xmlns:local="clr-namespace:WindowsEdition.Panel"
+                xmlns:controls="clr-namespace:WindowsEdition.Panel.Controls"
+                Title="{local:Say 'Accueil', 'Home'}">
+  <controls:Flow>
+    <controls:InfoBar x:Name="OwnerBar" Visibility="Collapsed"
+                      Title="{local:Say 'Créez votre compte administrateur', 'Create your administrator account'}"
+                      Text="{local:Say 'Immich reste fermé aux autres appareils jusque-là.', 'Immich stays closed to other devices until then.'}">
+      <Button Style="{StaticResource Primary}" Content="{local:Say 'Créer le compte', 'Create the account'}" Click="OpenImmich" />
+    </controls:InfoBar>
+    <controls:InfoBar x:Name="NetworkBar" Tone="Warning" Visibility="Collapsed"
+                      Text="{local:Say 'Le pare-feu de Windows bloque les autres appareils.', 'Windows Firewall blocks the other devices.'}">
+      <Button Tag="{x:Static local:Section.Sharing}" Content="{local:Say 'Partage', 'Sharing'}" Click="Visit" />
+    </controls:InfoBar>
+    <controls:InfoBar x:Name="RecognitionBar" Tone="Warning" Visibility="Collapsed">
+      <Grid>
+        <Button x:Name="ResourcesButton" Tag="{x:Static local:Section.Resources}" Content="{local:Say 'Ressources', 'Resources'}" Click="Visit" />
+        <Button x:Name="RuntimeButton" Content="{local:Say 'Télécharger', 'Download'}" Click="GetRuntime" />
+      </Grid>
+    </controls:InfoBar>
+    <controls:InfoBar x:Name="UpdateBar" Visibility="Collapsed">
+      <Button Tag="{x:Static local:Section.Updates}" Content="{local:Say 'Mises à jour', 'Updates'}" Click="Visit" />
+    </controls:InfoBar>
+    <controls:InfoBar x:Name="BackupBar" Tone="Warning" Visibility="Collapsed">
+      <Button Tag="{x:Static local:Section.Backups}" Content="{local:Say 'Sauvegardes', 'Backups'}" Click="Visit" />
+    </controls:InfoBar>
+
+    <Grid>
+      <Border Style="{StaticResource Tint}" CornerRadius="18" />
+      <Grid Margin="24">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="Auto" />
+          <ColumnDefinition />
+        </Grid.ColumnDefinitions>
+        <Image Width="112" Height="112" Margin="0,0,24,0" VerticalAlignment="Center" Source="{StaticResource Logo}" />
+        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+          <DockPanel>
+            <Ellipse x:Name="Light" Width="12" Height="12" Margin="0,14,12,0" VerticalAlignment="Top" />
+            <TextBlock x:Name="State" Style="{StaticResource Heading}" FontSize="28" AutomationProperties.LiveSetting="Polite" />
+          </DockPanel>
+          <TextBlock x:Name="Detail" Margin="0,4,0,0" Style="{StaticResource Quiet}" />
+          <ProgressBar x:Name="Progress" Margin="0,16,0,0" IsIndeterminate="True" Visibility="Collapsed" />
+          <WrapPanel Margin="0,8,0,0">
+            <Button x:Name="OpenButton" Margin="0,8,8,0" Style="{StaticResource LargePrimary}"
+                    Content="{local:Say 'Ouvrir Immich', 'Open Immich'}" Click="OpenImmich" />
+            <Button x:Name="StartButton" Margin="0,8,8,0" Style="{StaticResource LargePrimary}" Content="{local:Say 'Démarrer', 'Start'}" Click="Start" />
+            <Button x:Name="RestartButton" Margin="0,8,8,0" Style="{StaticResource Large}" Content="{local:Say 'Redémarrer', 'Restart'}" Click="Restart" />
+            <Button x:Name="StopButton" Margin="0,8,8,0" Style="{StaticResource Large}" Content="{local:Say 'Arrêter', 'Stop'}" Click="Stop" />
+            <Button x:Name="LogsButton" Margin="0,8,8,0" Style="{StaticResource Large}" Tag="{x:Static local:Section.Logs}"
+                    Content="{local:Say 'Journaux', 'Logs'}" Click="Visit" />
+          </WrapPanel>
+        </StackPanel>
+      </Grid>
+    </Grid>
+
+    <controls:Tiles>
+      <controls:Tile x:Name="Memory" Glyph="&#xEEA0;" Label="{local:Say 'Mémoire', 'Memory'}" Hue="{StaticResource PetalBlue}" />
+      <controls:Tile x:Name="Processor" Glyph="&#xEEA1;" Label="{local:Say 'Processeur', 'Processor'}" Hue="{StaticResource PetalPink}" />
+      <controls:Tile x:Name="Room" Glyph="&#xEDA2;" Label="{local:Say 'Espace libre', 'Free space'}" Hue="{StaticResource PetalRed}" />
+      <controls:Tile x:Name="Work" Glyph="&#xE9F5;" Label="{local:Say 'Traitements', 'Background work'}" Hue="{StaticResource PetalAmber}" />
+      <controls:Tile x:Name="LastBackup" Glyph="&#xE777;" Label="{local:Say 'Dernière sauvegarde', 'Last backup'}" Hue="{StaticResource PetalGreen}" />
+      <controls:Tile x:Name="LastCopy" Glyph="&#xE753;" Label="{local:Say 'Dernière copie', 'Last copy'}" Hue="{StaticResource PetalBlue}" />
+    </controls:Tiles>
+
+    <controls:Tiles x:Name="Live" Least="320">
+      <Border Style="{StaticResource Card}">
+        <StackPanel>
+          <TextBlock Margin="0,0,0,8" Style="{StaticResource CardTitle}" Text="{local:Say 'Adresses', 'Addresses'}" />
+          <!-- Autant que les cinq services d'à côté. -->
+          <controls:Addresses x:Name="Addresses" Room="180" Wanted="Share" />
+        </StackPanel>
+      </Border>
+      <Border Style="{StaticResource Card}">
+        <StackPanel>
+          <TextBlock Margin="0,0,0,8" Style="{StaticResource CardTitle}" Text="{local:Say 'Services', 'Services'}" />
+          <ItemsControl x:Name="Services" Focusable="False">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <Grid Height="36">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition />
+                    <ColumnDefinition Width="80" />
+                    <ColumnDefinition Width="64" />
+                  </Grid.ColumnDefinitions>
+                  <Ellipse x:Name="Beat" Width="8" Height="8" Margin="0,2,12,0" VerticalAlignment="Center"
+                           Fill="{DynamicResource SystemFillColorNeutralBrush}" />
+                  <TextBlock Grid.Column="1" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Text="{Binding Label}" />
+                  <TextBlock Grid.Column="2" VerticalAlignment="Center" TextAlignment="Right" Style="{StaticResource Quiet}" Text="{Binding Memory}" />
+                  <TextBlock Grid.Column="3" VerticalAlignment="Center" TextAlignment="Right" Style="{StaticResource Quiet}" Text="{Binding Processor}" />
+                </Grid>
+                <DataTemplate.Triggers>
+                  <DataTrigger Binding="{Binding Running}" Value="True">
+                    <Setter TargetName="Beat" Property="Fill" Value="{DynamicResource SystemFillColorSuccessBrush}" />
+                  </DataTrigger>
+                </DataTemplate.Triggers>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </Border>
+    </controls:Tiles>
+  </controls:Flow>
+</local:PageBase>
