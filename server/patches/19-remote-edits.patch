@@ -1,0 +1,119 @@
+# Keep remote edits in locked EXIF fields and exclude explicitly removed originals from future scans.
+diff --git a/server/src/services/asset.service.ts b/server/src/services/asset.service.ts
+--- a/server/src/services/asset.service.ts
++++ b/server/src/services/asset.service.ts
+@@ -50,6 +50,7 @@
+   onBeforeLink,
+   onBeforeUnlink,
+ } from 'src/utils/asset.util.js';
++import { isRemote } from 'src/utils/vitrine-remote.js';
+ import { updateLockedColumns } from 'src/utils/database.js';
+ import { extractTimeZone } from 'src/utils/date.js';
+ import { batched, findOrFail } from 'src/utils/misc.js';
+@@ -348,7 +349,13 @@
+     }
+ 
+     // isOffline is an alias for excluded library assets
+-    const deleteOnDisk = isDeleteOnDiskRequest && !asset.isOffline;
++    const remote = isRemote(asset.originalPath);
++    const deleteOnDisk = isDeleteOnDiskRequest && !asset.isOffline && !remote;
++    // A rescan would otherwise import the still-present original under a different id.
++    // Only explicit permanent deletions qualify, never the pruning of an offline asset.
++    if (remote && asset.libraryId && isDeleteOnDiskRequest && !asset.isOffline) {
++      await this.libraryRepository.excludeRemoteFile(asset.libraryId, asset.originalPath);
++    }
+ 
+     if (asset.stack) {
+       // asset.stack.assets only includes timeline visible assets and excludes the primary asset
+diff --git a/server/src/repositories/library.repository.ts b/server/src/repositories/library.repository.ts
+--- a/server/src/repositories/library.repository.ts
++++ b/server/src/repositories/library.repository.ts
+@@ -43,6 +43,18 @@
+ 
+   create(library: Insertable<LibraryTable>) {
+     return this.db.insertInto('library').values(library).returningAll().executeTakeFirstOrThrow();
++  }
++
++  async excludeRemoteFile(id: string, file: string) {
++    // walkrs accepts literal escapes. Match the absolute path and no other root.
++    const pattern = file.replaceAll('\\', '/').replace(/[*?{}[\]]/g, '\\$&');
++    await this.db
++      .updateTable('library')
++      .set({ exclusionPatterns: sql`array_append("exclusionPatterns", ${pattern}::text)` })
++      .where('id', '=', id)
++      .where('deletedAt', 'is', null)
++      .where(sql<boolean>`NOT (${pattern}::text = ANY("exclusionPatterns"))`)
++      .execute();
+   }
+ 
+   async delete(id: string) {
+diff --git a/server/src/repositories/asset-job.repository.ts b/server/src/repositories/asset-job.repository.ts
+--- a/server/src/repositories/asset-job.repository.ts
++++ b/server/src/repositories/asset-job.repository.ts
+@@ -239,6 +239,15 @@
+       .executeTakeFirst();
+   }
+ 
++  async remoteDate(assetId: string) {
++    const row = await this.db
++      .selectFrom('asset_exif')
++      .select(['dateTimeOriginal', 'timeZone', 'lockedProperties'])
++      .where('assetId', '=', assetId)
++      .executeTakeFirst();
++    if (row?.lockedProperties?.includes('dateTimeOriginal') && row.dateTimeOriginal) return row;
++  }
++
+   @GenerateSql({ params: [DummyValue.UUID] })
+   async getLockedPropertiesForMetadataExtraction(assetId: string) {
+     return this.db
+diff --git a/server/src/services/metadata.service.ts b/server/src/services/metadata.service.ts
+--- a/server/src/services/metadata.service.ts
++++ b/server/src/services/metadata.service.ts
+@@ -239,6 +239,26 @@
+ 
+     const isRaw = asset.type === AssetType.Image && mimeTypes.isRaw(asset.originalPath);
+     const remote = isRemote(asset.originalPath);
++    // Immich already marks manual changes in asset_exif.lockedProperties.
++    // Keep the timeline aligned with the locked EXIF date, even after a rescan.
++    const locked = remote ? await this.assetJobRepository.remoteDate(asset.id) : undefined;
++    const edited = locked?.dateTimeOriginal
++      ? DateTime.fromJSDate(locked.dateTimeOriginal, { zone: locked.timeZone ?? 'UTC' })
++      : undefined;
++    const date = edited?.isValid ? {
++      fileCreatedAt: edited.toJSDate(),
++      localDateTime: edited.setZone('UTC', { keepLocalTime: true }).toJSDate(),
++    } : undefined;
++    if (remote && data.source === 'sidecar-write') {
++      // The update is already committed. Do not fetch a potentially unavailable original.
++      if (date) await this.assetRepository.update({ id: asset.id, ...date });
++      await this.eventRepository.emit('AssetMetadataExtracted', {
++        assetId: asset.id,
++        userId: asset.ownerId,
++        source: data.source,
++      });
++      return;
++    }
+     const needsThumbnail = data.source === 'upload' || data.source === 'copy';
+     await using copy = await remoteInput(asset.originalPath, asset.type === AssetType.Video, !needsThumbnail);
+     const [exifResult, stats, dimensions] = await Promise.all([
+@@ -390,8 +410,8 @@
+         this.assetRepository.update({
+           id: asset.id,
+           duration: this.getDuration(exifTags),
+-          localDateTime: dates.localDateTime,
+-          fileCreatedAt: dates.dateTimeOriginal ?? undefined,
++          localDateTime: date?.localDateTime ?? dates.localDateTime,
++          fileCreatedAt: date?.fileCreatedAt ?? dates.dateTimeOriginal ?? undefined,
+           fileModifiedAt: stats.mtime,
+ 
+           // Keep unedited assets in sync with the file on disk, but don't overwrite edited dimensions.
+@@ -503,6 +523,9 @@
+     if (!asset) {
+       return JobStatus.Failed;
+     }
++
++    // Skipped triggers the normal sidecar-write follow-up, without writing or unlocking.
++    if (isRemote(asset.originalPath)) return JobStatus.Skipped;
+ 
+     const lockedProperties = await this.assetJobRepository.getLockedPropertiesForMetadataExtraction(id);
+ 

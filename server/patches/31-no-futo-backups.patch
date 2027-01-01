@@ -1,0 +1,1358 @@
+# Leave FUTO Backups out: it needs restic, absent from this edition, and its license does not allow public redistribution with Immich.
+# Database backups of Immich itself are unchanged. Existing futo_backups_* tables stay in place, unused.
+diff --git a/pnpm-lock.yaml b/pnpm-lock.yaml
+index 969b5af..eb2e7a6 100644
+--- a/pnpm-lock.yaml
++++ b/pnpm-lock.yaml
+@@ -581,9 +581,6 @@ importers:
+       '@extism/extism':
+         specifier: 2.0.0-rc13
+         version: 2.0.0-rc13
+-      '@futo-org/backups-orchestrator-api':
+-        specifier: 1.47.0
+-        version: 1.47.0(@nestjs/common@12.6.3(reflect-metadata@0.2.2)(rxjs@7.8.2)(supports-color@7.2.0))(@nestjs/core@12.6.3)(@nestjs/platform-socket.io@12.6.3)(@nestjs/schedule@12.0.4(@nestjs/common@12.6.3(reflect-metadata@0.2.2)(rxjs@7.8.2)(supports-color@7.2.0))(@nestjs/core@12.6.3))(@nestjs/swagger@12.1.3(@nestjs/common@12.6.3(reflect-metadata@0.2.2)(rxjs@7.8.2)(supports-color@7.2.0))(@nestjs/core@12.6.3)(@typescript/typescript6@6.0.2)(reflect-metadata@0.2.2))(@nestjs/websockets@12.6.3)(kysely-postgres-js@5.1.0(kysely@0.29.9)(postgres@4.2.0))(kysely@0.29.9)(postgres@4.2.0)(reflect-metadata@0.2.2)(supports-color@7.2.0)
+       '@immich/native-core':
+         specifier: workspace:*
+         version: link:../native/crates/native_core_node
+@@ -963,9 +960,6 @@ importers:
+       '@formatjs/icu-messageformat-parser':
+         specifier: ^3.0.0
+         version: 3.5.23
+-      '@futo-org/backups-orchestrator-ui':
+-        specifier: 1.47.0
+-        version: 1.47.0(@immich/ui@0.96.0(@sveltejs/kit@3.4.1(@sveltejs/vite-plugin-svelte@7.3.3(svelte@5.60.0(@typescript-eslint/types@8.74.0))(vite@8.4.1(@types/node@26.6.11)(jiti@2.7.0)(sass@1.102.0)(yaml@2.9.1)))(@typescript/typescript6@6.0.2)(svelte@5.60.0(@typescript-eslint/types@8.74.0))(vite@8.4.1(@types/node@26.6.11)(jiti@2.7.0)(sass@1.102.0)(yaml@2.9.1)))(svelte@5.60.0(@typescript-eslint/types@8.74.0)))(@lingui/cli@6.10.1(rolldown@1.3.4)(supports-color@7.2.0))(@typescript/typescript6@6.0.2)(supports-color@7.2.0)(svelte@5.60.0(@typescript-eslint/types@8.74.0))(typescript@7.0.2)
+       '@immich/justified-layout-wasm':
+         specifier: ^0.4.3
+         version: 0.4.6
+diff --git a/server/package.json b/server/package.json
+index 137351a..d295668 100644
+--- a/server/package.json
++++ b/server/package.json
+@@ -40,7 +40,6 @@
+   },
+   "dependencies": {
+     "@extism/extism": "2.0.0-rc13",
+-    "@futo-org/backups-orchestrator-api": "1.47.0",
+     "@immich/native-core": "workspace:*",
+     "@immich/nestjs-standard-schema": "^0.1.0",
+     "@immich/plugin-sdk": "workspace:*",
+diff --git a/server/src/app.module.ts b/server/src/app.module.ts
+index d04f41b..c377984 100644
+--- a/server/src/app.module.ts
++++ b/server/src/app.module.ts
+@@ -1,27 +1,21 @@
+-import { OrchestrationApiModule, controllers as futoBackupsControllers } from '@futo-org/backups-orchestrator-api';
+-import { PostgresEventBus } from '@futo-org/backups-orchestrator-api/postgres';
+ import { registerSchemas } from '@immich/nestjs-standard-schema';
+-import { createPostgres } from '@immich/sql-tools';
+ import { BullModule } from '@nestjs/bullmq';
+-import { Inject, Module, OnModuleDestroy, OnModuleInit, applyDecorators, forwardRef } from '@nestjs/common';
++import { Inject, Module, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+ import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR, APP_PIPE } from '@nestjs/core';
+ import { ScheduleModule, SchedulerRegistry } from '@nestjs/schedule';
+-import { ApiExcludeController } from '@nestjs/swagger';
+ import { ClsModule } from 'nestjs-cls';
+ import { KyselyModule } from 'nestjs-kysely';
+ import { OpenTelemetryModule } from 'nestjs-otel';
+-import { existsSync } from 'node:fs';
+-import { join } from 'node:path';
+ import { commandsAndQuestions } from 'src/commands/index.js';
+-import { IWorker, serverVersion } from 'src/constants.js';
++import { IWorker } from 'src/constants.js';
+ import { controllers } from 'src/controllers/index.js';
+-import { ImmichEnvironment, ImmichWorker } from 'src/enum.js';
++import { ImmichWorker } from 'src/enum.js';
+ import { MaintenanceAuthGuard } from 'src/maintenance/maintenance-auth.guard.js';
+ import { MaintenanceHealthRepository } from 'src/maintenance/maintenance-health.repository.js';
+ import { MaintenanceWebsocketRepository } from 'src/maintenance/maintenance-websocket.repository.js';
+ import { MaintenanceWorkerController } from 'src/maintenance/maintenance-worker.controller.js';
+ import { MaintenanceWorkerService } from 'src/maintenance/maintenance-worker.service.js';
+-import { AuthGuard, Authenticated } from 'src/middleware/auth.guard.js';
++import { AuthGuard } from 'src/middleware/auth.guard.js';
+ import { ErrorInterceptor } from 'src/middleware/error.interceptor.js';
+ import { FileUploadInterceptor } from 'src/middleware/file-upload.interceptor.js';
+ import { GlobalExceptionFilter } from 'src/middleware/global-exception.filter.js';
+@@ -44,9 +38,8 @@ import { CliService } from 'src/services/cli.service.js';
+ import { DatabaseBackupService } from 'src/services/database-backup.service.js';
+ import { services } from 'src/services/index.js';
+ import { QueueService } from 'src/services/queue.service.js';
+-import { getKyselyConfig, trackPool } from 'src/utils/database.js';
++import { getKyselyConfig } from 'src/utils/database.js';
+ import { configureUserAgent } from 'src/utils/fetch.js';
+-import { detectMediaLocation, getBackupsStatePath } from 'src/utils/storage.js';
+ 
+ const common = [...repositories, ...services, GlobalExceptionFilter];
+ 
+@@ -60,19 +53,7 @@ const commonMiddleware = [
+ const apiMiddleware = [FileUploadInterceptor, ...commonMiddleware, { provide: APP_GUARD, useClass: AuthGuard }];
+ 
+ const configRepository = new ConfigRepository();
+-const { bull, cls, database, environment, otel, storage } = configRepository.getEnv();
+-
+-const isFutoBackupsDevelopmentMode = environment !== ImmichEnvironment.Production;
+-const futoBackupsStatePath = getBackupsStatePath(storage.mediaLocation);
+-const futoBackupsCachePath = join(detectMediaLocation(storage.mediaLocation, existsSync), 'restic-cache');
+-const futoBackupsHost = { app: 'immich', version: serverVersion.toString() };
+-export const futoBackupsEvents = new PostgresEventBus(
+-  trackPool(createPostgres({ connection: database.config, maxConnections: 2 })),
+-);
+-
+-for (const controller of futoBackupsControllers) {
+-  applyDecorators(Authenticated({ admin: true }), ApiExcludeController())(controller);
+-}
++const { bull, cls, database, otel } = configRepository.getEnv();
+ 
+ const commonImports = [
+   ClsModule.forRoot(cls.config),
+@@ -121,36 +102,7 @@ export class BaseModule implements OnModuleInit, OnModuleDestroy {
+ }
+ 
+ @Module({
+-  imports: [
+-    ...bullImports,
+-    ...commonImports,
+-    ScheduleModule.forRoot(),
+-    OrchestrationApiModule.forRootAsync({
+-      imports: [forwardRef(() => ApiModule)],
+-      inject: [AuthService],
+-      useFactory: (authService: AuthService) => ({
+-        dialect: getKyselyConfig(database.config).dialect,
+-        statePath: futoBackupsStatePath,
+-        cachePath: futoBackupsCachePath,
+-        requireWsAuth: true,
+-        requireLock: true,
+-        onInternalEvent: (event) => void futoBackupsEvents.publish(event),
+-        developmentMode: isFutoBackupsDevelopmentMode,
+-        host: futoBackupsHost,
+-        authenticate: (client) =>
+-          authService.authenticate({
+-            headers: client.request.headers,
+-            queryParams: {},
+-            metadata: {
+-              adminRoute: true,
+-              sharedLinkRoute: false,
+-              uri: '/api/futo-backups/socket.io',
+-              method: client.request.method,
+-            },
+-          }),
+-      }),
+-    }),
+-  ],
++  imports: [...bullImports, ...commonImports, ScheduleModule.forRoot()],
+   controllers: [...controllers],
+   providers: [...common, ...apiMiddleware, { provide: IWorker, useValue: ImmichWorker.Api }],
+   exports: [AuthService, WebsocketRepository],
+@@ -162,27 +114,7 @@ export class ApiModule extends BaseModule {
+ }
+ 
+ @Module({
+-  imports: [
+-    ...commonImports,
+-    OrchestrationApiModule.forRootAsync({
+-      imports: [forwardRef(() => MaintenanceModule)],
+-      inject: [MaintenanceWorkerService],
+-      useFactory: (maintenanceWorkerService: MaintenanceWorkerService) => ({
+-        dialect: getKyselyConfig(database.config).dialect,
+-        statePath: futoBackupsStatePath,
+-        cachePath: futoBackupsCachePath,
+-        externalBaseUrl: 'https://my.immich.app',
+-        requireWsAuth: true,
+-        requireLock: true,
+-        developmentMode: isFutoBackupsDevelopmentMode,
+-        host: futoBackupsHost,
+-        authenticate: async (client) => {
+-          await maintenanceWorkerService.authenticate(client.request.headers, client.request.method);
+-          return { user: { isAdmin: true } };
+-        },
+-      }),
+-    }),
+-  ],
++  imports: [...commonImports],
+   controllers: [MaintenanceWorkerController],
+   providers: [
+     ConfigRepository,
+diff --git a/server/src/maintenance/maintenance-auth.guard.ts b/server/src/maintenance/maintenance-auth.guard.ts
+index 9d6ed8f..3204af3 100644
+--- a/server/src/maintenance/maintenance-auth.guard.ts
++++ b/server/src/maintenance/maintenance-auth.guard.ts
+@@ -1,5 +1,4 @@
+-import { controllers as futoBackupsControllers } from '@futo-org/backups-orchestrator-api';
+-import { CanActivate, ExecutionContext, Injectable, SetMetadata, Type, applyDecorators } from '@nestjs/common';
++import { CanActivate, ExecutionContext, Injectable, SetMetadata, applyDecorators } from '@nestjs/common';
+ import { Reflector } from '@nestjs/core';
+ import { Request } from 'express';
+ import { MaintenanceAuthDto } from 'src/dtos/maintenance.dto.js';
+@@ -35,8 +34,7 @@ export class MaintenanceAuthGuard implements CanActivate {
+       targets,
+     );
+ 
+-    const isFutoBackupsRoute = (futoBackupsControllers as Type[]).includes(context.getClass());
+-    if (!options && !isFutoBackupsRoute) {
++    if (!options) {
+       return true;
+     }
+ 
+diff --git a/server/src/maintenance/maintenance-worker.service.spec.ts b/server/src/maintenance/maintenance-worker.service.spec.ts
+index c3b40ba..c67eb68 100644
+--- a/server/src/maintenance/maintenance-worker.service.spec.ts
++++ b/server/src/maintenance/maintenance-worker.service.spec.ts
+@@ -10,16 +10,12 @@ import { AutoMocked, ServiceMocks, automock, getMocks } from 'test/utils.js';
+ describe(MaintenanceWorkerService.name, () => {
+   let sut: MaintenanceWorkerService;
+   let mocks: ServiceMocks;
+-  let moduleRefMock: { get: ReturnType<typeof vitest.fn> };
+   let maintenanceWebsocketRepositoryMock: AutoMocked<MaintenanceWebsocketRepository>;
+   let maintenanceHealthRepositoryMock: AutoMocked<MaintenanceHealthRepository>;
+   let databaseBackupServiceMock: AutoMocked<DatabaseBackupService>;
+ 
+   beforeEach(() => {
+     mocks = getMocks();
+-    moduleRefMock = {
+-      get: vitest.fn().mockReturnValue({ withLeadershipPaused: (work: () => Promise<unknown>) => work() }),
+-    };
+     maintenanceWebsocketRepositoryMock = automock(MaintenanceWebsocketRepository, {
+       args: [mocks.logger],
+       strict: false,
+@@ -54,7 +50,6 @@ describe(MaintenanceWorkerService.name, () => {
+       mocks.process,
+       mocks.database as never,
+       databaseBackupServiceMock,
+-      moduleRefMock as never,
+     );
+ 
+     sut.mock({
+diff --git a/server/src/maintenance/maintenance-worker.service.ts b/server/src/maintenance/maintenance-worker.service.ts
+index 07423f5..5713f73 100644
+--- a/server/src/maintenance/maintenance-worker.service.ts
++++ b/server/src/maintenance/maintenance-worker.service.ts
+@@ -1,12 +1,9 @@
+-import { YuccaService } from '@futo-org/backups-orchestrator-api';
+ import { ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
+-import { ModuleRef } from '@nestjs/core';
+ import { parseCookie } from 'cookie';
+ import { NextFunction, Request, Response } from 'express';
+ import { jwtVerify } from 'jose';
+ import { readFileSync } from 'node:fs';
+ import { IncomingHttpHeaders } from 'node:http';
+-import { basename } from 'node:path';
+ import { serverVersion } from 'src/constants.js';
+ import { StorageCore } from 'src/cores/storage.core.js';
+ import { OnEvent } from 'src/decorators.js';
+@@ -60,7 +57,6 @@ export class MaintenanceWorkerService {
+     private processRepository: ProcessRepository,
+     private databaseRepository: DatabaseRepository,
+     private databaseBackupService: DatabaseBackupService,
+-    private moduleRef: ModuleRef,
+   ) {
+     this.logger.setContext(this.constructor.name);
+   }
+@@ -89,13 +85,6 @@ export class MaintenanceWorkerService {
+ 
+     if (!process.env.VITRINE_EMBEDDED) await this.logSecret();
+ 
+-    this.moduleRef.get(YuccaService, { strict: false }).setDatabaseHooks({
+-      tagName: 'yucca.v1.immichBackupFileName',
+-      dump: (signal) => this.databaseBackupService.createDatabaseBackup('', signal),
+-      cleanup: () => this.databaseBackupService.cleanupDatabaseBackups(),
+-      restore: (fileName) => this.databaseBackupService.restoreDatabaseBackup(basename(fileName)),
+-    });
+-
+     if (state.action) {
+       void this.runAction(state.action);
+     }
+@@ -340,15 +329,13 @@ export class MaintenanceWorkerService {
+       progress: 0,
+     });
+ 
+-    await this.moduleRef.get(YuccaService, { strict: false }).withLeadershipPaused(() =>
+-      this.databaseBackupService.restoreDatabaseBackup(filename, (task, progress) =>
+-        this.setStatus({
+-          active: true,
+-          action: MaintenanceAction.RestoreDatabase,
+-          progress,
+-          task,
+-        }),
+-      ),
++    await this.databaseBackupService.restoreDatabaseBackup(filename, (task, progress) =>
++      this.setStatus({
++        active: true,
++        action: MaintenanceAction.RestoreDatabase,
++        progress,
++        task,
++      }),
+     );
+ 
+     await this.setAction({
+@@ -373,11 +360,7 @@ export class MaintenanceWorkerService {
+     });
+ 
+     try {
+-      if (!action.rollbackRepositoryId || !action.rollbackSnapshotId) {
+-        throw new Error("Expected rollbackRepositoryId and rollbackSnapshotId but they're missing!");
+-      }
+-
+-      await this.rollback(action.rollbackRepositoryId, action.rollbackSnapshotId);
++      throw new Error('FUTO Backups is not part of this edition');
+     } catch (error) {
+       this.logger.error(`Encountered error running action: ${error}`);
+       this.setStatus({
+@@ -385,38 +368,10 @@ export class MaintenanceWorkerService {
+         action: action.action,
+         task: 'error',
+         error: String(error),
+-        futoBackupsJobId: this.#status.futoBackupsJobId,
+       });
+     }
+   }
+ 
+-  private async rollback(repositoryId: string, snapshotId: string): Promise<void> {
+-    this.setStatus({
+-      active: true,
+-      action: MaintenanceAction.Rollback,
+-    });
+-
+-    const futoBackups = this.moduleRef.get(YuccaService, { strict: false });
+-    const { jobId, task, immichBackupFileName } = await futoBackups.restoreSnapshotInplace(repositoryId, snapshotId);
+-
+-    this.setStatus({
+-      active: true,
+-      action: MaintenanceAction.Rollback,
+-      futoBackupsJobId: jobId,
+-    });
+-
+-    await task;
+-
+-    if (!immichBackupFileName) {
+-      return this.setAction({
+-        action: MaintenanceAction.SelectDatabaseRestore,
+-      });
+-    }
+-
+-    const backupFileName = basename(immichBackupFileName);
+-    await this.restoreBackup(backupFileName);
+-  }
+-
+   private async endMaintenance(): Promise<void> {
+     const state: MaintenanceModeState = { isMaintenanceMode: false as const };
+     await this.systemMetadataRepository.set(SystemMetadataKey.MaintenanceMode, state);
+diff --git a/server/src/services/futo-backups.service.ts b/server/src/services/futo-backups.service.ts
+deleted file mode 100644
+index 6cb24ee..0000000
+--- a/server/src/services/futo-backups.service.ts
++++ /dev/null
+@@ -1,102 +0,0 @@
+-import { YuccaService as OrchestratorService, type ImmichDatabaseDumpConfig } from '@futo-org/backups-orchestrator-api';
+-import { Injectable, Optional } from '@nestjs/common';
+-import { basename } from 'node:path';
+-import { StorageCore } from 'src/cores/storage.core.js';
+-import { OnEvent } from 'src/decorators.js';
+-import type { SystemConfig } from 'src/dtos/config.dto.js';
+-import { ImmichWorker, MaintenanceAction, StorageFolder } from 'src/enum.js';
+-import type { ArgOf } from 'src/repositories/event.repository.js';
+-import { LibraryRepository } from 'src/repositories/library.repository.js';
+-import { DatabaseBackupService } from 'src/services/database-backup.service.js';
+-import { MaintenanceService } from 'src/services/maintenance.service.js';
+-import { SystemConfigService } from 'src/services/system-config.service.js';
+-import { getExternalDomain } from 'src/utils/misc.js';
+-
+-@Injectable()
+-export class FutoBackupsService {
+-  constructor(
+-    private readonly libraryRepository: LibraryRepository,
+-    private readonly databaseBackupService: DatabaseBackupService,
+-    private readonly systemConfigService: SystemConfigService,
+-    @Optional() private readonly maintenanceService: MaintenanceService,
+-    @Optional() private readonly orchestratorService: OrchestratorService,
+-  ) {}
+-
+-  private updateSystemConfig({ server }: SystemConfig) {
+-    this.orchestratorService.setExternalBaseUrl(getExternalDomain(server));
+-  }
+-
+-  private async updateLibraryConfig() {
+-    const libraries = await this.libraryRepository.getAll();
+-
+-    this.orchestratorService.setImmichIntegration({
+-      dataPath: StorageCore.getMediaLocation(),
+-      dataFolders: Object.values(StorageFolder),
+-      libraries: libraries
+-        .filter((library) => !library.deletedAt)
+-        .map(({ id, name, importPaths, exclusionPatterns }) => ({ id, name, importPaths, exclusionPatterns })),
+-      hooks: {
+-        getImmichDatabaseDumpConfig: () => this.getImmichDatabaseDumpConfig(),
+-        configureImmichDatabaseDump: (databaseDump) => this.configureImmichDatabaseDump(databaseDump),
+-        enterMaintenanceRollback: (repositoryId, snapshotId) => this.enterMaintenanceRollback(repositoryId, snapshotId),
+-      },
+-    });
+-  }
+-
+-  private async getImmichDatabaseDumpConfig(): Promise<ImmichDatabaseDumpConfig> {
+-    const { backup } = await this.systemConfigService.getAdminConfig();
+-    return { enabled: backup.database.enabled, keepLastAmount: backup.database.keepLastAmount };
+-  }
+-
+-  private async configureImmichDatabaseDump(databaseDump: Partial<ImmichDatabaseDumpConfig>) {
+-    const config = await this.systemConfigService.getAdminConfig();
+-    await this.systemConfigService.updateAdminConfig({
+-      ...config,
+-      backup: { ...config.backup, database: { ...config.backup.database, ...databaseDump } },
+-    });
+-  }
+-
+-  private enterMaintenanceRollback(repositoryId: string, snapshotId: string) {
+-    return this.maintenanceService.startMaintenance(
+-      {
+-        action: MaintenanceAction.Rollback,
+-        rollbackRepositoryId: repositoryId,
+-        rollbackSnapshotId: snapshotId,
+-      },
+-      'futo-backups-rollback',
+-    );
+-  }
+-
+-  @OnEvent({ name: 'ConfigInit', workers: [ImmichWorker.Api] })
+-  onConfigInit({ newConfig }: ArgOf<'ConfigInit'>) {
+-    this.updateSystemConfig(newConfig);
+-    void this.updateLibraryConfig();
+-
+-    this.orchestratorService.setDatabaseHooks({
+-      tagName: 'yucca.v1.immichBackupFileName',
+-      dump: (signal) => this.databaseBackupService.createDatabaseBackup('', signal),
+-      cleanup: () => this.databaseBackupService.cleanupDatabaseBackups(),
+-      restore: (fileName) => this.databaseBackupService.restoreDatabaseBackup(basename(fileName)),
+-    });
+-  }
+-
+-  @OnEvent({ name: 'ConfigUpdate', workers: [ImmichWorker.Api], server: true })
+-  onConfigUpdate({ newConfig }: ArgOf<'ConfigUpdate'>) {
+-    this.updateSystemConfig(newConfig);
+-  }
+-
+-  @OnEvent({ name: 'LibraryCreate', workers: [ImmichWorker.Api], server: true })
+-  onLibraryCreate() {
+-    void this.updateLibraryConfig();
+-  }
+-
+-  @OnEvent({ name: 'LibraryUpdate', workers: [ImmichWorker.Api], server: true })
+-  onLibraryUpdate() {
+-    void this.updateLibraryConfig();
+-  }
+-
+-  @OnEvent({ name: 'LibraryDelete', workers: [ImmichWorker.Api], server: true })
+-  onLibraryDelete() {
+-    void this.updateLibraryConfig();
+-  }
+-}
+diff --git a/server/src/services/index.ts b/server/src/services/index.ts
+index 46b5e20..e7525f5 100644
+--- a/server/src/services/index.ts
++++ b/server/src/services/index.ts
+@@ -14,7 +14,6 @@ import { DatabaseBackupService } from 'src/services/database-backup.service.js';
+ import { DatabaseService } from 'src/services/database.service.js';
+ import { DownloadService } from 'src/services/download.service.js';
+ import { DuplicateService } from 'src/services/duplicate.service.js';
+-import { FutoBackupsService } from 'src/services/futo-backups.service.js';
+ import { HlsService } from 'src/services/hls.service.js';
+ import { IntegrityService } from 'src/services/integrity.service.js';
+ import { JobService } from 'src/services/job.service.js';
+@@ -71,7 +70,6 @@ export const services = [
+   DatabaseService,
+   DownloadService,
+   DuplicateService,
+-  FutoBackupsService,
+   IntegrityService,
+   HlsService,
+   JobService,
+diff --git a/server/src/workers/api.ts b/server/src/workers/api.ts
+index 8c93d4f..595ee0f 100644
+--- a/server/src/workers/api.ts
++++ b/server/src/workers/api.ts
+@@ -1,9 +1,8 @@
+-import { YuccaService } from '@futo-org/backups-orchestrator-api';
+ import { NestFactory } from '@nestjs/core';
+ import { NestExpressApplication } from '@nestjs/platform-express';
+ import 'zod/compile';
+ import { configureExpress, configureTelemetry } from 'src/app.common.js';
+-import { ApiModule, futoBackupsEvents } from 'src/app.module.js';
++import { ApiModule } from 'src/app.module.js';
+ import { AppRepository } from 'src/repositories/app.repository.js';
+ import { ApiService } from 'src/services/api.service.js';
+ import { isStartUpError } from 'src/utils/misc.js';
+@@ -16,15 +15,11 @@ export async function bootstrap() {
+   const app = await NestFactory.create<NestExpressApplication>(ApiModule, {
+     bufferLogs: true,
+     bodyParser: false,
+-    // default module id algorithm can cause
+-    // the ApiModule to be instatiated more than
+-    // once when injected into OrchestrationApiModule
+     moduleIdGeneratorAlgorithm: 'deep-hash',
+     routeConflictPolicy: { duplicate: 'error' },
+     routeResolutionStrategy: 'specificity',
+   });
+   app.get(AppRepository).setCloseFn(() => app.close());
+-  await futoBackupsEvents.listen(app.get(YuccaService, { strict: false }));
+ 
+   await configureExpress(app, {
+     ssr: ApiService,
+diff --git a/web/package.json b/web/package.json
+index dd77919..c6fe045 100644
+--- a/web/package.json
++++ b/web/package.json
+@@ -33,7 +33,6 @@
+   },
+   "dependencies": {
+     "@formatjs/icu-messageformat-parser": "^3.0.0",
+-    "@futo-org/backups-orchestrator-ui": "1.47.0",
+     "@immich/justified-layout-wasm": "^0.4.3",
+     "@immich/sdk": "workspace:*",
+     "@immich/ui": "^0.96.0",
+diff --git a/web/src/lib/components/backups/HideBackupsReminder.svelte b/web/src/lib/components/backups/HideBackupsReminder.svelte
+deleted file mode 100644
+index 72f3c80..0000000
+--- a/web/src/lib/components/backups/HideBackupsReminder.svelte
++++ /dev/null
+@@ -1,9 +0,0 @@
+-<script lang="ts">
+-  import { hideBackupsReminder } from '#lib/stores/preferences.store.ts';
+-  import { Field, Switch } from '@immich/ui';
+-  import { t } from 'svelte-i18n';
+-</script>
+-
+-<Field label={$t('admin.backups_hide_reminder')} description={$t('admin.backups_hide_reminder_description')}>
+-  <Switch bind:checked={$hideBackupsReminder} />
+-</Field>
+diff --git a/web/src/lib/components/layouts/AdminPageLayout.svelte b/web/src/lib/components/layouts/AdminPageLayout.svelte
+index 7bfd52c..03fa0d5 100644
+--- a/web/src/lib/components/layouts/AdminPageLayout.svelte
++++ b/web/src/lib/components/layouts/AdminPageLayout.svelte
+@@ -5,7 +5,6 @@
+   import { Route } from '#lib/route.ts';
+   import { sidebarStore } from '#lib/stores/sidebar.svelte.ts';
+   import type { HeaderButtonActionItem } from '#lib/types.ts';
+-  import { ImmichBackupsAdminNavButton } from '@futo-org/backups-orchestrator-ui';
+   import { AppShell, AppShellHeader, AppShellSidebar, MenuItemType, NavbarItem, type BreadcrumbItem } from '@immich/ui';
+   import { mdiAccountMultipleOutline, mdiBookshelf, mdiCog, mdiServer, mdiTrayFull, mdiWrench } from '@mdi/js';
+   import type { Snippet } from 'svelte';
+@@ -29,8 +28,6 @@
+     class="flex h-full flex-col justify-between gap-2 border-none shadow-none"
+   >
+     <div class="flex flex-col gap-1 pe-4 pt-8">
+-      <ImmichBackupsAdminNavButton href={Route.backups()} />
+-
+       <NavbarItem title={$t('users')} href={Route.users()} icon={mdiAccountMultipleOutline} />
+       <NavbarItem title={$t('external_libraries')} href={Route.libraries()} icon={mdiBookshelf} />
+       <NavbarItem title={$t('admin.queues')} href={Route.queues()} icon={mdiTrayFull} />
+diff --git a/web/src/lib/components/shared-components/side-bar/BottomInfo.svelte b/web/src/lib/components/shared-components/side-bar/BottomInfo.svelte
+index a3c142b..1f74477 100644
+--- a/web/src/lib/components/shared-components/side-bar/BottomInfo.svelte
++++ b/web/src/lib/components/shared-components/side-bar/BottomInfo.svelte
+@@ -1,8 +1,4 @@
+ <script lang="ts">
+-  import { authManager } from '#lib/managers/auth-manager.svelte.ts';
+-  import { Route } from '#lib/route.ts';
+-  import { hideBackupsReminder } from '#lib/stores/preferences.store.ts';
+-  import { ImmichBackupsSidebarItem } from '@futo-org/backups-orchestrator-ui';
+   import PurchaseInfo from './PurchaseInfo.svelte';
+   import ServerStatus from './ServerStatus.svelte';
+   import StorageSpace from './StorageSpace.svelte';
+@@ -10,10 +6,6 @@
+ 
+ <div class="ms-4 mt-auto overflow-hidden rounded-lg">
+   <StorageSpace />
+-
+-  {#if authManager.user.isAdmin && !$hideBackupsReminder}
+-    <ImmichBackupsSidebarItem href={Route.backups()} />
+-  {/if}
+ </div>
+ 
+ <PurchaseInfo />
+diff --git a/web/src/lib/managers/language-manager.svelte.ts b/web/src/lib/managers/language-manager.svelte.ts
+index 7a13cf9..8fa7fc3 100644
+--- a/web/src/lib/managers/language-manager.svelte.ts
++++ b/web/src/lib/managers/language-manager.svelte.ts
+@@ -1,7 +1,6 @@
+ import { eventManager } from '#lib/managers/event-manager.svelte.ts';
+ import { lang } from '#lib/stores/preferences.store.ts';
+-import { convertBCP47, langs } from '#lib/utils/i18n.ts';
+-import { setYuccaLanguage } from '@futo-org/backups-orchestrator-ui';
++import { langs } from '#lib/utils/i18n.ts';
+ 
+ class LanguageManager {
+   constructor() {
+@@ -18,12 +17,10 @@ class LanguageManager {
+       return;
+     }
+     this.initialized = true;
+-    lang.subscribe((lang) => void this.setLanguage(lang));
++    lang.subscribe((lang) => this.setLanguage(lang));
+   }
+ 
+-  async setLanguage(code: string) {
+-    await setYuccaLanguage(convertBCP47(code));
+-
++  setLanguage(code: string) {
+     const item = langs.find((item) => item.code === code);
+     if (!item) {
+       return;
+diff --git a/web/src/lib/route.ts b/web/src/lib/route.ts
+index ed211c9..a027dc4 100644
+--- a/web/src/lib/route.ts
++++ b/web/src/lib/route.ts
+@@ -143,12 +143,6 @@ export const Route = {
+   workflows: () => '/workflows',
+   viewWorkflow: ({ id }: { id: string }) => `/workflows/${id}`,
+ 
+-  // backups
+-  backups: () => '/admin/backups',
+-  backupSettings: () => '/admin/backups/settings',
+-  backupAttempts: () => '/admin/backups/attempts',
+-  backupSnapshots: () => '/admin/backups/snapshots',
+-
+   // queues
+   queues: () => '/admin/queues',
+   viewQueue: ({ name }: { name: QueueName }) => `/admin/queues/${asQueueSlug(name)}`,
+diff --git a/web/src/lib/stores/preferences.store.ts b/web/src/lib/stores/preferences.store.ts
+index b7b4889..ee64db4 100644
+--- a/web/src/lib/stores/preferences.store.ts
++++ b/web/src/lib/stores/preferences.store.ts
+@@ -140,5 +140,3 @@ export const autoPlayVideo = persisted<boolean>('auto-play-video', true, {});
+ export const alwaysLoadOriginalVideo = persisted<boolean>('always-load-original-video', false, {});
+ 
+ export const recentAlbumsDropdown = persisted<boolean>('recent-albums-open', true, {});
+-
+-export const hideBackupsReminder = persisted<boolean>('hide-backups-reminder', false, {});
+diff --git a/web/src/routes/+layout.ts b/web/src/routes/+layout.ts
+index 8f19d4a..2438fbb 100644
+--- a/web/src/routes/+layout.ts
++++ b/web/src/routes/+layout.ts
+@@ -1,13 +1,9 @@
+ import { languageManager } from '#lib/managers/language-manager.svelte.ts';
+ import { readPreloadedQuery } from '#lib/queries/client.ts';
+ import { getServerConfigQuery } from '#lib/queries/server-info.query.ts';
+-import { lang } from '#lib/stores/preferences.store.ts';
+ import { init } from '#lib/utils/client.ts';
+-import { convertBCP47 } from '#lib/utils/i18n.ts';
+ import { maintenanceCreateUrl, maintenanceReturnUrl, maintenanceShouldRedirect } from '#lib/utils/maintenance.ts';
+-import { configureYucca } from '@futo-org/backups-orchestrator-ui';
+ import { commandPaletteManager } from '@immich/ui';
+-import { get } from 'svelte/store';
+ import { goto } from '$app/navigation';
+ import type { LayoutLoad } from './$types';
+ 
+@@ -15,8 +11,6 @@ export const ssr = false;
+ export const csr = true;
+ 
+ export const load = (async ({ fetch, url }) => {
+-  configureYucca({ api: 'orchestrator', language: convertBCP47(get(lang)) });
+-
+   let error;
+   try {
+     await init(fetch);
+diff --git a/web/src/routes/admin/backups/+page.svelte b/web/src/routes/admin/backups/+page.svelte
+deleted file mode 100644
+index 4f74fb3..0000000
+--- a/web/src/routes/admin/backups/+page.svelte
++++ /dev/null
+@@ -1,57 +0,0 @@
+-<script lang="ts">
+-  import HideBackupsReminder from '#lib/components/backups/HideBackupsReminder.svelte';
+-  import AdminPageLayout from '#lib/components/layouts/AdminPageLayout.svelte';
+-  import { Route } from '#lib/route.ts';
+-  import { ImmichBackupsPage, YuccaContext } from '@futo-org/backups-orchestrator-ui';
+-  import type { ComponentProps } from 'svelte';
+-  import { goto } from '$app/navigation';
+-  import type { PageData } from './$types';
+-
+-  type Props = {
+-    data: PageData;
+-  };
+-
+-  const { data }: Props = $props();
+-
+-  const questions: ComponentProps<typeof ImmichBackupsPage>['questions'] = [
+-    // {
+-    //   title: 'Where can I store my backups?',
+-    //   answer: 'TODO',
+-    // },
+-    // {
+-    //   title: 'Does my Immich product key include FUTO Backups?',
+-    //   answer: 'TODO',
+-    // },
+-    // {
+-    //   title: 'Do I need FUTO Backups to use Immich?',
+-    //   answer: 'TODO',
+-    // },
+-    // {
+-    //   title: 'How is FUTO Cloud priced?',
+-    //   answer: 'TODO',
+-    // },
+-    // {
+-    //   title: 'What does FUTO Backups protect?',
+-    //   answer: 'TODO',
+-    // },
+-  ];
+-</script>
+-
+-{#snippet hideReminder()}
+-  <HideBackupsReminder />
+-{/snippet}
+-
+-<YuccaContext>
+-  <ImmichBackupsPage
+-    questions={[{ title: 'Already back up your library elsewhere?', answer: hideReminder }, ...questions]}
+-    onConfigure={() => goto(Route.backupSettings())}
+-    onViewAttempts={() => goto(Route.backupAttempts())}
+-    onViewSnapshots={() => goto(Route.backupSnapshots())}
+-  >
+-    {#snippet layout({ actions, children })}
+-      <AdminPageLayout breadcrumbs={[{ title: data.meta.title }]} {actions}>
+-        {@render children()}
+-      </AdminPageLayout>
+-    {/snippet}
+-  </ImmichBackupsPage>
+-</YuccaContext>
+diff --git a/web/src/routes/admin/backups/+page.ts b/web/src/routes/admin/backups/+page.ts
+deleted file mode 100644
+index ad4c43f..0000000
+--- a/web/src/routes/admin/backups/+page.ts
++++ /dev/null
+@@ -1,14 +0,0 @@
+-import { authenticate } from '#lib/utils/auth.ts';
+-import { getFormatter } from '#lib/utils/i18n.ts';
+-import type { PageLoad } from './$types';
+-
+-export const load = (async ({ url }) => {
+-  await authenticate(url, { admin: true });
+-  const $t = await getFormatter();
+-
+-  return {
+-    meta: {
+-      title: $t('admin.backups'),
+-    },
+-  };
+-}) satisfies PageLoad;
+diff --git a/web/src/routes/admin/backups/attempts/+page.svelte b/web/src/routes/admin/backups/attempts/+page.svelte
+deleted file mode 100644
+index 5978d48..0000000
+--- a/web/src/routes/admin/backups/attempts/+page.svelte
++++ /dev/null
+@@ -1,20 +0,0 @@
+-<script lang="ts">
+-  import AdminPageLayout from '#lib/components/layouts/AdminPageLayout.svelte';
+-  import { Route } from '#lib/route.ts';
+-  import { ImmichBackupAttemptsPage, YuccaContext } from '@futo-org/backups-orchestrator-ui';
+-  import { t } from 'svelte-i18n';
+-  import { goto } from '$app/navigation';
+-  import type { PageData } from './$types';
+-
+-  type Props = {
+-    data: PageData;
+-  };
+-
+-  const { data }: Props = $props();
+-</script>
+-
+-<YuccaContext>
+-  <AdminPageLayout breadcrumbs={[{ title: $t('admin.backups'), href: Route.backups() }, { title: data.meta.title }]}>
+-    <ImmichBackupAttemptsPage onUnconfigured={() => goto(Route.backups())} />
+-  </AdminPageLayout>
+-</YuccaContext>
+diff --git a/web/src/routes/admin/backups/attempts/+page.ts b/web/src/routes/admin/backups/attempts/+page.ts
+deleted file mode 100644
+index 34f673c..0000000
+--- a/web/src/routes/admin/backups/attempts/+page.ts
++++ /dev/null
+@@ -1,14 +0,0 @@
+-import { authenticate } from '#lib/utils/auth.ts';
+-import { getFormatter } from '#lib/utils/i18n.ts';
+-import type { PageLoad } from './$types';
+-
+-export const load = (async ({ url }) => {
+-  await authenticate(url, { admin: true });
+-  const $t = await getFormatter();
+-
+-  return {
+-    meta: {
+-      title: $t('admin.backups_attempts'),
+-    },
+-  };
+-}) satisfies PageLoad;
+diff --git a/web/src/routes/admin/backups/settings/+page.svelte b/web/src/routes/admin/backups/settings/+page.svelte
+deleted file mode 100644
+index 3df9923..0000000
+--- a/web/src/routes/admin/backups/settings/+page.svelte
++++ /dev/null
+@@ -1,20 +0,0 @@
+-<script lang="ts">
+-  import AdminPageLayout from '#lib/components/layouts/AdminPageLayout.svelte';
+-  import { Route } from '#lib/route.ts';
+-  import { ImmichBackupSettingsPage, YuccaContext } from '@futo-org/backups-orchestrator-ui';
+-  import { t } from 'svelte-i18n';
+-  import { goto } from '$app/navigation';
+-  import type { PageData } from './$types';
+-
+-  type Props = {
+-    data: PageData;
+-  };
+-
+-  const { data }: Props = $props();
+-</script>
+-
+-<YuccaContext>
+-  <AdminPageLayout breadcrumbs={[{ title: $t('admin.backups'), href: Route.backups() }, { title: data.meta.title }]}>
+-    <ImmichBackupSettingsPage onUnconfigured={() => goto(Route.backups())} />
+-  </AdminPageLayout>
+-</YuccaContext>
+diff --git a/web/src/routes/admin/backups/settings/+page.ts b/web/src/routes/admin/backups/settings/+page.ts
+deleted file mode 100644
+index 5a92bc5..0000000
+--- a/web/src/routes/admin/backups/settings/+page.ts
++++ /dev/null
+@@ -1,14 +0,0 @@
+-import { authenticate } from '#lib/utils/auth.ts';
+-import { getFormatter } from '#lib/utils/i18n.ts';
+-import type { PageLoad } from './$types';
+-
+-export const load = (async ({ url }) => {
+-  await authenticate(url, { admin: true });
+-  const $t = await getFormatter();
+-
+-  return {
+-    meta: {
+-      title: $t('admin.backups_settings'),
+-    },
+-  };
+-}) satisfies PageLoad;
+diff --git a/web/src/routes/admin/backups/snapshots/+page.svelte b/web/src/routes/admin/backups/snapshots/+page.svelte
+deleted file mode 100644
+index ccd41b9..0000000
+--- a/web/src/routes/admin/backups/snapshots/+page.svelte
++++ /dev/null
+@@ -1,20 +0,0 @@
+-<script lang="ts">
+-  import AdminPageLayout from '#lib/components/layouts/AdminPageLayout.svelte';
+-  import { Route } from '#lib/route.ts';
+-  import { ImmichSnapshotsPage, YuccaContext } from '@futo-org/backups-orchestrator-ui';
+-  import { t } from 'svelte-i18n';
+-  import { goto } from '$app/navigation';
+-  import type { PageData } from './$types';
+-
+-  type Props = {
+-    data: PageData;
+-  };
+-
+-  const { data }: Props = $props();
+-</script>
+-
+-<YuccaContext>
+-  <AdminPageLayout breadcrumbs={[{ title: $t('admin.backups'), href: Route.backups() }, { title: data.meta.title }]}>
+-    <ImmichSnapshotsPage onUnconfigured={() => goto(Route.backups())} />
+-  </AdminPageLayout>
+-</YuccaContext>
+diff --git a/web/src/routes/admin/backups/snapshots/+page.ts b/web/src/routes/admin/backups/snapshots/+page.ts
+deleted file mode 100644
+index a46acf8..0000000
+--- a/web/src/routes/admin/backups/snapshots/+page.ts
++++ /dev/null
+@@ -1,14 +0,0 @@
+-import { authenticate } from '#lib/utils/auth.ts';
+-import { getFormatter } from '#lib/utils/i18n.ts';
+-import type { PageLoad } from './$types';
+-
+-export const load = (async ({ url }) => {
+-  await authenticate(url, { admin: true });
+-  const $t = await getFormatter();
+-
+-  return {
+-    meta: {
+-      title: $t('admin.backups_snapshots'),
+-    },
+-  };
+-}) satisfies PageLoad;
+diff --git a/web/src/routes/link/+page.ts b/web/src/routes/link/+page.ts
+index aea2793..ad4878d 100644
+--- a/web/src/routes/link/+page.ts
++++ b/web/src/routes/link/+page.ts
+@@ -8,7 +8,6 @@ enum LinkTarget {
+   UNSUBSCRIBE = 'unsubscribe',
+   VIEW_ASSET = 'view_asset',
+   ACTIVATE_LICENSE = 'activate_license',
+-  BACKUPS = 'backups',
+ }
+ 
+ export const load = (({ url }) => {
+@@ -23,10 +22,6 @@ export const load = (({ url }) => {
+       return redirect(307, Route.userSettings({ isOpen: OpenQueryParam.NOTIFICATIONS }));
+     }
+ 
+-    case LinkTarget.BACKUPS: {
+-      return redirect(307, Route.backups());
+-    }
+-
+     case LinkTarget.VIEW_ASSET: {
+       const id = queryParams.get('id');
+       if (id) {
+diff --git a/web/src/routes/maintenance/+page.svelte b/web/src/routes/maintenance/+page.svelte
+index 6a44e59..8ef61d6 100644
+--- a/web/src/routes/maintenance/+page.svelte
++++ b/web/src/routes/maintenance/+page.svelte
+@@ -3,7 +3,6 @@
+   import FormatMessage from '#lib/elements/FormatMessage.svelte';
+   import { createMutation, createQuery } from '#lib/queries/client.ts';
+   import { getMaintenanceStatusQuery, setMaintenanceModeMutation } from '#lib/queries/maintenance.query.ts';
+-  import { ViewStatusModal, YuccaContext } from '@futo-org/backups-orchestrator-ui';
+   import { MaintenanceAction } from '@immich/sdk';
+   import { Button, Heading, Link, ProgressBar, Scrollable, Text } from '@immich/ui';
+   import { t } from 'svelte-i18n';
+@@ -19,7 +18,6 @@
+   const statusQuery = createQuery(getMaintenanceStatusQuery);
+   const status = $derived(statusQuery.data);
+   const setMaintenanceMode = createMutation(setMaintenanceModeMutation);
+-  let dismissedJobId = $state<string>();
+ 
+   // strip token from URL after load
+   const url = new URL(location.href);
+@@ -48,72 +46,61 @@
+   <Button onclick={end}>{$t('maintenance_end')}</Button>
+ {/snippet}
+ 
+-<YuccaContext>
+-  <AuthPageLayout
+-    withHeader={status?.action === MaintenanceAction.Start || status?.action === MaintenanceAction.End}
+-    withBackdrop={status?.action === MaintenanceAction.Start}
+-  >
+-    <div class="flex flex-col place-items-center gap-8 text-center">
+-      {#if status?.action === MaintenanceAction.RestoreDatabase}
+-        <Heading size="large" color="primary" tag="h1">{$t('maintenance_action_restore')}</Heading>
+-        {#if status.error}
+-          {@render errorLog()}
+-        {:else}
+-          <ProgressBar progress={status.progress || 0} stop={false} />
+-          {#if status.task === 'backup'}
+-            <Text>{$t('maintenance_task_backup')}</Text>
+-          {/if}
+-          {#if status.task === 'restore'}
+-            <Text>{$t('maintenance_task_restore')}</Text>
+-          {/if}
+-          {#if status.task === 'migrations'}
+-            <Text>{$t('maintenance_task_migrations')}</Text>
+-          {/if}
+-          {#if status.task === 'rollback'}
+-            <Text>{$t('maintenance_task_rollback')}</Text>
+-          {/if}
+-        {/if}
+-      {:else if status?.action === MaintenanceAction.Rollback && status.futoBackupsJobId && status.futoBackupsJobId !== dismissedJobId}
+-        <ViewStatusModal
+-          jobId={status.futoBackupsJobId}
+-          onClose={() => {
+-            if (status?.error) {
+-              dismissedJobId = status.futoBackupsJobId;
+-            }
+-          }}
+-        />
+-      {:else if status?.action === MaintenanceAction.Rollback && status.error}
+-        <Heading size="large" color="primary" tag="h1">{$t('maintenance_action_rollback')}</Heading>
++<AuthPageLayout
++  withHeader={status?.action === MaintenanceAction.Start || status?.action === MaintenanceAction.End}
++  withBackdrop={status?.action === MaintenanceAction.Start}
++>
++  <div class="flex flex-col place-items-center gap-8 text-center">
++    {#if status?.action === MaintenanceAction.RestoreDatabase}
++      <Heading size="large" color="primary" tag="h1">{$t('maintenance_action_restore')}</Heading>
++      {#if status.error}
+         {@render errorLog()}
+-      {:else if status?.action === MaintenanceAction.SelectDatabaseRestore && data.auth}
+-        <MaintenanceRestoreFlow {end} expectedVersion={data.expectedVersion} />
+       {:else}
+-        <Heading size="large" color="primary" tag="h1">{$t('maintenance_title')}</Heading>
++        <ProgressBar progress={status.progress || 0} stop={false} />
++        {#if status.task === 'backup'}
++          <Text>{$t('maintenance_task_backup')}</Text>
++        {/if}
++        {#if status.task === 'restore'}
++          <Text>{$t('maintenance_task_restore')}</Text>
++        {/if}
++        {#if status.task === 'migrations'}
++          <Text>{$t('maintenance_task_migrations')}</Text>
++        {/if}
++        {#if status.task === 'rollback'}
++          <Text>{$t('maintenance_task_rollback')}</Text>
++        {/if}
++      {/if}
++    {:else if status?.action === MaintenanceAction.Rollback && status.error}
++      <Heading size="large" color="primary" tag="h1">{$t('maintenance_action_rollback')}</Heading>
++      {@render errorLog()}
++    {:else if status?.action === MaintenanceAction.SelectDatabaseRestore && data.auth}
++      <MaintenanceRestoreFlow {end} expectedVersion={data.expectedVersion} />
++    {:else}
++      <Heading size="large" color="primary" tag="h1">{$t('maintenance_title')}</Heading>
++      <p>
++        <FormatMessage key="maintenance_description">
++          {#snippet children({ tag, message })}
++            {#if tag === 'link'}
++              <Link href="https://docs.immich.app/administration/maintenance-mode">
++                {message}
++              </Link>
++            {/if}
++          {/snippet}
++        </FormatMessage>
++      </p>
++      {#if data.auth}
+         <p>
+-          <FormatMessage key="maintenance_description">
+-            {#snippet children({ tag, message })}
+-              {#if tag === 'link'}
+-                <Link href="https://docs.immich.app/administration/maintenance-mode">
+-                  {message}
+-                </Link>
+-              {/if}
+-            {/snippet}
+-          </FormatMessage>
++          {$t('maintenance_logged_in_as', {
++            values: {
++              user: data.auth.username,
++            },
++          })}
+         </p>
+-        {#if data.auth}
+-          <p>
+-            {$t('maintenance_logged_in_as', {
+-              values: {
+-                user: data.auth.username,
+-              },
+-            })}
+-          </p>
+-          <div class="flex gap-2">
+-            <Button color="secondary" onclick={startRestore}>{$t('maintenance_restore_from_backup')}</Button>
+-            <Button onclick={end}>{$t('maintenance_end')}</Button>
+-          </div>
+-        {/if}
++        <div class="flex gap-2">
++          <Button color="secondary" onclick={startRestore}>{$t('maintenance_restore_from_backup')}</Button>
++          <Button onclick={end}>{$t('maintenance_end')}</Button>
++        </div>
+       {/if}
+-    </div>
+-  </AuthPageLayout>
+-</YuccaContext>
++    {/if}
++  </div>
++</AuthPageLayout>
+diff --git a/web/src/routes/maintenance/MaintenanceRestoreFlow.svelte b/web/src/routes/maintenance/MaintenanceRestoreFlow.svelte
+index 3c40d45..91dd07a 100644
+--- a/web/src/routes/maintenance/MaintenanceRestoreFlow.svelte
++++ b/web/src/routes/maintenance/MaintenanceRestoreFlow.svelte
+@@ -1,8 +1,5 @@
+ <script lang="ts">
+-  import { ImmichOnboardingRestoreFlow } from '@futo-org/backups-orchestrator-ui';
+-  import RestoreFlowAutoSelectBackup from './RestoreFlowAutoSelectBackup.svelte';
+   import RestoreFlowDetectInstall from './RestoreFlowDetectInstall.svelte';
+-  import RestoreFlowIntro from './RestoreFlowIntro.svelte';
+   import RestoreFlowSelectBackup from './RestoreFlowSelectBackup.svelte';
+ 
+   type Props = {
+@@ -12,34 +9,11 @@
+ 
+   const { end, expectedVersion }: Props = $props();
+ 
+-  let stage: 'overview' | 'futo-backups' | 'detect-install' | 'auto-select-backup' | 'select-backup' = $state(
+-    localStorage.getItem('restoring-futo-backups') ? 'futo-backups' : 'overview',
+-  );
+-
+-  $effect(() => {
+-    if (stage === 'futo-backups') {
+-      localStorage.setItem('restoring-futo-backups', '1');
+-    } else {
+-      localStorage.removeItem('restoring-futo-backups');
+-    }
+-  });
++  let stage: 'detect-install' | 'select-backup' = $state('detect-install');
+ </script>
+ 
+-{#if stage === 'overview'}
+-  <RestoreFlowIntro
+-    flowToFutoBackups={() => (stage = 'futo-backups')}
+-    flowToDatabase={() => (stage = 'detect-install')}
+-    {end}
+-  />
+-{:else if stage === 'futo-backups'}
+-  <ImmichOnboardingRestoreFlow
+-    onExit={() => (stage = 'overview')}
+-    onFinish={({ databaseRestored }) => (databaseRestored ? end() : (stage = 'auto-select-backup'))}
+-  />
+-{:else if stage === 'detect-install'}
+-  <RestoreFlowDetectInstall next={() => (stage = 'select-backup')} previous={() => (stage = 'overview')} />
+-{:else if stage === 'select-backup'}
++{#if stage === 'detect-install'}
++  <RestoreFlowDetectInstall next={() => (stage = 'select-backup')} previous={end} />
++{:else}
+   <RestoreFlowSelectBackup previous={() => (stage = 'detect-install')} {end} {expectedVersion} />
+-{:else if stage === 'auto-select-backup'}
+-  <RestoreFlowAutoSelectBackup selectAnother={() => (stage = 'select-backup')} {end} {expectedVersion} />
+ {/if}
+diff --git a/web/src/routes/maintenance/RestoreFlowAutoSelectBackup.svelte b/web/src/routes/maintenance/RestoreFlowAutoSelectBackup.svelte
+deleted file mode 100644
+index 35a4376..0000000
+--- a/web/src/routes/maintenance/RestoreFlowAutoSelectBackup.svelte
++++ /dev/null
+@@ -1,55 +0,0 @@
+-<script lang="ts">
+-  import MaintenanceBackupCard from '#lib/components/maintenance/MaintenanceBackupCard.svelte';
+-  import { createQuery } from '#lib/queries/client.ts';
+-  import { getDatabaseBackupsQuery } from '#lib/queries/database-backup.query.ts';
+-  import { getLatestBackup, handleRestoreDatabaseBackup } from '#lib/services/database-backups.service.ts';
+-  import { Alert, Button, HStack, Heading, Icon, Text } from '@immich/ui';
+-  import { mdiArrowRight, mdiRefresh } from '@mdi/js';
+-  import { t } from 'svelte-i18n';
+-
+-  type Props = {
+-    selectAnother: () => void;
+-    end: () => void;
+-    expectedVersion: string;
+-  };
+-
+-  const { selectAnother, end, expectedVersion }: Props = $props();
+-
+-  const backupsQuery = createQuery(getDatabaseBackupsQuery);
+-  const backups = $derived(backupsQuery.isError ? [] : backupsQuery.data);
+-
+-  const latest = $derived(backups ? getLatestBackup(backups) : undefined);
+-</script>
+-
+-<Heading size="large" color="primary" tag="h1">{$t('maintenance_restore_from_backup')}</Heading>
+-
+-{#if backups === undefined}
+-  <HStack>
+-    <Icon icon={mdiRefresh} color="rgb(var(--immich-ui-primary))" />
+-    <Text>{$t('maintenance_restore_loading_backups')}</Text>
+-  </HStack>
+-{:else if latest === undefined}
+-  <Alert color="warning" title={$t('maintenance_restore_no_backups')} />
+-  <HStack>
+-    <Button onclick={end} variant="ghost">{$t('cancel')}</Button>
+-    <Button onclick={selectAnother}>{$t('maintenance_restore_upload_backup')}</Button>
+-  </HStack>
+-{:else}
+-  <Text>{$t('maintenance_restore_latest_backup_description')}</Text>
+-  <MaintenanceBackupCard
+-    filename={latest.filename}
+-    filesize={latest.filesize}
+-    timezone={latest.timezone}
+-    {expectedVersion}
+-    showFullDate
+-    class="text-left"
+-  />
+-
+-  <HStack>
+-    <Button onclick={end} variant="ghost">{$t('cancel')}</Button>
+-    <Button onclick={selectAnother} variant="ghost">{$t('maintenance_restore_select_another')}</Button>
+-    <Button onclick={() => handleRestoreDatabaseBackup(latest.filename)} trailingIcon={mdiArrowRight}>
+-      {$t('continue')}
+-    </Button>
+-  </HStack>
+-{/if}
+diff --git a/web/src/routes/maintenance/RestoreFlowDetectInstall.svelte b/web/src/routes/maintenance/RestoreFlowDetectInstall.svelte
+--- a/web/src/routes/maintenance/RestoreFlowDetectInstall.svelte
++++ b/web/src/routes/maintenance/RestoreFlowDetectInstall.svelte
+@@ -89,6 +89,6 @@
+ </div>
+ <Text>{$t('maintenance_restore_library_confirm')}</Text>
+ <HStack>
+-  <Button onclick={previous} variant="ghost">{$t('back')}</Button>
++  <Button onclick={previous} variant="ghost">{$t('cancel')}</Button>
+   <Button onclick={next} trailingIcon={mdiArrowRight}>{$t('next')}</Button>
+ </HStack>
+diff --git a/web/src/routes/maintenance/RestoreFlowIntro.svelte b/web/src/routes/maintenance/RestoreFlowIntro.svelte
+deleted file mode 100644
+index a3142c4..0000000
+--- a/web/src/routes/maintenance/RestoreFlowIntro.svelte
++++ /dev/null
+@@ -1,24 +0,0 @@
+-<script lang="ts">
+-  import { Button, HStack, Heading } from '@immich/ui';
+-  import { mdiArrowRight } from '@mdi/js';
+-  import { t } from 'svelte-i18n';
+-
+-  type Props = {
+-    flowToFutoBackups: () => void;
+-    flowToDatabase: () => void;
+-    end: () => void;
+-  };
+-
+-  const { flowToFutoBackups, flowToDatabase, end }: Props = $props();
+-</script>
+-
+-<Heading size="large" color="primary" tag="h1">{$t('maintenance_restore_source_title')}</Heading>
+-<HStack>
+-  <Button onclick={end} variant="ghost">{$t('cancel')}</Button>
+-  <Button onclick={flowToFutoBackups} trailingIcon={mdiArrowRight}>
+-    {$t('maintenance_restore_source_futo_backups')}
+-  </Button>
+-  <Button onclick={flowToDatabase} trailingIcon={mdiArrowRight}>
+-    {$t('maintenance_restore_source_database_backup')}
+-  </Button>
+-</HStack>
+diff --git a/web/test/common/data.ts b/web/test/common/data.ts
+index 89641b7..1f836de 100644
+--- a/web/test/common/data.ts
++++ b/web/test/common/data.ts
+@@ -169,9 +169,6 @@ export class MockData {
+   readonly publicConfig = payload.publicConfig();
+   readonly userConfig = payload.userConfig();
+   readonly serverFeatures = payload.serverFeatures();
+-  readonly futoBackupsIntegrations = payload.futoBackupsIntegrations();
+-  readonly futoBackupsStatus = payload.futoBackupsStatus();
+-  readonly futoBackupsFeatures = payload.futoBackupsFeatures();
+   readonly aboutInfo = payload.aboutInfo();
+   readonly storage = payload.storage();
+   readonly versionHistory = payload.versionHistory();
+diff --git a/web/test/common/dispatcher.ts b/web/test/common/dispatcher.ts
+index 307f123..291a479 100644
+--- a/web/test/common/dispatcher.ts
++++ b/web/test/common/dispatcher.ts
+@@ -58,15 +58,9 @@ export class Dispatcher {
+   readonly failures: string[] = [];
+   private readonly handlers = new Map<string, Handler<OperationId>>();
+   private readonly spies = new Map<string, OperationSpy<OperationId>>();
+-  private readonly futoBackupsReads: Map<string, unknown>;
+ 
+   constructor(private readonly data: MockData) {
+     this.on(createHandlers(data));
+-    this.futoBackupsReads = new Map<string, unknown>([
+-      ['/api/futo-backups/integrations', data.futoBackupsIntegrations],
+-      ['/api/futo-backups/integrations/immich/status', data.futoBackupsStatus],
+-      ['/api/futo-backups/backend/features', data.futoBackupsFeatures],
+-    ]);
+   }
+ 
+   on(handlers: Handlers) {
+@@ -119,11 +113,6 @@ export class Dispatcher {
+       return this.activate(decodeURIComponent(activation[1]));
+     }
+ 
+-    const futoBackupsRead = method === 'GET' ? this.futoBackupsReads.get(url.pathname) : undefined;
+-    if (futoBackupsRead) {
+-      return { status: 200, json: futoBackupsRead };
+-    }
+-
+     const match = matchOperation(method, url.pathname);
+     if (!match) {
+       this.unhandled.push(`${method} ${url.pathname}${url.search} (no matching OpenAPI operation)`);
+diff --git a/web/test/common/payloads.ts b/web/test/common/payloads.ts
+index 764ca30..d97f7e1 100644
+--- a/web/test/common/payloads.ts
++++ b/web/test/common/payloads.ts
+@@ -1,10 +1,5 @@
+ import { emptyMapStyleUrl } from '#test/common/helpers.ts';
+ import type { ResponseOf } from '#test/common/types.ts';
+-import type {
+-  BackendFeaturesResponseDto,
+-  ImmichBackupStatusDto,
+-  IntegrationsResponseDto,
+-} from '@futo-org/backups-orchestrator-ui/sdk';
+ import {
+   AudioCodec,
+   CQMode,
+@@ -347,12 +342,6 @@ const integrityReport = (): ResponseOf<'getIntegrityReportSummary'> => ({
+   untracked_file: 0,
+ });
+ 
+-const futoBackupsIntegrations = (): IntegrationsResponseDto => ({});
+-
+-const futoBackupsStatus = (): ImmichBackupStatusDto => ({ resticAvailable: true });
+-
+-const futoBackupsFeatures = (): BackendFeaturesResponseDto => ({ features: {} });
+-
+ export const payload = {
+   serverConfig,
+   publicConfig,
+@@ -369,7 +358,4 @@ export const payload = {
+   backups,
+   storageTemplateOptions,
+   integrityReport,
+-  futoBackupsIntegrations,
+-  futoBackupsStatus,
+-  futoBackupsFeatures,
+ };
+diff --git a/web/test/medium/mocks/api.ts b/web/test/medium/mocks/api.ts
+index de02790..429c9e0 100644
+--- a/web/test/medium/mocks/api.ts
++++ b/web/test/medium/mocks/api.ts
+@@ -6,7 +6,6 @@ import { expect, type BrowserContext, type Request, type Route, type WebSocketRo
+ 
+ const apiPattern = /^https?:\/\/[^/]+\/api\//;
+ const socketPattern = /\/api\/socket\.io\//;
+-const futoBackupsSocketPattern = /\/api\/futo-backups\/socket\.io\//;
+ const customCssPattern = /^https?:\/\/[^/]+\/custom\.css$/;
+ const mapStylePattern = /^https:\/\/tiles\.immich\.cloud\//;
+ const pagePattern = /^https?:\/\/[^/]+\/(?!api\/|_app\/)/;
+@@ -24,7 +23,6 @@ const mockWebSocket = async (context: BrowserContext) => {
+     sockets.set(context, socket);
+     acceptSocketIo(socket);
+   });
+-  await context.routeWebSocket(futoBackupsSocketPattern, acceptSocketIo);
+ };
+ 
+ const acceptSocketIo = (socket: WebSocketRoute) => {
+diff --git a/web/test/unit/setup.ts b/web/test/unit/setup.ts
+index 29db697..af1963e 100644
+--- a/web/test/unit/setup.ts
++++ b/web/test/unit/setup.ts
+@@ -1,5 +1,4 @@
+ import { MemoryStorage } from '#test/unit/mocks/storage.ts';
+-import { configureYucca } from '@futo-org/backups-orchestrator-ui';
+ import { init } from 'svelte-i18n';
+ 
+ for (const name of ['localStorage', 'sessionStorage']) {
+@@ -8,7 +7,6 @@ for (const name of ['localStorage', 'sessionStorage']) {
+ 
+ beforeAll(async () => {
+   await init({ fallbackLocale: 'dev' });
+-  configureYucca({ api: 'orchestrator', language: 'en' });
+ });
+ 
+ vi.mock('$app/env', () => ({ browser: true, dev: true, building: false, version: 'test' }));
+diff --git a/web/vite.config.ts b/web/vite.config.ts
+index 49da493..19f9890 100644
+--- a/web/vite.config.ts
++++ b/web/vite.config.ts
+@@ -189,7 +189,7 @@ export default defineConfig({
+     },
+     server: {
+       deps: {
+-        inline: ['@futo-org/backups-orchestrator-ui', '@material-symbols/svg-400'],
++        inline: ['@material-symbols/svg-400'],
+       },
+     },
+     name: 'web:unit',
+diff --git a/web/src/routes/maintenance/page.spec.ts b/web/src/routes/maintenance/page.spec.ts
+index cb006f3..e25d5b7 100644
+--- a/web/src/routes/maintenance/page.spec.ts
++++ b/web/src/routes/maintenance/page.spec.ts
+@@ -88,8 +88,6 @@ test('lists the database backups to restore from', async ({ data, render, settle
+   data.setMaintenanceStatus({ action: MaintenanceAction.SelectDatabaseRestore, active: true });
+   history.replaceState({}, '', '?token=secret');
+   await render(Page, load);
+-  await app.maintenanceMode.databaseBackupButton.click();
+-
+   await app.maintenanceMode.nextButton.click();
+   await settle();
+ 
+@@ -105,8 +103,6 @@ test('accepts backups from the current server version', async ({ data, render, s
+   data.setMaintenanceStatus({ action: MaintenanceAction.SelectDatabaseRestore, active: true });
+   history.replaceState({}, '', '?token=secret');
+   await render(Page, load);
+-  await app.maintenanceMode.databaseBackupButton.click();
+-
+   await app.maintenanceMode.nextButton.click();
+   await settle();
+ 
+@@ -121,8 +117,6 @@ test('flags every backup when the server version is unknown', async ({ data, ren
+   data.setMaintenanceStatus({ action: MaintenanceAction.SelectDatabaseRestore, active: true });
+   history.replaceState({}, '', '?token=secret');
+   await render(Page, load);
+-  await app.maintenanceMode.databaseBackupButton.click();
+-
+   await app.maintenanceMode.nextButton.click();
+   await settle();
+ 

@@ -1,0 +1,92 @@
+# Relocate the media root transactionally before serving requests.
+diff --git a/server/src/repositories/database.repository.ts b/server/src/repositories/database.repository.ts
+--- a/server/src/repositories/database.repository.ts
++++ b/server/src/repositories/database.repository.ts
+@@ -423,6 +423,55 @@
+     return results.length;
+   }
+ 
++  // The host initializes its cluster with ICU locale und. Compare complete
++  // directory components case-insensitively. Keep the spelling of the suffix.
++  async migrateVitrinePaths(media?: string) {
++    const normalize = (root?: string) => {
++      const value = root?.replaceAll('\\', '/').replace(/\/+$/, '');
++      if (!value || !/^[a-z]:\/[^:]+$/i.test(value) || value.split('/').some((p) => !p || p === '.' || p === '..')) {
++        return;
++      }
++      return value;
++    };
++    const key = SystemMetadataKey.MediaLocation;
++    const target = normalize(media);
++    if (!target) return;
++    await this.db.transaction().execute(async (tx) => {
++      const row = await tx.selectFrom('system_metadata').select('value').where('key', '=', key).executeTakeFirst();
++      const source = normalize((row?.value as { location?: string } | undefined)?.location);
++      if (source === target) return;
++      const value = { location: target };
++      await sql`INSERT INTO system_metadata(key, value) VALUES (${key}, ${value}::jsonb)
++        ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`.execute(tx);
++      if (!source) return;
++      const rewrite = (column: string, glob = false) => {
++        const original = sql.ref(column);
++        const path = glob ? original : sql`replace(${original}, chr(92), '/')`;
++        const escape = (root: string) => glob ? root.replace(/[*?{}[\]]/g, '\\$&') : root;
++        const prefix = escape(source);
++        const length = sql`char_length(${prefix}::text)`;
++        return sql`CASE WHEN lower(left(${path}, ${length}) COLLATE "default") = lower(${prefix}::text COLLATE "default")
++          AND substr(${path}, ${length} + 1, 1) IN ('', '/')
++          THEN ${escape(target)}::text || substr(${path}, ${length} + 1) ELSE ${original} END`;
++      };
++      for (const [table, column] of [
++        ['asset', 'originalPath'], ['asset_file', 'path'], ['user', 'profileImagePath'], ['person', 'thumbnailPath'],
++        ['move_history', 'oldPath'], ['move_history', 'newPath'], ['asset_upload', 'path'], ['asset_upload', 'sidecarPath'],
++        ['integrity_report', 'path'],
++      ]) {
++        const name = sql.ref(column);
++        const next = rewrite(column);
++        await sql`UPDATE ${sql.table(table)} SET ${name} = ${next} WHERE ${name} IS DISTINCT FROM ${next}`.execute(tx);
++      }
++      for (const column of ['importPaths', 'exclusionPatterns']) {
++        const name = sql.ref(column);
++        const replacement = rewrite('item', column === 'exclusionPatterns');
++        const next = sql`ARRAY(SELECT ${replacement} FROM unnest(${name}) WITH ORDINALITY AS p(item, n) ORDER BY n)`;
++        await sql`UPDATE library SET ${name} = ${next} WHERE ${name} IS DISTINCT FROM ${next}`.execute(tx);
++      }
++    });
++  }
++
+   async migrateFilePaths(sourceFolder: string, targetFolder: string): Promise<void> {
+     // remove trailing slashes
+     if (sourceFolder.endsWith('/')) {
+@@ -469,13 +518,13 @@
+       await this.db.connection().execute(async (connection) => {
+         try {
+           await this.acquireLock(lock, connection);
+-          if (lock === DatabaseLock.Migrations) DatabaseRepository.onMigration?.(true);
++          if (lock === DatabaseLock.Migrations || lock === DatabaseLock.MediaLocation) DatabaseRepository.onMigration?.(true);
+           res = await callback();
+         } finally {
+           try {
+             await this.releaseLock(lock, connection);
+           } finally {
+-            if (lock === DatabaseLock.Migrations) DatabaseRepository.onMigration?.(false);
++            if (lock === DatabaseLock.Migrations || lock === DatabaseLock.MediaLocation) DatabaseRepository.onMigration?.(false);
+           }
+         }
+       });
+diff --git a/server/src/services/storage.service.ts b/server/src/services/storage.service.ts
+--- a/server/src/services/storage.service.ts
++++ b/server/src/services/storage.service.ts
+@@ -81,6 +81,12 @@
+ 
+     await this.databaseRepository.withLock(DatabaseLock.MediaLocation, async () => {
+       const current = StorageCore.getMediaLocation();
++      if (process.env.VITRINE_EMBEDDED) {
++        if (process.env.IMMICH_WORKERS_INCLUDE === 'api') {
++          await this.databaseRepository.migrateVitrinePaths(process.env.IMMICH_MEDIA_LOCATION);
++        }
++        return;
++      }
+       const samples = await this.assetRepository.getFileSamples();
+       const savedValue = await this.systemMetadataRepository.get(SystemMetadataKey.MediaLocation);
+       if (samples.length > 0) {

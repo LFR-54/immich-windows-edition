@@ -1,0 +1,79 @@
+# Use a Unicode-opened descriptor on Windows when LibRaw cannot read the UTF-8 name.
+diff --git a/crates/native_core/src/vips.rs b/crates/native_core/src/vips.rs
+--- a/crates/native_core/src/vips.rs
++++ b/crates/native_core/src/vips.rs
+@@ -141,9 +141,44 @@
+     }
+ }
+ 
++/// LibRaw's narrow Windows entry point cannot represent every UTF-8 filename.
++/// An unnamed source makes dcrawload map the descriptor instead of reopening the path.
++pub(crate) fn dcraw(path: &str, options: VOption) -> Result<Image> {
++    #[cfg(windows)]
++    if !path.is_ascii() {
++        unsafe extern "C" {
++            fn _wopen(path: *const u16, flags: i32, ...) -> i32;
++            fn _close(fd: i32) -> i32;
++        }
++        if path.contains('\0') {
++            return Err(Error("invalid RAW path".into()));
++        }
++        let wide: Vec<u16> = path.encode_utf16().chain([0]).collect();
++        // SAFETY: wide is NUL terminated. _O_RDONLY | _O_BINARY | _O_NOINHERIT
++        // does not create a file, so no third argument is required.
++        let fd = unsafe { _wopen(wide.as_ptr(), 0x8000 | 0x0080) };
++        if fd < 0 {
++            return Err(Error("cannot open RAW file".into()));
++        }
++        let source = rs_vips::VipsSource::new_from_descriptor(fd);
++        // SAFETY: vips_source_build in libvips 8.19 duplicates the descriptor.
++        // We still own the original, including if creation failed.
++        unsafe { _close(fd) };
++        return Ok(Image::dcrawload_source_with_opts(&source?, options)?);
++    }
++    Ok(Image::dcrawload_with_opts(path, options)?)
++}
++
+ pub(crate) fn load(path: &str, loader: Option<&str>, strict: bool) -> Result<Image> {
+     let loader = loader.ok_or_else(|| Error(format!("{path} is not a known file format")))?;
+     let fail_on = if strict { FailOn::Error } else { FailOn::None };
++    #[cfg(windows)]
++    if loader == "dcrawload" && !path.is_ascii() {
++        return dcraw(
++            path,
++            VOption::new().set("memory", true).set("fail_on", fail_on as i32),
++        );
++    }
+     operation(
+         loader,
+         VOption::new()
+diff --git a/crates/native_core/src/raw.rs b/crates/native_core/src/raw.rs
+--- a/crates/native_core/src/raw.rs
++++ b/crates/native_core/src/raw.rs
+@@ -62,7 +62,7 @@
+ 
+ /// libvips' colourspace copies a monochrome sensor's one band into all three.
+ fn libraw(path: &str) -> Result<Raw> {
+-    let decoded = Image::dcrawload_with_opts(path, VOption::new().set("bitdepth", 16))?;
++    let decoded = vips::dcraw(path, VOption::new().set("bitdepth", 16))?;
+     let image = decoded
+         .colourspace(Interpretation::Rgb16)?
+         .linear(&[1.0 / 65535.0], &[0.0])?;
+diff --git a/crates/native_core/build.rs b/crates/native_core/build.rs
+--- a/crates/native_core/build.rs
++++ b/crates/native_core/build.rs
+@@ -3,6 +3,14 @@
+ 
+ // rs-vips names the libraries to link but not where they are.
+ fn main() {
++    // On Windows rs-vips only names libvips, whose DLL does not re-export the libraries it uses.
++    if env::var_os("CARGO_FEATURE_SERVER").is_some()
++        && env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows")
++    {
++        println!("cargo:rustc-link-lib=gobject-2.0");
++        println!("cargo:rustc-link-lib=glib-2.0");
++    }
++
+     println!("cargo:rerun-if-env-changed=PKG_CONFIG_PATH");
+     if env::var_os("CARGO_FEATURE_IMAGE").is_none() {
+         return;

@@ -1,0 +1,17 @@
+# Chokidar can emit native separators even with forward-slash input.
+diff --git a/server/src/repositories/storage.repository.ts b/server/src/repositories/storage.repository.ts
+--- a/server/src/repositories/storage.repository.ts
++++ b/server/src/repositories/storage.repository.ts
+@@ -314,9 +314,9 @@
+     });
+ 
+     watcher.on('ready', () => events.onReady?.());
+-    watcher.on('add', (path) => events.onAdd?.(path));
+-    watcher.on('change', (path) => events.onChange?.(path));
+-    watcher.on('unlink', (path) => events.onUnlink?.(path));
++    watcher.on('add', (file) => events.onAdd?.(path.normalize(file)));
++    watcher.on('change', (file) => events.onChange?.(path.normalize(file)));
++    watcher.on('unlink', (file) => events.onUnlink?.(path.normalize(file)));
+     watcher.on('error', (error) => events.onError?.(error as Error));
+ 
+     return () => watcher.close();

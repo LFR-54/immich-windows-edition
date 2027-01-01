@@ -1,0 +1,268 @@
+diff --git a/src/lib.rs b/src/lib.rs
+index 177cac3..bb6d4c6 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -3,6 +3,7 @@ mod entry_filter;
+ mod extension_filter;
+ mod matcher;
+ mod pattern;
++mod platform_path;
+ mod selection;
+ mod walk_ordered;
+ 
+@@ -146,7 +147,7 @@ fn visit(
+       return WalkState::Continue;
+     };
+ 
+-    if batch_sender.send_entry(path_str).is_err() {
++    if batch_sender.send_entry(&platform_path::with_slashes(path_str)).is_err() {
+       return WalkState::Quit;
+     }
+ 
+diff --git a/src/platform_path.rs b/src/platform_path.rs
+new file mode 100644
+index 0000000..58bebf7
+--- /dev/null
++++ b/src/platform_path.rs
+@@ -0,0 +1,71 @@
++//! Absolute paths as the walker spells them: always separated by `/`, also on Windows, so that the byte order of the
++//! files it returns is the order the database sorts them in.
++
++use std::borrow::Cow;
++
++/// Windows takes both separators, `\` can be part of a name everywhere else.
++pub(crate) fn with_slashes(path: &str) -> Cow<'_, str> {
++  match cfg!(windows) && path.contains('\\') {
++    true => Cow::Owned(path.replace('\\', "/")),
++    false => Cow::Borrowed(path),
++  }
++}
++
++/// Splits an absolute path in its root and what follows: `/`, and on Windows also `C:/` or `//server/share/`.
++pub(crate) fn split_root(path: &str) -> Option<(&str, &str)> {
++  if cfg!(windows) {
++    if path.get(..2).is_some_and(is_drive) {
++      return path[2..].starts_with('/').then(|| path.split_at(3));
++    }
++    if let Some(root) = share_root(path) {
++      return Some(path.split_at(root));
++    }
++  }
++
++  path.starts_with('/').then(|| path.split_at(1))
++}
++
++/// `C:` on its own is the current directory of that drive, not its root.
++pub(crate) fn is_drive(path: &str) -> bool {
++  cfg!(windows) && matches!(path.as_bytes(), [letter, b':'] if letter.is_ascii_alphabetic())
++}
++
++/// Length of `//server/share/`, or of `//server/share` when nothing follows.
++fn share_root(path: &str) -> Option<usize> {
++  let (server, rest) = path.strip_prefix("//")?.split_once('/')?;
++  let share = rest.split('/').next()?;
++  if [server, share].iter().any(|name| matches!(*name, "" | "." | "..")) {
++    return None;
++  }
++  let end = 2 + server.len() + 1 + share.len();
++  Some(path.len().min(end + 1))
++}
++
++#[cfg(all(test, windows))]
++mod tests {
++  use super::*;
++
++  #[test]
++  fn splits_roots() {
++    assert_eq!(split_root("C:/"), Some(("C:/", "")));
++    assert_eq!(split_root("C:/a/b"), Some(("C:/", "a/b")));
++    assert_eq!(split_root("//nas/photos"), Some(("//nas/photos", "")));
++    assert_eq!(split_root("//nas/photos/"), Some(("//nas/photos/", "")));
++    assert_eq!(split_root("//nas/photos/a"), Some(("//nas/photos/", "a")));
++    assert_eq!(split_root("/a"), Some(("/", "a")));
++    assert_eq!(split_root("//a"), Some(("/", "/a")));
++  }
++
++  #[test]
++  fn rejects_paths_without_a_root() {
++    for path in ["", "a", "C:", "C:a", "é", "é:/a"] {
++      assert_eq!(split_root(path), None, "{path}");
++    }
++  }
++
++  #[test]
++  fn replaces_backslashes() {
++    assert_eq!(with_slashes(r"C:\a\b"), "C:/a/b");
++    assert_eq!(with_slashes(r"\\nas\photos"), "//nas/photos");
++  }
++}
+diff --git a/src/selection.rs b/src/selection.rs
+index 45a6034..32e005b 100644
+--- a/src/selection.rs
++++ b/src/selection.rs
+@@ -4,6 +4,7 @@ use std::path::Path;
+ use napi::bindgen_prelude::*;
+ 
+ use crate::entry_filter::EntryFilter;
++use crate::platform_path::{is_drive, split_root, with_slashes};
+ 
+ pub(crate) const ROOT: &str = "/";
+ 
+@@ -34,11 +35,12 @@ impl Selection {
+   }
+ 
+   pub fn includes(&self, path: &str) -> bool {
+-    if !is_normalized(path) {
++    let path = with_slashes(path);
++    if !is_normalized(&path) {
+       return false;
+     }
+ 
+-    let mut current = path;
++    let mut current = &*path;
+     let mut node = Node::File;
+     loop {
+       if self.paths.contains(current) && self.includes_root(current, node) {
+@@ -50,7 +52,11 @@ impl Selection {
+       if name.is_empty() || !self.includes_name(name.as_bytes()) || !self.includes_child(current, node) {
+         return false;
+       }
+-      current = if parent.is_empty() { ROOT } else { parent };
++      current = match parent {
++        "" => ROOT,
++        drive if is_drive(drive) => &current[..=drive.len()],
++        parent => parent,
++      };
+       node = Node::Directory;
+     }
+   }
+@@ -77,19 +83,23 @@ impl Selection {
+ fn absolute_paths(paths: &[String]) -> Result<BTreeSet<String>> {
+   paths
+     .iter()
+-    .map(|path| match path.starts_with('/') {
+-      true => Ok(normalize(path)),
+-      false => Err(Error::new(
+-        Status::InvalidArg,
+-        format!("Path must be absolute: '{path}'"),
+-      )),
++    .map(|path| {
++      let absolute = with_slashes(path);
++      match split_root(&absolute) {
++        Some(_) => Ok(normalize(&absolute)),
++        None => Err(Error::new(
++          Status::InvalidArg,
++          format!("Path must be absolute: '{path}'"),
++        )),
++      }
+     })
+     .collect()
+ }
+ 
+ fn normalize(path: &str) -> String {
++  let (root, relative) = split_root(path).unwrap_or((ROOT, path));
+   let mut components: Vec<&str> = Vec::new();
+-  for component in path.split('/') {
++  for component in relative.split('/') {
+     match component {
+       "" | "." => {}
+       ".." => {
+@@ -98,13 +108,16 @@ fn normalize(path: &str) -> String {
+       component => components.push(component),
+     }
+   }
+-  format!("/{}", components.join("/"))
++  let relative = components.join("/");
++  let start = root.trim_end_matches('/');
++  // The root of a share has no trailing slash, as any other directory. `/` and the root of a drive need theirs.
++  match relative.is_empty() && start.starts_with("//") {
++    true => start.to_string(),
++    false => format!("{start}/{relative}"),
++  }
+ }
+-
+ fn is_normalized(path: &str) -> bool {
+-  path
+-    .strip_prefix('/')
+-    .is_some_and(|relative| relative.split('/').all(|name| !matches!(name, "" | "." | "..")))
++  split_root(path).is_some_and(|(_, relative)| relative.split('/').all(|name| !matches!(name, "" | "." | "..")))
+ }
+ 
+ #[cfg(test)]
+diff --git a/src/walk_ordered.rs b/src/walk_ordered.rs
+index 5eed446..25d7e2c 100644
+--- a/src/walk_ordered.rs
++++ b/src/walk_ordered.rs
+@@ -17,6 +17,7 @@ use tokio::sync::mpsc;
+ 
+ use crate::WalkError;
+ use crate::batch_sender::BatchSender;
++use crate::platform_path::is_drive;
+ use crate::selection::{Node, Selection};
+ 
+ const CHANNEL_CAPACITY: usize = 16;
+@@ -342,9 +343,9 @@ impl DirPath {
+   }
+ 
+   fn fs_path(&self) -> &str {
+-    match self.0.len() {
+-      1 => &self.0,
+-      len => &self.0[..len - 1],
++    match self.0.strip_suffix('/') {
++      Some(directory) if !directory.is_empty() && !is_drive(directory) => directory,
++      _ => &self.0,
+     }
+   }
+ }
+diff --git a/src/walk_ordered/tests.rs b/src/walk_ordered/tests.rs
+index 1b08401..0cb1271 100644
+--- a/src/walk_ordered/tests.rs
++++ b/src/walk_ordered/tests.rs
+@@ -48,7 +48,7 @@ impl TempDir {
+   }
+ 
+   fn path(&self, relative: &str) -> String {
+-    self.0.join(relative).to_str().unwrap().to_string()
++    crate::platform_path::with_slashes(self.0.join(relative).to_str().unwrap()).into_owned()
+   }
+ }
+ 
+@@ -58,6 +58,20 @@ impl Drop for TempDir {
+   }
+ }
+ 
++#[cfg(unix)]
++fn link_directory(target: &str, link: &str) {
++  std::os::unix::fs::symlink(target, link).unwrap();
++}
++
++/// A symlink takes a privilege on Windows, a junction does not.
++#[cfg(windows)]
++fn link_directory(target: &str, link: &str) {
++  let link = link.replace('/', "\\");
++  let target = target.replace('/', "\\");
++  let output = std::process::Command::new("cmd").args(["/c", "mklink", "/J", &link, &target]).output().unwrap();
++  assert!(output.status.success(), "{output:?}");
++}
++
+ fn options(paths: Vec<String>) -> WalkOrderedOptions {
+   WalkOrderedOptions {
+     paths,
+@@ -241,7 +255,7 @@ fn stops_reading_ahead_once_the_buffered_entries_reach_the_limit() {
+ fn does_not_follow_a_directory_replaced_by_a_symlink() {
+   let temp = TempDir::new("symlink");
+   temp.write(&["target/a.jpg"]);
+-  std::os::unix::fs::symlink(temp.path("target"), temp.path("link")).unwrap();
++  link_directory(&temp.path("target"), &temp.path("link"));
+ 
+   let listing = read(&reader(&[]), &temp.path("link"));
+ 
+@@ -253,7 +267,7 @@ fn does_not_follow_a_directory_replaced_by_a_symlink() {
+ fn follows_a_root_that_is_a_symlink() {
+   let temp = TempDir::new("symlink-root");
+   temp.write(&["target/a.jpg"]);
+-  std::os::unix::fs::symlink(temp.path("target"), temp.path("link")).unwrap();
++  link_directory(&temp.path("target"), &temp.path("link"));
+ 
+   let listing = read(&reader(&[temp.path("link")]), &temp.path("link"));
+ 

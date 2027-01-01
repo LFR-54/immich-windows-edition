@@ -1,0 +1,104 @@
+# Link the source archive from the public share toolbar, including password entry.
+diff --git a/web/src/lib/components/pages/SharedLinkPage.svelte b/web/src/lib/components/pages/SharedLinkPage.svelte
+--- a/web/src/lib/components/pages/SharedLinkPage.svelte
++++ b/web/src/lib/components/pages/SharedLinkPage.svelte
+@@ -10,7 +10,8 @@
+   import { setSharedLink } from '#lib/utils.ts';
+   import { navigate } from '#lib/utils/navigation.ts';
+   import { SharedLinkType, type AssetResponseDto, type SharedLinkResponseDto } from '@immich/sdk';
+-  import { Button, Logo, PasswordInput } from '@immich/ui';
++  import { Button, IconButton, Logo, PasswordInput } from '@immich/ui';
++  import { mdiCodeTags } from '@mdi/js';
+   import { onDestroy, tick } from 'svelte';
+   import { t } from 'svelte-i18n';
+
+@@ -92,6 +93,15 @@
+       {/snippet}
+
+       {#snippet trailing()}
++        <IconButton
++          shape="round"
++          color="secondary"
++          variant="ghost"
++          aria-label={$t('source')}
++          href="/immich-windows-edition-sources.zip"
++          download="immich-windows-edition-sources.zip"
++          icon={mdiCodeTags}
++        />
+         <ThemeButton />
+       {/snippet}
+     </ControlAppBar>
+diff --git a/web/src/lib/components/album-page/AlbumViewer.svelte b/web/src/lib/components/album-page/AlbumViewer.svelte
+--- a/web/src/lib/components/album-page/AlbumViewer.svelte
++++ b/web/src/lib/components/album-page/AlbumViewer.svelte
+@@ -18,7 +18,7 @@
+   import { fileUploadHandler, openFileUploadDialog } from '#lib/utils/file-uploader.ts';
+   import type { AlbumResponseDto, SharedLinkResponseDto } from '@immich/sdk';
+   import { ActionButton, IconButton, Logo } from '@immich/ui';
+-  import { mdiDownload, mdiFileImagePlusOutline, mdiPresentationPlay } from '@mdi/js';
++  import { mdiCodeTags, mdiDownload, mdiFileImagePlusOutline, mdiPresentationPlay } from '@mdi/js';
+   import { t } from 'svelte-i18n';
+   import ControlAppBar from '../shared-components/ControlAppBar.svelte';
+   import ThemeButton from '../shared-components/ThemeButton.svelte';
+@@ -105,6 +105,15 @@
+       {/snippet}
+
+       {#snippet trailing()}
++        <IconButton
++          shape="round"
++          color="secondary"
++          variant="ghost"
++          aria-label={$t('source')}
++          href="/immich-windows-edition-sources.zip"
++          download="immich-windows-edition-sources.zip"
++          icon={mdiCodeTags}
++        />
+         <ActionButton action={Cast} />
+
+         {#if sharedLink.allowUpload}
+diff --git a/web/src/lib/components/share-page/IndividualSharedViewer.svelte b/web/src/lib/components/share-page/IndividualSharedViewer.svelte
+--- a/web/src/lib/components/share-page/IndividualSharedViewer.svelte
++++ b/web/src/lib/components/share-page/IndividualSharedViewer.svelte
+@@ -18,7 +18,7 @@
+   import { toTimelineAsset } from '#lib/utils/timeline-util.ts';
+   import { type SharedLinkResponseDto } from '@immich/sdk';
+   import { IconButton, Logo, toastManager } from '@immich/ui';
+-  import { mdiDownload, mdiFileImagePlusOutline, mdiSelectAll } from '@mdi/js';
++  import { mdiCodeTags, mdiDownload, mdiFileImagePlusOutline, mdiSelectAll } from '@mdi/js';
+   import { t } from 'svelte-i18n';
+   import { goto } from '$app/navigation';
+   import ControlAppBar from '../shared-components/ControlAppBar.svelte';
+@@ -114,6 +114,15 @@
+         {/snippet}
+
+         {#snippet trailing()}
++          <IconButton
++            shape="round"
++            color="secondary"
++            variant="ghost"
++            aria-label={$t('source')}
++            href="/immich-windows-edition-sources.zip"
++            download="immich-windows-edition-sources.zip"
++            icon={mdiCodeTags}
++          />
+           {#if sharedLink?.allowUpload}
+             <IconButton
+               shape="round"
+diff --git a/web/src/lib/modals/HelpAndFeedbackModal.svelte b/web/src/lib/modals/HelpAndFeedbackModal.svelte
+--- a/web/src/lib/modals/HelpAndFeedbackModal.svelte
++++ b/web/src/lib/modals/HelpAndFeedbackModal.svelte
+@@ -25,7 +25,13 @@
+   {#if url}
+     <div class="flex gap-2">
+       <Icon {icon} size="1.5em" />
+-      <Link href={url} class="text-sm text-primary">{text}</Link>
++      <Link
++        href={url}
++        download={url === '/immich-windows-edition-sources.zip' ? 'immich-windows-edition-sources.zip' : undefined}
++        class="text-sm text-primary"
++      >
++        {text}
++      </Link>
+     </div>
+   {/if}
+ {/snippet}

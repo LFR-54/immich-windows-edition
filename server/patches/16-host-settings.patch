@@ -1,0 +1,136 @@
+# Vitrine effective settings and one initial missing-only catch-up per enabled feature.
+diff --git a/server/src/enum.ts b/server/src/enum.ts
+--- a/server/src/enum.ts
++++ b/server/src/enum.ts
+@@ -400,6 +400,7 @@
+   ReverseGeocodingState = 'reverse-geocoding-state',
+   FacialRecognitionState = 'facial-recognition-state',
+   MemoriesState = 'memories-state',
++  VitrineMlBackfill = 'vitrine-ml-backfill-v1',
+   AdminOnboarding = 'admin-onboarding',
+   MaintenanceMode = 'maintenance-mode',
+   Setup = 'setup',
+diff --git a/server/src/types.ts b/server/src/types.ts
+--- a/server/src/types.ts
++++ b/server/src/types.ts
+@@ -516,6 +516,7 @@
+ export type MediaLocation = { location: string };
+ 
+ export interface SystemMetadata extends Record<SystemMetadataKey, Record<string, any>> {
++  [SystemMetadataKey.VitrineMlBackfill]: { queued: JobName[] };
+   [SystemMetadataKey.AdminOnboarding]: { isOnboarded: boolean };
+   [SystemMetadataKey.FacialRecognitionState]: { lastRun?: string };
+   [SystemMetadataKey.License]: { licenseKey: string; activationKey: string; activatedAt: Date };
+diff --git a/server/src/utils/config.ts b/server/src/utils/config.ts
+--- a/server/src/utils/config.ts
++++ b/server/src/utils/config.ts
+@@ -76,6 +76,15 @@
+ 
+     const newValue = get(newConfig, property);
+     const isEmpty = [undefined, null, ''].includes(newValue);
++    // Do not turn the host's fallback into a database override on an unrelated admin edit.
++    if (
++      property === 'server.externalDomain' &&
++      !fields[property].sources.some(({ source }) => source === ConfigSource.Database) &&
++      newValue === vitrineDomain()
++    ) {
++      continue;
++    }
++
+     const defaultValue = get(defaults, property);
+     const equal = newValue === defaultValue || isEqual(newValue, defaultValue);
+ 
+@@ -102,6 +111,19 @@
+   }
+ };
+ 
++const vitrineDomain = () => {
++  if (!process.env.VITRINE_EMBEDDED || !process.env.VITRINE_PUBLIC_URL) {
++    return '';
++  }
++
++  const url = new URL(process.env.VITRINE_PUBLIC_URL);
++  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
++    throw new Error('Invalid VITRINE_PUBLIC_URL');
++  }
++
++  return url.origin;
++};
++
+ const buildConfig = async (repos: RepoDeps) => {
+   const { configRepo, metadataRepo, logger } = repos;
+   const { configFile, configOverrides } = configRepo.getEnv();
+@@ -131,6 +153,15 @@
+   }
+ 
+   mergeLayer(repos, rawConfig, fields, envConfig, ConfigSource.Env);
++
++  if (process.env.VITRINE_EMBEDDED && process.env.VITRINE_ML !== '1') {
++    // The host can mask a setting without overwriting the administrator's choice.
++    mergeLayer(repos, rawConfig, fields, { machineLearning: { enabled: false } }, ConfigSource.Env);
++  }
++
++  if (!rawConfig.server.externalDomain) {
++    rawConfig.server.externalDomain = vitrineDomain();
++  }
+ 
+   const result = AdminConfigDto.schema.safeParse(rawConfig);
+   if (!result.success) {
+diff --git a/server/src/services/queue.service.ts b/server/src/services/queue.service.ts
+--- a/server/src/services/queue.service.ts
++++ b/server/src/services/queue.service.ts
+@@ -25,12 +25,13 @@
+   QueueCleanType,
+   QueueCommand,
+   QueueName,
++  SystemMetadataKey,
+ } from 'src/enum.js';
+ import type { ArgOf } from 'src/repositories/event.repository.js';
+ import { Resource } from 'src/resource-paths.js';
+ import { BaseService } from 'src/services/base.service.js';
+ import type { ConcurrentQueueName, JobItem } from 'src/types.js';
+-import { handlePromiseError } from 'src/utils/misc.js';
++import { handlePromiseError, isFacialRecognitionEnabled, isOcrEnabled, isSmartSearchEnabled } from 'src/utils/misc.js';
+ 
+ const asNightlyTasksCron = (config: SystemConfig) => {
+   const [hours, minutes] = config.nightlyTasks.startTime.split(':').map(Number);
+@@ -41,6 +42,39 @@
+ export class QueueService extends BaseService {
+   private services: (new (...args: any[]) => unknown)[] = [];
+   private nightlyJobsLock = false;
++  private vitrinePending = Promise.resolve();
++
++  @OnEvent({ name: 'ConfigInit', workers: [ImmichWorker.Microservices], priority: 100 })
++  onVitrineInit(event: ArgOf<'ConfigInit'>) {
++    return this.onVitrineConfig(event);
++  }
++
++  @OnEvent({ name: 'ConfigUpdate', workers: [ImmichWorker.Microservices], priority: 100, server: true })
++  onVitrineConfig({ newConfig: { machineLearning } }: ArgOf<'ConfigInit'>) {
++    if (!process.env.VITRINE_EMBEDDED || process.env.VITRINE_ML !== '1' || !machineLearning.enabled) {
++      return;
++    }
++
++    const run = this.vitrinePending.then(async () => {
++      const key = SystemMetadataKey.VitrineMlBackfill;
++      const { queued } = (await this.systemMetadataRepository.get(key)) ?? { queued: [] as JobName[] };
++      const tasks = [
++        [JobName.SmartSearchQueueAll, isSmartSearchEnabled(machineLearning)],
++        [JobName.AssetDetectFacesQueueAll, isFacialRecognitionEnabled(machineLearning)],
++        [JobName.OcrQueueAll, isOcrEnabled(machineLearning)],
++      ] as const;
++      for (const [name, enabled] of tasks) {
++        if (enabled && !queued.includes(name)) {
++          await this.jobRepository.queue({ name, data: { force: false } });
++          queued.push(name);
++          await this.systemMetadataRepository.set(key, { queued });
++          this.logger.log(`Windows Edition queued missing assets for ${name}`);
++        }
++      }
++    });
++    this.vitrinePending = run.catch(() => {});
++    return run;
++  }
+ 
+   @OnEvent({ name: 'ConfigInit' })
+   async onConfigInit({ newConfig: config }: ArgOf<'ConfigInit'>) {

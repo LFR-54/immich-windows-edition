@@ -1,0 +1,57 @@
+# Self-test on ephemeral loopback port with graceful shutdown. Keep login URLs out of logs.
+diff --git a/server/src/repositories/config.repository.ts b/server/src/repositories/config.repository.ts
+--- a/server/src/repositories/config.repository.ts
++++ b/server/src/repositories/config.repository.ts
+@@ -284,7 +284,7 @@
+ 
+   return {
+     host: dto.IMMICH_HOST,
+-    port: dto.IMMICH_PORT || 2283,
++    port: dto.IMMICH_PORT ?? 2283,
+     environment,
+     configFile: dto.IMMICH_CONFIG_FILE,
+     configOverrides,
+diff --git a/server/src/maintenance/maintenance-worker.service.ts b/server/src/maintenance/maintenance-worker.service.ts
+--- a/server/src/maintenance/maintenance-worker.service.ts
++++ b/server/src/maintenance/maintenance-worker.service.ts
+@@ -87,7 +87,7 @@
+       this.authenticate(client.request.headers, client.request.method),
+     );
+ 
+-    await this.logSecret();
++    if (!process.env.VITRINE_EMBEDDED) await this.logSecret();
+ 
+     this.moduleRef.get(YuccaService, { strict: false }).setDatabaseHooks({
+       tagName: 'yucca.v1.immichBackupFileName',
+@@ -216,6 +216,10 @@
+     this.maintenanceWebsocketRepository.serverSend('MaintenanceStatus', status);
+     this.maintenanceWebsocketRepository.clientSend('MaintenanceStatusV1', 'private', status);
+     this.maintenanceWebsocketRepository.clientSend('MaintenanceStatusV1', 'public', this.getPublicStatus());
++  }
++
++  getLocalLoginUrl() {
++    return createMaintenanceLoginUrl('http://127.0.0.1:' + process.env.IMMICH_PORT, { username: 'immich-admin' }, this.secret);
+   }
+ 
+   async logSecret(): Promise<void> {
+diff --git a/server/src/maintenance/maintenance-health.repository.ts b/server/src/maintenance/maintenance-health.repository.ts
+--- a/server/src/maintenance/maintenance-health.repository.ts
++++ b/server/src/maintenance/maintenance-health.repository.ts
+@@ -12,6 +12,17 @@
+   checkApiHealth(): Promise<void> {
+     return new Promise<void>((resolve, reject) => {
+       const basePath = dirname(import.meta.filename);
++      if (process.env.VITRINE_EMBEDDED) {
++        const probe = fork(join(basePath, '../../../windows/probe.mjs'), [], {
++          execArgv: process.execArgv.filter((arg) => !arg.startsWith('--inspect')),
++          env: { ...process.env, IMMICH_HOST: HEALTH_CHECK_HOST, IMMICH_PORT: '0' },
++          stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
++          timeout: HEALTH_CHECK_TIMEOUT,
++        });
++        probe.on('error', reject);
++        probe.on('exit', (code) => code === 0 ? resolve() : reject(new Error(`Health probe failed: ` + code)));
++        return;
++      }
+       const workerFile = join(basePath, '..', 'workers', `api.js`);
+ 
+       const worker = fork(workerFile, [], {

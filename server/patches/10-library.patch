@@ -1,0 +1,82 @@
+# Validate mapped roots directly. Resolve local drives physically and reject invalid paths.
+diff --git a/server/src/utils/vitrine-remote.ts b/server/src/utils/vitrine-remote.ts
+new file mode 100644
+--- /dev/null
++++ b/server/src/utils/vitrine-remote.ts
+@@ -0,0 +1,4 @@
++export function isRemote(file: string) {
++  const local = process.env.VITRINE_LOCAL_DRIVES;
++  return !!local && /^[A-Za-z]:[\\/]/.test(file) && !local.includes(file[0].toUpperCase());
++}
+diff --git a/server/src/services/library.service.ts b/server/src/services/library.service.ts
+--- a/server/src/services/library.service.ts
++++ b/server/src/services/library.service.ts
+@@ -35,6 +35,7 @@
+ import { BaseService } from 'src/services/base.service.js';
+ import type { JobOf } from 'src/types.js';
+ import { mimeTypes } from 'src/utils/mime-types.js';
++import { isRemote } from 'src/utils/vitrine-remote.js';
+ import { batched, findOrFail, handlePromiseError } from 'src/utils/misc.js';
+ import { compareUtf8, requireAscending } from 'src/utils/ordered.js';
+ 
+@@ -333,11 +334,37 @@
+     return JobStatus.Success;
+   }
+ 
++  private async physicalPaths(paths: string[], previous: string[] = []) {
++    if (!process.env.VITRINE_EMBEDDED) return paths;
++    const known = new Map(previous.filter(isRemote).map((value) => [value.toLowerCase(), value]));
++    const canonical = await Promise.all(paths.map(async (candidate) => {
++      const invalid = (value: string) => !/^[a-zA-Z]:[\\/]/.test(value) || value.slice(2).includes(':');
++      if (invalid(candidate)) throw new BadRequestException('Expected an absolute drive path');
++      // Network providers may fail realpath or replace a drive letter with a UNC path.
++      // Keep the validated drive path so the mounted-drive profile remains in effect.
++      if (isRemote(candidate)) {
++        const drivePath = path.normalize(candidate).replace(/^[a-z]/, (letter) => letter.toUpperCase());
++        const normalized = drivePath.length > 3 && drivePath.endsWith('/') ? drivePath.slice(0, -1) : drivePath;
++        // A spelling change must not change the stored identity of every asset.
++        const root = known.get(normalized.toLowerCase()) ?? normalized;
++        known.set(normalized.toLowerCase(), root);
++        if (!(await this.validateImportPath(root)).isValid) throw new BadRequestException('Cannot open library root');
++        return root;
++      }
++      const root = path.normalize(await this.storageRepository.realpath(candidate).catch(() => {
++        throw new BadRequestException('Cannot open library root');
++      }));
++      if (invalid(root) || StorageCore.isImmichPath(root)) throw new BadRequestException('Invalid library root');
++      return root;
++    }));
++    return [...new Set(canonical)];
++  }
++
+   async create(dto: CreateLibraryDto): Promise<LibraryResponseDto> {
+     const library = await this.libraryRepository.create({
+       ownerId: dto.ownerId,
+       name: dto.name ?? 'New External Library',
+-      importPaths: dto.importPaths ?? [],
++      importPaths: await this.physicalPaths(dto.importPaths ?? []),
+       exclusionPatterns: dto.exclusionPatterns ?? [
+         '**/@eaDir/**',
+         '**/._*',
+@@ -401,7 +428,8 @@
+       return validation;
+     }
+ 
+-    if (!isAbsolute(importPath)) {
++    if (!isAbsolute(importPath) || (process.env.VITRINE_EMBEDDED &&
++      (!/^[a-zA-Z]:[\\/]/.test(importPath) || importPath.slice(2).includes(':')))) {
+       validation.message = `Import path must be absolute, try ${path.resolve(importPath)}`;
+       return validation;
+     }
+@@ -440,9 +468,10 @@
+   }
+ 
+   async update(id: string, dto: UpdateLibraryDto): Promise<LibraryResponseDto> {
+-    await this.findOrFail(id);
++    const previous = await this.findOrFail(id);
+ 
+     if (dto.importPaths) {
++      dto.importPaths = await this.physicalPaths(dto.importPaths, previous.importPaths);
+       const validation = await this.validate(id, { importPaths: dto.importPaths });
+       if (validation.importPaths) {
+         for (const path of validation.importPaths) {

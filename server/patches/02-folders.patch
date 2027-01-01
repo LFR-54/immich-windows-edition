@@ -1,0 +1,14 @@
+# A drive is already absolute. /C:/ never matches originalPath.
+diff --git a/server/src/repositories/view-repository.ts b/server/src/repositories/view-repository.ts
+--- a/server/src/repositories/view-repository.ts
++++ b/server/src/repositories/view-repository.ts
+@@ -32,7 +32,8 @@
+   @GenerateSql({ params: [DummyValue.UUID, DummyValue.STRING] })
+   async getAssetsByOriginalPath(userId: string, partialPath: string) {
+     const directory = trim(partialPath, '/');
+-    const prefix = escapeLikePattern(directory ? `/${directory}/` : '/');
++    const drive = process.platform === 'win32' && /^[a-zA-Z]:(?:\/|$)/.test(directory);
++    const prefix = escapeLikePattern(directory ? `${drive ? '' : '/'}${directory}/` : '/');
+ 
+     return this.db
+       .selectFrom('asset')

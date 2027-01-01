@@ -1,0 +1,12 @@
+# Check an executable as CreateProcess does for simple image names.
+diff --git a/server/src/repositories/process.repository.ts b/server/src/repositories/process.repository.ts
+--- a/server/src/repositories/process.repository.ts
++++ b/server/src/repositories/process.repository.ts
+@@ -12,6 +12,7 @@
+   availableParallelism = availableParallelism;
+ 
+   async isCommandAvailable(command: string): Promise<boolean> {
++    if (process.platform === 'win32' && !path.extname(command)) command += '.exe';
+     const directories = (process.env.PATH ?? '').split(path.delimiter).filter(Boolean);
+     const found = await Promise.all(
+       directories.map((directory) =>

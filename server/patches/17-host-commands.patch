@@ -1,0 +1,28 @@
+# Observe the migration lock during shutdown.
+diff --git a/server/src/repositories/database.repository.ts b/server/src/repositories/database.repository.ts
+--- a/server/src/repositories/database.repository.ts
++++ b/server/src/repositories/database.repository.ts
+@@ -59,6 +59,7 @@
+ 
+ @Injectable()
+ export class DatabaseRepository {
++  static onMigration?: (active: boolean) => void;
+   private readonly asyncLock = new AsyncLock();
+ 
+   constructor(
+@@ -468,9 +469,14 @@
+       await this.db.connection().execute(async (connection) => {
+         try {
+           await this.acquireLock(lock, connection);
++          if (lock === DatabaseLock.Migrations) DatabaseRepository.onMigration?.(true);
+           res = await callback();
+         } finally {
+-          await this.releaseLock(lock, connection);
++          try {
++            await this.releaseLock(lock, connection);
++          } finally {
++            if (lock === DatabaseLock.Migrations) DatabaseRepository.onMigration?.(false);
++          }
+         }
+       });
+     });

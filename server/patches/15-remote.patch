@@ -1,0 +1,761 @@
+# Guard unavailable, empty or incomplete roots and share bounded samples between remote jobs.
+diff --git a/server/src/utils/vitrine-remote.ts b/server/src/utils/vitrine-remote.ts
+--- a/server/src/utils/vitrine-remote.ts
++++ b/server/src/utils/vitrine-remote.ts
+@@ -1,4 +1,348 @@
++import { randomUUID } from 'node:crypto';
++import { createReadStream, createWriteStream } from 'node:fs';
++import { type FileHandle, open, readdir, rm, stat, writeFile } from 'node:fs/promises';
++import { tmpdir } from 'node:os';
++import { extname, join } from 'node:path';
++import { pipeline } from 'node:stream/promises';
++import { mimeTypes } from 'src/utils/mime-types.js';
++import { firstPictureEnd } from 'src/utils/vitrine-mp4.js';
++
+ export function isRemote(file: string) {
+   const local = process.env.VITRINE_LOCAL_DRIVES;
+   return !!local && /^[A-Za-z]:[\\/]/.test(file) && !local.includes(file[0].toUpperCase());
+ }
++
++export class RemoteReadError extends Error {}
++
++export async function remoteRead<T>(file: string, operation: () => Promise<T>): Promise<T> {
++  try {
++    return await operation();
++  } catch (error) {
++    if (!isRemote(file) || error instanceof RemoteReadError) throw error;
++    throw new RemoteReadError('Remote source unavailable or unreadable', { cause: error });
++  }
++}
++
++// A codec rejecting a complete local copy is not evidence of an outage.
++// When a native decoder opens the original itself, distinguish an I/O error
++// from an invalid image. Some native libraries lose errno: recheck the path.
++export async function decodeInput<T>(file: string, operation: () => Promise<T>): Promise<T> {
++  try {
++    return await operation();
++  } catch (error) {
++    if (!isRemote(file) || error instanceof RemoteReadError) throw error;
++    if (['EIO', 'ENOENT', 'ENODEV', 'ENOTCONN', 'ETIMEDOUT', 'ECONNRESET', 'ENETUNREACH', 'ESHUTDOWN']
++        .includes((error as NodeJS.ErrnoException | undefined)?.code ?? '')) {
++      throw new RemoteReadError('Remote input interrupted', { cause: error });
++    }
++    await remoteRead(file, () => stat(file));
++    throw error;
++  }
++}
++
++// A network drive can stay accessible but enumerate no files after a disconnect.
++// Track each selected root, including nested and overlapping roots. The state is
++// bounded by the number of roots, even for libraries with millions of entries.
++export class RemoteCoverage {
++  private roots: Map<string, string>;
++  private unobserved: Set<string>;
++  private noHistory: Set<string>;
++
++  constructor(paths: string[]) {
++    this.roots = new Map(paths.filter(isRemote).map((p) => {
++      const prefix = p.replaceAll('\\', '/').replace(/\/+$/, '').toLowerCase() + '/';
++      return [prefix, p] as const;
++    }));
++    this.unobserved = new Set(this.roots.keys());
++    this.noHistory = new Set(this.roots.keys());
++  }
++
++  private mark(remaining: Set<string>, file: string) {
++    if (!isRemote(file)) return;
++    const value = file.replaceAll('\\', '/').toLowerCase();
++    for (const root of remaining) {
++      if (value.startsWith(root)) remaining.delete(root);
++    }
++  }
++
++  files(paths: string[]) {
++    for (const file of paths) {
++      if (!this.unobserved.size) break;
++      this.mark(this.unobserved, file);
++    }
++  }
++
++  assets(rows: { originalPath: string }[]) {
++    for (const row of rows) {
++      if (!this.unobserved.size || !this.noHistory.size) break;
++      this.mark(this.noHistory, row.originalPath);
++    }
++  }
++
++  check() {
++    for (const root of this.unobserved) {
++      if (!this.noHistory.has(root)) {
++        throw new RemoteReadError(
++          `Analyse suspendue. Aucun fichier retrouvé dans « ${this.roots.get(root)} ». Vérifiez la connexion du lecteur. ` +
++          'Si vous avez vidé ce dossier volontairement, retirez-le des chemins de la bibliothèque. Les fiches sont conservées.',
++        );
++      }
++    }
++  }
++}
++
++const MiB = 1024 * 1024;
++const prefixLimit = 2 * MiB;
++const readLimit = 24 * MiB;
++const limit = 32 * MiB;
++const containers = new Set(['moov', 'trak', 'mdia', 'minf', 'stbl', 'edts', 'dinf', 'udta']);
++const padding = (type: string) => type === 'free' || type === 'skip';
++
++// A bounded, zero-filled local image. Read box headers separately from untrusted
++// lengths. Never copy free/skip payloads or shift the first movie's chunk offsets.
++async function videoSample(file: FileHandle, size: number) {
++  const capacity = Math.min(size, limit);
++  const bytes = Buffer.alloc(capacity);
++  let remaining = readLimit;
++  let boxes = 0;
++  async function fetch(pos: number, to: number, length: number) {
++    if (length < 0 || pos + length > size || length > remaining || to + length > capacity) {
++      throw new Error('Remote video sample exceeds budget');
++    }
++    remaining -= length;
++    for (let offset = 0; offset < length;) {
++      const { bytesRead } = await file.read(bytes, to + offset, length - offset, pos + offset).catch((error) => {
++        throw new RemoteReadError('Remote video read interrupted', { cause: error });
++      });
++      if (!bytesRead) throw new RemoteReadError('Short read from remote');
++      offset += bytesRead;
++    }
++  }
++
++  // Pack each leaf and the following header into one read. Keep read counts
++  // bounded as well as bytes. The local offset changes only for a trailing moov.
++  async function header(pos: number, to: number, end: number, buffered: boolean) {
++    if (++boxes > 512 || pos + 8 > end) throw new Error('Invalid video box');
++    if (!buffered) await fetch(pos, to, 8);
++    const type = bytes.toString('latin1', to + 4, to + 8);
++    const word = bytes.readUInt32BE(to);
++    const skip = word === 1 ? 16 : 8;
++    if (skip === 16) {
++      if (pos + skip > end) throw new Error('Truncated extended video box');
++      await fetch(pos + 8, to + 8, 8);
++    }
++    const length = word === 1 ? Number(bytes.readBigUInt64BE(to + 8)) : word || end - pos;
++    if (!Number.isSafeInteger(length) || length < skip || length > end - pos) throw new Error('Invalid video box length');
++    return { type, skip, length };
++  }
++
++  async function copyMovie(pos: number, to: number, length: number, depth = 0) {
++    if (depth > 8 || to + length > capacity) throw new Error('Video index exceeds budget');
++    const end = pos + length;
++    let buffered = false;
++    while (pos < end) {
++      // QuickTime user data may end with a four-byte terminator.
++      if (end - pos < 8) return fetch(pos, to, end - pos);
++      const box = await header(pos, to, end, buffered);
++      const start = pos + box.skip;
++      const offset = to + box.skip;
++      const body = box.length - box.skip;
++      buffered = false;
++      if (containers.has(box.type)) {
++        await copyMovie(start, offset, body, depth + 1);
++      } else if (!padding(box.type)) {
++        buffered = pos + box.length + 8 <= end;
++        await fetch(start, offset, body + (buffered ? 8 : 0));
++      }
++      pos += box.length;
++      to += box.length;
++    }
++  }
++
++  const prefix = Math.min(prefixLimit, Math.floor(size / 2));
++  if (prefix < 16) throw new Error('Incomplete video');
++  await fetch(0, 0, 8);
++  if (!['ftyp', 'wide', 'free', 'skip', 'moov', 'mdat'].includes(bytes.toString('latin1', 4, 8))) {
++    await fetch(8, 8, prefix - 8);
++    return bytes.subarray(0, prefix);
++  }
++
++  type DataBox = { pos: number; skip: number; length: number };
++  let movie: Buffer | undefined;
++  let data: DataBox | undefined;
++  let pos = 0;
++  let buffered = true;
++  let tail = 0;
++  // A moov after mdat is temporarily placed directly after its header.
++  // Move it once to its final position before reading the media payload.
++  while (pos + 8 <= size) {
++    const to = data ? data.pos + data.skip : pos;
++    const box = await header(pos, to, size, buffered);
++    const { type, skip, length } = box;
++    buffered = false;
++    if (type === 'moov') {
++      if (movie) throw new Error('Unsupported multiple movie indexes');
++      await copyMovie(pos + skip, to + skip, length - skip);
++      movie = bytes.subarray(to + skip, to + length);
++      if (data) tail = length;
++    } else if (type === 'mdat') {
++      if (data) throw new Error('Unsupported multiple video data boxes');
++      data = { pos, skip, length };
++    } else if (!data && !padding(type)) {
++      buffered = pos + length + 8 <= size;
++      await fetch(pos + skip, to + skip, length - skip + (buffered ? 8 : 0));
++    }
++    if (movie && data) break;
++    pos += length;
++  }
++  if (!data) throw new Error('Missing media data');
++  const start = data.pos + data.skip;
++  const stop = data.pos + data.length;
++  const picture = movie && firstPictureEnd(movie, start, stop);
++  const fallback = picture ? Math.max(prefix, start) : start + prefix;
++  const end = Math.max(picture || 0, Math.min(stop, fallback));
++  if (end + tail > capacity) throw new Error('Local video sample exceeds budget');
++  if (tail) bytes.copy(bytes, end, start, start + tail);
++  await fetch(start, start, end - start);
++  if (data.skip === 16) bytes.writeBigUInt64BE(BigInt(end - data.pos), data.pos + 8);
++  else bytes.writeUInt32BE(end - data.pos, data.pos);
++  return bytes.subarray(0, end + tail);
++}
++
++// The host supplies a private TEMP and permits one microservices process per instance.
++const scratch = (suffix: string) => join(tmpdir(), 'vitrine-c1-' + randomUUID() + suffix);
++export async function recoverRemoteScratch() {
++  for (const name of await readdir(tmpdir(), { withFileTypes: true })) {
++    if (name.isFile() && /^vitrine-c1-[a-f0-9-]{36}\.[a-z0-9]+$/i.test(name.name)) {
++      await rm(join(tmpdir(), name.name), { force: true });
++    }
++  }
++}
++
++// Missing paths may number in the millions. Keep only one page of UUIDs in RAM.
++// No database change is made until the complete enumeration and root recheck succeed.
++export class MissingAssets {
++  private path = scratch('.ids');
++  private file?: FileHandle;
++  async append(ids: string[]) {
++    this.file ??= await open(this.path, 'wx+');
++    await this.file.writeFile(JSON.stringify(ids) + '\n');
++  }
++  async *batches() {
++    if (this.file) {
++      for await (const line of this.file.readLines({ start: 0, autoClose: false })) yield JSON.parse(line) as string[];
++    }
++  }
++  async [Symbol.asyncDispose]() {
++    if (this.file) {
++      await this.file.close();
++      await rm(this.path, { force: true });
++    }
++  }
++}
++
++// Short hand-off between independently scheduled metadata and thumbnail jobs.
++// Evict idle samples before admitting more work.
++type Entry = { path: string; size: number; ready: Promise<void>; users: number; removing?: Promise<void>; expiry?: NodeJS.Timeout };
++const pending = new Map<string, Entry>();
++let videoQueue = Promise.resolve();
++
++async function discard(key: string, entry: Entry) {
++  if (!entry.users && pending.get(key) === entry) {
++    clearTimeout(entry.expiry);
++    entry.removing ??= rm(entry.path, { force: true }).then(() => {
++      if (pending.get(key) === entry) pending.delete(key);
++    }).catch((error) => {
++      entry.removing = undefined;
++      throw error;
++    });
++    await entry.removing;
++  }
++}
++
++export async function clearRemoteCopies() {
++  await Promise.all([...pending].map(([key, entry]) => discard(key, entry)));
++}
++
++// The sample is built in memory, one at a time. Claim only its actual length
++// on disk so an ordinary MP4 does not evict every other pending thumbnail.
++async function reserveSample(entry: Entry, length: number) {
++  const size = Math.max(4096, length);
++  while ([...pending.values()].reduce((sum, item) => sum + item.size, 0) - entry.size + size > limit) {
++    const idle = [...pending].find(([, item]) => !item.users);
++    if (!idle) throw new RemoteReadError('Remote workspace busy');
++    await discard(...idle);
++  }
++  entry.size = size;
++}
++
++async function materialize(source: string, target: string, size: number, video: boolean, entry: Entry) {
++  if (video) {
++    const work = videoQueue.then(async () => {
++      await using file = await remoteRead(source, () => open(source, 'r'));
++      const sample = await videoSample(file, size);
++      await reserveSample(entry, sample.length);
++      await writeFile(target, sample, { flag: 'wx' });
++    });
++    videoQueue = work.catch(() => {});
++    await work;
++  } else {
++    const input = createReadStream(source, { end: size - 1 });
++    const output = createWriteStream(target, { flags: 'wx' });
++    // Pipeline forwards errors to both streams: use the first failing side.
++    let origin: 'input' | 'output' | undefined;
++    input.once('error', () => { origin ??= 'input'; });
++    output.once('error', () => { origin ??= 'output'; });
++    try {
++      await pipeline(input, output);
++    } catch (error) {
++      if (origin === 'input') throw new RemoteReadError('Remote image read interrupted', { cause: error });
++      throw error;
++    }
++    if ((await stat(target)).size !== size) throw new RemoteReadError('Short remote image');
++  }
++}
++
++export async function remoteInput(source: string, video: boolean, last: boolean, rawFallback = false) {
++  if (!isRemote(source) || (!rawFallback && mimeTypes.isRaw(source))) return;
++  const { size, mtimeMs } = await remoteRead(source, () => stat(source));
++  if (!size) throw new Error('Empty remote source');
++  const key = JSON.stringify([source, size, mtimeMs]);
++  const reserve = video ? 0 : Math.max(4096, size);
++  if (reserve > limit) return; // large stills are decoded directly
++  for (;;) {
++    const current = pending.get(key);
++    if (current?.removing) {
++      await current.removing;
++      continue;
++    }
++    if (current || [...pending.values()].reduce((sum, item) => sum + item.size, 0) + reserve <= limit) break;
++    const idle = [...pending].find(([, item]) => !item.users);
++    if (!idle) throw new RemoteReadError('Remote workspace busy');
++    await discard(...idle);
++  }
++  let entry = pending.get(key);
++  if (!entry) {
++    const path = scratch(extname(source));
++    entry = { path, users: 0, size: reserve, ready: Promise.resolve() };
++    pending.set(key, entry);
++    entry.ready = materialize(source, path, size, video, entry);
++  }
++  clearTimeout(entry.expiry);
++  entry.users++;
++  const current = entry;
++  async function release(done: boolean) {
++    if (--current.users) return;
++    if (done) return discard(key, current);
++    current.expiry = setTimeout(() => void discard(key, current).catch(() => {}), 60_000).unref();
++  }
++  try {
++    await entry.ready;
++    const after = await remoteRead(source, () => stat(source));
++    if (after.size !== size || after.mtimeMs !== mtimeMs) throw new RemoteReadError('Remote entry changed during read');
++  } catch (error) {
++    await release(true);
++    throw error;
++  }
++  return { path: entry.path, [Symbol.asyncDispose]: () => release(last) };
++}
+diff --git a/server/src/services/library.service.ts b/server/src/services/library.service.ts
+--- a/server/src/services/library.service.ts
++++ b/server/src/services/library.service.ts
+@@ -35,7 +35,7 @@
+ import { BaseService } from 'src/services/base.service.js';
+ import type { JobOf } from 'src/types.js';
+ import { mimeTypes } from 'src/utils/mime-types.js';
+-import { isRemote } from 'src/utils/vitrine-remote.js';
++import { RemoteReadError, isRemote, MissingAssets, RemoteCoverage } from 'src/utils/vitrine-remote.js';
+ import { batched, findOrFail, handlePromiseError } from 'src/utils/misc.js';
+ import { compareUtf8, requireAscending } from 'src/utils/ordered.js';
+ 
+@@ -55,6 +55,7 @@
+ export async function* diffLibrary(
+   walk: AsyncIterable<WalkedFiles>,
+   scan: AsyncIterable<LibraryScanAsset[]>,
++  coverage?: RemoteCoverage,
+ ): AsyncGenerator<[LibraryChange, string[]]> {
+   const disk = walk[Symbol.asyncIterator]();
+   const database = scan[Symbol.asyncIterator]();
+@@ -63,10 +64,12 @@
+   const nextFiles = async (): Promise<WalkedFiles> => {
+     const { value = NO_FILES } = await disk.next();
+     lastFile = requireAscending(value.files, lastFile, 'File walk');
++    coverage?.files(value.files);
+     return value;
+   };
+   const nextAssets = async (): Promise<LibraryScanAsset[]> => {
+     const { value = [] } = await database.next();
++    coverage?.assets(value);
+     lastAsset = requireAscending(
+       value.map(({ originalPath }: LibraryScanAsset) => originalPath),
+       lastAsset,
+@@ -222,6 +225,8 @@
+     };
+ 
+     const deletionHandler = async (path: string) => {
++      // A disconnect may emit an unlink for every entry. Only reconcile by complete scans.
++      if (isRemote(path)) return;
+       this.logger.debug(`File unlink event received for ${path} in library ${library.id}`);
+       await this.jobRepository.queue({
+         name: JobName.LibraryRemoveAsset,
+@@ -400,6 +405,7 @@
+           const asset = await this.processEntity(path, library.ownerId, job.libraryId);
+           assetImports.push(asset);
+         } catch (error) {
++          if (isRemote(path)) throw new RemoteReadError('Remote entry unavailable', { cause: error });
+           this.logger.error(`Error processing ${path} for library ${job.libraryId}: ${error}`);
+         }
+       }),
+@@ -618,7 +624,9 @@
+       if (validation.isValid) {
+         validImportPaths.push(path.normalize(importPath));
+       } else {
+-        this.logger.warn(`Skipping invalid import path: ${importPath}. Reason: ${validation.message}`);
++        this.logger.warn(process.env.VITRINE_EMBEDDED
++          ? `Analyse suspendue. Dossier inaccessible « ${importPath} ». Vérifiez le lecteur. Les fiches sont conservées.`
++          : `Skipping invalid import path: ${importPath}. Reason: ${validation.message}`);
+       }
+     }
+ 
+@@ -626,6 +634,16 @@
+       this.logger.warn(`No valid import paths found for library ${library.id}`);
+     }
+ 
++    const guarded = !!process.env.VITRINE_EMBEDDED;
++    const requireRoots = async () => {
++      for (const root of library.importPaths) {
++        if (!(await this.validateImportPath(root)).isValid) throw new RemoteReadError('Library root unavailable');
++      }
++    };
++    if (guarded && validImportPaths.length !== library.importPaths.length) {
++      throw new RemoteReadError('Library root unavailable');
++    }
++    await using missing = guarded ? new MissingAssets() : undefined;
+     const startedAt = new Date();
+     const files = this.storageRepository.walkOrdered({
+       pathsToCrawl: validImportPaths,
+@@ -643,7 +661,8 @@
+       [LibraryChange.Refresh]: 0,
+     };
+ 
+-    for await (const [change, items] of diffLibrary(files, assets)) {
++    const coverage = guarded ? new RemoteCoverage(validImportPaths) : undefined;
++    for await (const [change, items] of diffLibrary(files, assets, coverage)) {
+       counts[change] += items.length;
+       switch (change) {
+         case LibraryChange.Import: {
+@@ -654,7 +673,8 @@
+           break;
+         }
+         case LibraryChange.Offline: {
+-          await this.assetRepository.setOffline(items, startedAt);
++          if (missing) await missing.append(items);
++          else await this.assetRepository.setOffline(items, startedAt);
+           break;
+         }
+         case LibraryChange.Online: {
+@@ -668,6 +688,18 @@
+       }
+     }
+ 
++    // A walker can report a failed subtree after emitting earlier batches.
++    if (missing) {
++      try {
++        coverage?.check();
++      } catch (error) {
++        if (error instanceof RemoteReadError) this.logger.warn(error.message);
++        throw error;
++      }
++      await requireRoots();
++      for await (const ids of missing.batches()) await this.assetRepository.setOffline(ids, startedAt);
++    }
++
+     this.logger.log(
+       `Finished scan of library ${library.id}: queued ${counts[LibraryChange.Import]} file(s) for import, offlined ${counts[LibraryChange.Offline]}, onlined ${counts[LibraryChange.Online]} and refreshed ${counts[LibraryChange.Refresh]} asset(s)`,
+     );
+@@ -679,10 +711,19 @@
+ 
+   @OnJob({ name: JobName.LibraryRemoveAsset, queue: QueueName.Library })
+   async handleAssetRemoval(job: JobOf<JobName.LibraryRemoveAsset>): Promise<JobStatus> {
++    if (process.env.VITRINE_EMBEDDED) {
++      const library = await this.findOrFail(job.libraryId);
++      for (const root of library.importPaths) {
++        // Do not replay a stale unlink after a remount. The next full scan reconciles it.
++        if (!(await this.validateImportPath(root)).isValid) throw new Error('Library root unavailable');
++      }
++    }
+     this.logger.verbose(`Offlining asset(s) ${job.paths} from library ${job.libraryId}`);
+     for (const assetPath of job.paths) {
++      if (isRemote(assetPath)) continue;
+       const asset = await this.assetRepository.getByLibraryIdAndOriginalPath(job.libraryId, assetPath);
+       if (asset) {
++        if (process.env.VITRINE_EMBEDDED && await this.storageRepository.checkFileExists(assetPath, R_OK)) continue;
+         await this.assetRepository.setOffline([asset.id], new Date());
+       }
+     }
+diff --git a/server/src/repositories/storage.repository.ts b/server/src/repositories/storage.repository.ts
+--- a/server/src/repositories/storage.repository.ts
++++ b/server/src/repositories/storage.repository.ts
+@@ -19,6 +19,7 @@
+ import { CrawlOptionsDto, MatchOptionsDto, WalkOptionsDto } from 'src/dtos/library.dto.js';
+ import { LoggingRepository } from 'src/repositories/logging.repository.js';
+ import { mimeTypes } from 'src/utils/mime-types.js';
++import { RemoteReadError } from 'src/utils/vitrine-remote.js';
+ 
+ export interface WatchEvents {
+   onReady(): void;
+@@ -280,6 +281,7 @@
+       extensions: mimeTypes.getSupportedFileExtensions(),
+     })) {
+       for (const { path, message } of errors) {
++        if (process.env.VITRINE_EMBEDDED) throw new RemoteReadError('Incomplete library walk: ' + message);
+         this.logger.warn(path ? `Unable to walk ${path}: ${message}` : `Unable to walk: ${message}`);
+       }
+ 
+diff --git a/server/src/repositories/job.repository.ts b/server/src/repositories/job.repository.ts
+--- a/server/src/repositories/job.repository.ts
++++ b/server/src/repositories/job.repository.ts
+@@ -1,7 +1,8 @@
+ import { getQueueToken } from '@nestjs/bullmq';
+ import { Injectable } from '@nestjs/common';
+ import { ModuleRef, Reflector } from '@nestjs/core';
+-import { JobsOptions, Queue, Worker } from 'bullmq';
++import { DelayedError, JobsOptions, Queue, Worker } from 'bullmq';
++import { RemoteReadError } from 'src/utils/vitrine-remote.js';
+ import { setTimeout } from 'node:timers/promises';
+ import { JOBS_CLEAN_BATCH_SIZE } from 'src/constants.js';
+ import { JobConfig } from 'src/decorators.js';
+@@ -94,7 +95,17 @@
+       this.logger.debug(`Starting worker for queue: ${queueName}`);
+       this.workers[queueName] = new Worker(
+         queueName,
+-        (job) => this.eventRepository.emit('JobRun', queueName, job as JobItem),
++        async (job, token) => {
++          try {
++            await this.eventRepository.emit('JobRun', queueName, job as JobItem);
++          } catch (error) {
++            if (!(error instanceof RemoteReadError) || job.attemptsStarted >= 32) throw error;
++            // Keep the same durable job, including the upload source needed for follow-up jobs.
++            const delay = Math.min(4 * 3600_000, 30_000 * 2 ** (job.attemptsStarted - 1));
++            await job.moveToDelayed(Date.now() + delay + Math.floor(Math.random() * delay / 5), token);
++            throw new DelayedError();
++          }
++        },
+         { ...bull.config, concurrency: 1, name: ImmichWorker.Microservices },
+       );
+     }
+diff --git a/server/src/repositories/metadata.repository.ts b/server/src/repositories/metadata.repository.ts
+--- a/server/src/repositories/metadata.repository.ts
++++ b/server/src/repositories/metadata.repository.ts
+@@ -204,7 +204,16 @@
+     await this.exiftool.end();
+   }
+ 
+-  readTags(path: string): Promise<ImmichTags> {
++  readTags(path: string, strict = false): Promise<ImmichTags> {
++    if (strict) {
++      // No -ee. A media read error must reach BullMQ before any upsert.
++      return this.exiftool.read(path).then((tags) => {
++        if (tags.Error || !tags.FileType || /read error|error reading|truncated|end of file/i.test([tags.Warning, tags.errors].join(' '))) {
++          throw new Error('Incomplete ExifTool input');
++        }
++        return tags as ImmichTags;
++      });
++    }
+     const options: ReadTaskOptions | undefined = mimeTypes.isVideo(path) ? { readArgs: ['-ee'] } : undefined;
+ 
+     return this.exiftool.read(path, options).catch((error) => {
+diff --git a/server/src/services/metadata.service.ts b/server/src/services/metadata.service.ts
+--- a/server/src/services/metadata.service.ts
++++ b/server/src/services/metadata.service.ts
+@@ -33,6 +33,7 @@
+ import { isAssetChecksumConstraint } from 'src/utils/database.js';
+ import { mergeTimeZone } from 'src/utils/date.js';
+ import { mimeTypes } from 'src/utils/mime-types.js';
++import { remoteInput, remoteRead, decodeInput, isRemote } from 'src/utils/vitrine-remote.js';
+ import { batched, isFaceImportEnabled } from 'src/utils/misc.js';
+ import { upsertTags } from 'src/utils/tag.js';
+ import { Tasks } from 'src/utils/tasks.js';
+@@ -237,11 +238,17 @@
+     }
+ 
+     const isRaw = asset.type === AssetType.Image && mimeTypes.isRaw(asset.originalPath);
++    const remote = isRemote(asset.originalPath);
++    const needsThumbnail = data.source === 'upload' || data.source === 'copy';
++    await using copy = await remoteInput(asset.originalPath, asset.type === AssetType.Video, !needsThumbnail);
+     const [exifResult, stats, dimensions] = await Promise.all([
+-      this.getExifTags(asset),
+-      this.storageRepository.stat(asset.originalPath),
++      decodeInput(copy?.path ?? asset.originalPath, () => this.getExifTags(asset, copy?.path)),
++      remoteRead(asset.originalPath, () => this.storageRepository.stat(asset.originalPath)),
+       // The EXIF dimensions of RAW files are unreliable as they can hold the size of a preview or padding
+-      isRaw ? this.mediaRepository.getImageMetadata(asset.originalPath).catch(() => null) : null,
++      isRaw ? decodeInput(asset.originalPath, () => this.mediaRepository.getImageMetadata(asset.originalPath)).catch((error) => {
++        if (remote) throw error;
++        return null;
++      }) : null,
+     ]);
+     const { tags: exifTags, audio, video, packets, format } = exifResult;
+     this.logger.verbose('Exif Tags', exifTags);
+@@ -249,6 +256,10 @@
+     const dates = this.getDates(asset, exifTags, stats);
+ 
+     const { width, height } = dimensions ?? { width: exifTags.ImageWidth, height: exifTags.ImageHeight };
++    if (remote && (!width || !height || !Object.keys(exifTags).length ||
++        (asset.type === AssetType.Video && (!format?.formatName || !video?.codecName || !video.timeBase || !video.timeBaseNum)))) {
++      throw new Error('Incomplete media metadata');
++    }
+     let geo: ReverseGeocodeResult = { country: null, state: null, city: null },
+       latitude: number | null = null,
+       longitude: number | null = null;
+@@ -399,7 +410,7 @@
+       },
+     );
+ 
+-    if (this.isMotionPhoto(asset, exifTags)) {
++    if (!remote && this.isMotionPhoto(asset, exifTags)) {
+       tasks.push(() => this.applyMotionPhotos(asset, exifTags, dates, stats));
+     }
+ 
+@@ -440,6 +451,7 @@
+       return;
+     }
+ 
++    if (isRemote(asset.originalPath)) await remoteRead(asset.originalPath, () => this.storageRepository.stat(asset.originalPath));
+     let sidecarPath = null;
+     for (const candidate of this.getSidecarCandidates(asset)) {
+       const isExists = await this.storageRepository.checkFileExists(candidate, constants.R_OK);
+@@ -558,14 +570,15 @@
+     return candidates;
+   }
+ 
+-  private async getExifTags(asset: { originalPath: string; files: AssetFile[]; type: AssetType }) {
++  private async getExifTags(asset: { originalPath: string; files: AssetFile[]; type: AssetType }, input = asset.originalPath) {
++    const remote = isRemote(asset.originalPath);
+     const { sidecarFile } = getAssetFiles(asset.files);
+     const shouldProbe = asset.type === AssetType.Video || asset.originalPath.toLowerCase().endsWith('.gif');
+ 
+     const [mediaTags, sidecarTags, videoResult] = await Promise.all([
+-      this.metadataRepository.readTags(asset.originalPath),
+-      sidecarFile ? this.metadataRepository.readTags(sidecarFile.path) : null,
+-      shouldProbe ? this.getVideoTags(asset.originalPath) : null,
++      remote ? this.metadataRepository.readTags(input, true) : this.metadataRepository.readTags(input),
++      sidecarFile ? (remote ? decodeInput(sidecarFile.path, () => this.metadataRepository.readTags(sidecarFile.path, true)) : this.metadataRepository.readTags(sidecarFile.path)) : null,
++      shouldProbe ? this.getVideoTags(input, remote) : null,
+     ]);
+ 
+     // prefer dates from sidecar tags
+@@ -1107,11 +1120,11 @@
+     return Number.isFinite(seconds) ? Math.round(Duration.fromObject({ seconds }).toMillis()) : null;
+   }
+ 
+-  private async getVideoTags(originalPath: string) {
++  private async getVideoTags(originalPath: string, remote = false) {
+     const { videoStreams, audioStreams, format } = await this.mediaRepository.probe(originalPath);
+     const video = videoStreams[0];
+     const audio = audioStreams[0];
+-    const packets = video?.timeBase ? await this.mediaRepository.probePackets(originalPath, video.index) : null;
++    const packets = !remote && video?.timeBase ? await this.mediaRepository.probePackets(originalPath, video.index) : null;
+ 
+     const tags: Pick<ImmichTags, 'Duration' | 'Orientation' | 'ImageWidth' | 'ImageHeight'> = {};
+ 
+diff --git a/server/src/services/media.service.ts b/server/src/services/media.service.ts
+--- a/server/src/services/media.service.ts
++++ b/server/src/services/media.service.ts
+@@ -42,6 +42,7 @@
+ import { checkFaceVisibility, checkOcrVisibility } from 'src/utils/editor.js';
+ import { BaseConfig, ThumbnailConfig } from 'src/utils/media.js';
+ import { mimeTypes } from 'src/utils/mime-types.js';
++import { remoteInput, decodeInput, isRemote } from 'src/utils/vitrine-remote.js';
+ import { batched, clamp } from 'src/utils/misc.js';
+ import { getOutputDimensions } from 'src/utils/transform.js';
+ 
+@@ -171,7 +172,9 @@
+       return JobStatus.Failed;
+     }
+ 
+-    const generated = await this.generateEditedThumbnails(asset, config);
++    await using copy = await remoteInput(asset.originalPath, asset.type === AssetType.Video, true);
++    const input = copy ? { ...asset, originalPath: copy.path } : asset;
++    const generated = await decodeInput(input.originalPath, () => this.generateEditedThumbnails(input, config));
+     await this.syncFiles(
+       asset.files.filter((file) => file.isEdited),
+       generated?.files ?? [],
+@@ -179,7 +182,7 @@
+ 
+     let thumbhash: Buffer | undefined = generated?.thumbhash;
+     if (!thumbhash) {
+-      const original = await this.extractOriginalImage(asset, config.image);
++      const original = await decodeInput(input.originalPath, () => this.extractOriginalImage(input, config.image));
+       using bitmap = original.bitmap;
+       thumbhash = await this.mediaRepository.generateThumbhash(bitmap, {});
+     }
+@@ -209,19 +212,21 @@
+       return JobStatus.Skipped;
+     }
+ 
++    await using copy = await remoteInput(asset.originalPath, asset.type === AssetType.Video, true);
++    const input = copy ? { ...asset, originalPath: copy.path } : asset;
+     let generated: Awaited<ReturnType<MediaService['generateImageThumbnails']>>;
+     if (asset.type === AssetType.Video || asset.originalFileName.toLowerCase().endsWith('.gif')) {
+       this.logger.verbose(`Thumbnail generation for video ${id} ${asset.originalPath}`);
+-      generated = await this.generateVideoThumbnails(asset, config);
++      generated = await decodeInput(input.originalPath, () => this.generateVideoThumbnails(input, config));
+     } else if (asset.type === AssetType.Image) {
+       this.logger.verbose(`Thumbnail generation for image ${id} ${asset.originalPath}`);
+-      generated = await this.generateImageThumbnails(asset, config);
++      generated = await decodeInput(input.originalPath, () => this.generateImageThumbnails(input, config));
+     } else {
+       this.logger.warn(`Skipping thumbnail generation for asset ${id}: ${asset.type} is not an image or video`);
+       return JobStatus.Skipped;
+     }
+ 
+-    const editedGenerated = await this.generateEditedThumbnails(asset, config);
++    const editedGenerated = await decodeInput(input.originalPath, () => this.generateEditedThumbnails(input, config));
+     if (editedGenerated) {
+       generated.files.push(...editedGenerated.files);
+     }
+@@ -241,6 +246,7 @@
+     try {
+       images = await this.mediaRepository.getEmbeddedImages(originalPath, Object.keys(EMBEDDED_IMAGE_FORMATS));
+     } catch (error) {
++      if (isRemote(originalPath)) throw error;
+       this.logger.debug(`Could not read embedded images from ${originalPath}: ${error}`);
+       return null;
+     }
+@@ -260,8 +266,12 @@
+   }
+ 
+   private async extractOriginalImage(asset: ThumbnailAsset, image: SystemConfig['image'], useEdits = false) {
+-    const isExtractEmbedded = image.extractEmbedded && mimeTypes.isRaw(asset.originalFileName);
+-    const extracted = isExtractEmbedded ? await this.extractImage(asset.originalPath, image.preview.size) : null;
++    const remoteRaw = isRemote(asset.originalPath) && mimeTypes.isRaw(asset.originalPath);
++    const isExtractEmbedded = remoteRaw || (image.extractEmbedded && mimeTypes.isRaw(asset.originalFileName));
++    const extracted = isExtractEmbedded ? await this.extractImage(asset.originalPath, remoteRaw ? 1 : image.preview.size) : null;
++    // Some DNGs contain no displayable preview. Develop the sensor image once,
++    // using the same bounded scratch space as a JPEG when it fits.
++    await using copy = remoteRaw && !extracted ? await remoteInput(asset.originalPath, false, true, true) : undefined;
+     const isGenerateFullsize =
+       ((image.fullsize.enabled || asset.exifInfo.projectionType === 'EQUIRECTANGULAR') &&
+         !mimeTypes.isWebSupportedImage(asset.originalPath)) ||
+@@ -269,7 +279,7 @@
+     const isConvertFullsize =
+       isGenerateFullsize && (useEdits || !extracted || !mimeTypes.isWebSupportedImage(` .${extracted.format}`));
+ 
+-    const bitmap = await this.mediaRepository.decodeImage(extracted ? extracted.buffer : asset.originalPath, {
++    const bitmap = await this.mediaRepository.decodeImage(extracted ? extracted.buffer : (copy?.path ?? asset.originalPath), {
+       profile: image.colorspace,
+       strict: process.env.IMMICH_PROCESS_INVALID_IMAGES !== 'true',
+       size: isConvertFullsize ? undefined : image.preview.size,
+@@ -406,7 +416,7 @@
+     const { x1, y1, x2, y2, oldWidth, oldHeight, exifOrientation, previewPath, originalPath, edits } = data;
+     const orientationEdits = edits.filter((edit) => edit.action !== AssetEditAction.Crop);
+     let inputImage: string | Buffer;
+-    if (data.type === AssetType.Video) {
++    if (data.type === AssetType.Video || isRemote(originalPath)) {
+       if (!previewPath) {
+         this.logger.error(`Could not generate person thumbnail for video ${personGroupId}: missing preview path`);
+         return JobStatus.Failed;
+@@ -568,6 +578,7 @@
+       return JobStatus.Failed;
+     }
+ 
++    if (isRemote(asset.originalPath)) return JobStatus.Skipped;
+     const input = asset.originalPath;
+     const output = StorageCore.getEncodedVideoPath(asset);
+     this.storageCore.ensureFolders(output);

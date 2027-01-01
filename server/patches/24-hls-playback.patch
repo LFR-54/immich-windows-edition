@@ -1,0 +1,53 @@
+# Report sessions which have actually started transcoding, including seeks and inactivity cleanup.
+diff --git a/server/src/services/transcoding.service.ts b/server/src/services/transcoding.service.ts
+--- a/server/src/services/transcoding.service.ts
++++ b/server/src/services/transcoding.service.ts
+@@ -38,6 +38,8 @@
+ 
+ @Injectable()
+ export class TranscodingService extends BaseService {
++  static onPlayback?: (sessions: number) => void;
++  private playing = new Set<string>();
+   private sessions = new Map<string, Session>();
+   private videoInterfaces: VideoInterfaces = { dri: [], mali: false };
+   private cleanupInterval: NodeJS.Timeout | null = null;
+@@ -99,6 +101,9 @@
+       return;
+     }
+     this.sessions.delete(sessionId);
++    if (this.playing.delete(sessionId)) {
++      TranscodingService.onPlayback?.(this.playing.size);
++    }
+     if (this.cleanupInterval && this.sessions.size === 0) {
+       clearInterval(this.cleanupInterval);
+       this.cleanupInterval = null;
+@@ -259,8 +264,16 @@
+     this.logger.log(
+       `Starting HLS transcode for asset ${session.assetId} variant ${variantIndex} with command: ffmpeg ${args.join(' ')}`,
+     );
++    // A close can arrive during the asynchronous probe or directory creation.
++    if (this.sessions.get(session.id) !== session) {
++      return;
++    }
+     const process = this.processRepository.spawn('ffmpeg', args, { stdio: ['ignore', 'ignore', 'pipe'] });
+     this.attachProcessHandlers(process, session, variantIndex);
++    if (process.pid && !this.playing.has(session.id)) {
++      this.playing.add(session.id);
++      TranscodingService.onPlayback?.(this.playing.size);
++    }
+     return process;
+   }
+ 
+@@ -314,6 +327,12 @@
+       stderr += chunk.toString();
+     });
+ 
++    process.on('error', (error) => {
++      watcher.close();
++      if (session.process === process) {
++        void this.failSession(session, error.message).catch((error) => this.logger.error(error));
++      }
++    });
+     process.on('exit', (code) => {
+       watcher.close();
+       if (session.process !== process || session.variantIndex !== variantIndex) {

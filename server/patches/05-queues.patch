@@ -1,0 +1,25 @@
+# Local admission control, independent of global user pause flags. Drain in-flight jobs on stop.
+diff --git a/server/src/repositories/job.repository.ts b/server/src/repositories/job.repository.ts
+--- a/server/src/repositories/job.repository.ts
++++ b/server/src/repositories/job.repository.ts
+@@ -100,6 +100,20 @@
+     }
+   }
+ 
++  async setLocalPause(paused: boolean) {
++    const exempt = new Set([QueueName.Notification, QueueName.BackgroundTask, QueueName.BackupDatabase]);
++    const names = Object.values(QueueName).filter((name) => !exempt.has(name) && this.workers[name]);
++    await Promise.all(names.map((name) => {
++      const worker = this.workers[name]!;
++      return paused ? worker.pause(true) : worker.resume();
++    }));
++    return names.filter((name) => this.workers[name]!.isPaused());
++  }
++
++  async drainWorkers() {
++    await Promise.all(Object.values(this.workers).map((worker) => worker.close()));
++  }
++
+   watchWorkers() {
+     this.workerWatcher ??= setInterval(() => void this.checkWorkers(), WORKER_WATCH_INTERVAL_MS);
+   }

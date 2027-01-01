@@ -1,0 +1,13 @@
+# Allow idle ExifTool children to exit, while reusing them during imports.
+diff --git a/server/src/repositories/metadata.repository.ts b/server/src/repositories/metadata.repository.ts
+--- a/server/src/repositories/metadata.repository.ts
++++ b/server/src/repositories/metadata.repository.ts
+@@ -159,6 +159,8 @@
+     Pick<ImmichTagOverrides, Extract<ImmichTag, keyof ImmichTagOverrides>> {}
+ 
+ export const exiftoolOptions: Partial<ExifToolOptions> = {
++  maxIdleMsPerProcess: 10_000,
++  onIdleIntervalMillis: 2500,
+   defaultVideosToUTC: true,
+   backfillTimezones: true,
+   inferTimezoneFromDatestamps: true,

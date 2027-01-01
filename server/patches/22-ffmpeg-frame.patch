@@ -1,0 +1,30 @@
+# Wait for the complete in-memory frame without treating normal EOF as an aborted pipe.
+diff --git a/server/src/repositories/media.repository.ts b/server/src/repositories/media.repository.ts
+--- a/server/src/repositories/media.repository.ts
++++ b/server/src/repositories/media.repository.ts
+@@ -7,6 +7,7 @@
+ import { spawn } from 'node:child_process';
+ import fs from 'node:fs/promises';
+ import { Writable } from 'node:stream';
++import { finished } from 'node:stream/promises';
+ import { Exif } from 'src/database.js';
+ import {
+   AacProfile,
+@@ -370,12 +371,17 @@
+   async getVideoFrame(input: string, options: TranscodeCommand): Promise<Buffer> {
+     const chunks: Buffer[] = [];
+     const output = new Writable({
++      // This sink owns no OS resource. Its normal close can precede process exit
++      // by more than fluent-ffmpeg's 20 ms grace period on CPU-limited Windows.
++      // Keep errors and finish, but never signal an abandoned consumer.
++      emitClose: false,
+       write(chunk: Buffer, _encoding, callback) {
+         chunks.push(chunk);
+         callback();
+       },
+     });
+     await this.transcode(input, output, options);
++    await finished(output, { cleanup: true });
+     return Buffer.concat(chunks);
+   }
+ 

@@ -1,0 +1,190 @@
+# Prefer local work throughout the pipeline and count BullMQ prioritized jobs.
+diff --git a/server/src/repositories/asset-job.repository.ts b/server/src/repositories/asset-job.repository.ts
+--- a/server/src/repositories/asset-job.repository.ts
++++ b/server/src/repositories/asset-job.repository.ts
+@@ -5,6 +5,9 @@
+ import { columns } from 'src/database.js';
+ import { DummyValue, GenerateSql } from 'src/decorators.js';
+ import { AssetFileType, AssetStatus, AssetType, AssetVisibility } from 'src/enum.js';
++import { JobName } from 'src/enum.js';
++import type { JobItem } from 'src/types.js';
++import { isRemote } from 'src/utils/vitrine-remote.js';
+ import { DB } from 'src/schema/index.js';
+ import {
+   asUuid,
+@@ -24,6 +27,86 @@
+ @Injectable()
+ export class AssetJobRepository {
+   constructor(@InjectKysely() private db: Kysely<DB>) {}
++
++  // Resolve only the source path, in bounded batches. Never issue one query per row of an import.
++  async remoteJobs(items: JobItem[]) {
++    const remote = new Set<JobItem>();
++    const assets = new Map<string, JobItem[]>();
++    const faces = new Map<string, JobItem[]>();
++    const persons = new Map<string, JobItem[]>();
++    const group = (map: Map<string, JobItem[]>, id: string, item: JobItem) => {
++      const bucket = map.get(id) ?? [];
++      bucket.push(item);
++      map.set(id, bucket);
++    };
++    for (const item of items) {
++      switch (item.name) {
++        case JobName.LibrarySyncFiles:
++        case JobName.LibraryRemoveAsset:
++          if (item.data.paths.some(isRemote)) remote.add(item);
++          break;
++        case JobName.FileDelete:
++          if (item.data.files.some((path) => path && isRemote(path))) remote.add(item);
++          break;
++        case JobName.WorkflowAssetTrigger:
++          group(assets, item.data.assetId, item);
++          break;
++        case JobName.FacialRecognition:
++          group(faces, item.data.id, item);
++          break;
++        case JobName.PersonGenerateThumbnail:
++        case JobName.PersonFileMigration:
++          group(persons, item.data.personGroupId, item);
++          break;
++        case JobName.AssetDelete:
++        case JobName.AssetUploadCleanup:
++        case JobName.AssetEncodeVideo:
++        case JobName.AssetGenerateThumbnails:
++        case JobName.AssetEditThumbnailGeneration:
++        case JobName.AssetExtractMetadata:
++        case JobName.SidecarCheck:
++        case JobName.SidecarWrite:
++        case JobName.AssetDetectFaces:
++        case JobName.AssetDetectDuplicates:
++        case JobName.SmartSearch:
++        case JobName.Ocr:
++        case JobName.AssetFileMigration:
++        case JobName.StorageTemplateMigrationSingle:
++          group(assets, item.data.id, item);
++      }
++    }
++
++    for (const map of [assets, faces, persons]) {
++      const ids = [...map.keys()];
++      for (let offset = 0; offset < ids.length; offset += 1000) {
++        const batch = ids.slice(offset, offset + 1000);
++        const base = this.db.selectFrom('asset').select('asset.originalPath');
++        const byFace = base.innerJoin('asset_face as f', 'f.assetId', 'asset.id');
++        if (map === persons) {
++          const rows = await byFace
++            .innerJoin('person as p', 'p.faceAssetId', 'f.id')
++            .select(['p.personGroupId', 'p.ownerId'])
++            .where('p.personGroupId', 'in', batch)
++            .execute();
++          for (const row of rows) {
++            if (!isRemote(row.originalPath)) continue;
++            for (const job of persons.get(row.personGroupId) ?? []) {
++              if (job.data && 'ownerId' in job.data && job.data.ownerId === row.ownerId) remote.add(job);
++            }
++          }
++        } else {
++          const rows = map === faces
++            ? await byFace.select('f.id').where('f.id', 'in', batch).execute()
++            : await base.select('asset.id').where('asset.id', 'in', batch).execute();
++          for (const row of rows) {
++            if (!isRemote(row.originalPath)) continue;
++            for (const job of map.get(row.id) ?? []) remote.add(job);
++          }
++        }
++      }
++    }
++    return remote;
++  }
+ 
+   @GenerateSql({ params: [DummyValue.UUID] })
+   getForSearchDuplicatesJob(id: string) {
+diff --git a/server/src/repositories/job.repository.ts b/server/src/repositories/job.repository.ts
+--- a/server/src/repositories/job.repository.ts
++++ b/server/src/repositories/job.repository.ts
+@@ -8,6 +8,7 @@
+ import { JobConfig } from 'src/decorators.js';
+ import { QueueJobResponseDto, QueueJobSearchDto } from 'src/dtos/queue.dto.js';
+ import { ImmichWorker, JobName, JobStatus, MetadataKey, QueueCleanType, QueueJobStatus, QueueName } from 'src/enum.js';
++import { AssetJobRepository } from 'src/repositories/asset-job.repository.js';
+ import { ConfigRepository } from 'src/repositories/config.repository.js';
+ import { EventRepository } from 'src/repositories/event.repository.js';
+ import { LoggingRepository } from 'src/repositories/logging.repository.js';
+@@ -214,14 +215,26 @@
+     return total;
+   }
+ 
+-  getJobCounts(name: QueueName): Promise<JobCounts> {
+-    return this.getQueue(name).getJobCounts(
+-      'active',
+-      'completed',
+-      'failed',
+-      'delayed',
+-      'waiting',
+-    ) as unknown as Promise<JobCounts>;
++  async getJobCounts(name: QueueName): Promise<JobCounts> {
++    const { prioritized, ...counts } = await this.getQueue(name).getJobCounts(
++      'active', 'completed', 'failed', 'delayed', 'waiting', 'prioritized',
++    );
++    return { ...counts, waiting: counts.waiting + prioritized } as JobCounts;
++  }
++
++  async vitrineCounts() {
++    const queues = await Promise.all(Object.values(QueueName).map((name) =>
++      this.getQueue(name).getJobCounts('active', 'waiting', 'prioritized', 'delayed', 'failed'),
++    ));
++    const totals = { active: 0, waiting: 0, prioritized: 0, delayed: 0, failed: 0 };
++    for (const q of queues) {
++      totals.active += q.active;
++      totals.waiting += q.waiting + q.prioritized;
++      totals.prioritized += q.prioritized;
++      totals.delayed += q.delayed;
++      totals.failed += q.failed;
++    }
++    return totals;
+   }
+ 
+   private getQueueName(name: JobName) {
+@@ -233,19 +246,24 @@
+       return;
+     }
+ 
++    // BullMQ dispatches unprioritized jobs before positive priorities.
++    // Bulk insertion uses "opts", otherwise the priority would silently be lost.
++    const remote = process.env.VITRINE_LOCAL_DRIVES
++      ? await this.moduleRef.get(AssetJobRepository, { strict: false }).remoteJobs(items)
++      : undefined;
+     const promises = [];
+-    const itemsByQueue = {} as Record<string, (JobItem & { data: any; options: JobsOptions | undefined })[]>;
++    const itemsByQueue = {} as Record<string, (JobItem & { data: any; opts: JobsOptions | undefined })[]>;
+     for (const item of items) {
+       const queueName = this.getQueueName(item.name);
+       const job = {
+         name: item.name,
+         data: item.data || {},
+-        options: this.getJobOptions(item) || undefined,
+-      } as JobItem & { data: any; options: JobsOptions | undefined };
+-
+-      if (job.options?.jobId || job.options?.deduplication) {
++        opts: remote?.has(item) ? { ...this.getJobOptions(item), priority: 100 } : this.getJobOptions(item) || undefined,
++      } as JobItem & { data: any; opts: JobsOptions | undefined };
++
++      if (job.opts?.jobId || job.opts?.deduplication) {
+         // need to use add() instead of addBulk() for jobId/deduplication to take effect
+-        promises.push(this.getQueue(queueName).add(item.name, item.data, job.options));
++        promises.push(this.getQueue(queueName).add(item.name, item.data, job.opts));
+       } else {
+         itemsByQueue[queueName] ||= [];
+         itemsByQueue[queueName].push(job);
+@@ -280,7 +298,10 @@
+   }
+ 
+   async searchJobs(name: QueueName, dto: QueueJobSearchDto): Promise<QueueJobResponseDto[]> {
+-    const jobs = await this.getQueue(name).getJobs(dto.status ?? Object.values(QueueJobStatus), 0, 1000);
++    const types = dto.status ?? Object.values(QueueJobStatus);
++    const jobs = await this.getQueue(name).getJobs(
++      types.includes(QueueJobStatus.Waiting) ? [...types, 'prioritized'] : types, 0, 1000,
++    );
+     return jobs.map((job) => {
+       const { id, name, timestamp, data } = job;
+       return { id, name: name as JobName, timestamp, data };

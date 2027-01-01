@@ -1,0 +1,21 @@
+# Use component boundaries and drive-aware comparison, including mixed separators.
+diff --git a/server/src/cores/storage.core.ts b/server/src/cores/storage.core.ts
+--- a/server/src/cores/storage.core.ts
++++ b/server/src/cores/storage.core.ts
+@@ -1,4 +1,4 @@
+-import { dirname, extname, join, resolve } from 'node:path';
++import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+ import { StorageAsset } from 'src/database.js';
+ import {
+   AssetFileType,
+@@ -150,6 +150,10 @@
+   }
+ 
+   static isImmichPath(path: string) {
++    if (process.platform === 'win32') {
++      const suffix = relative(StorageCore.getMediaLocation(), path);
++      return suffix !== '..' && !suffix.startsWith('..' + sep) && !isAbsolute(suffix);
++    }
+     const resolvedPath = resolve(path);
+     const resolvedAppMediaLocation = StorageCore.getMediaLocation();
+     const normalizedPath = resolvedPath.endsWith('/') ? resolvedPath : resolvedPath + '/';

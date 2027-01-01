@@ -1,0 +1,79 @@
+# Use regular video playback until a decoder fails or adaptive quality is requested.
+diff --git a/web/src/lib/components/asset-viewer/VideoNativeViewer.svelte b/web/src/lib/components/asset-viewer/VideoNativeViewer.svelte
+--- a/web/src/lib/components/asset-viewer/VideoNativeViewer.svelte
++++ b/web/src/lib/components/asset-viewer/VideoNativeViewer.svelte
+@@ -82,7 +82,25 @@
+   let isLoading = $state(true);
+   let hasLoadedMetadata = $state(false);
+   let directAssetId = $state<string>();
+-  const useHls = $derived(publicConfig.ffmpeg.realtime.enabled && directAssetId !== assetId);
++  let requested = $state<{ id: string; seconds: number }>();
++  const offerHls = $derived(publicConfig.ffmpeg.realtime.enabled && directAssetId !== assetId);
++  const useHls = $derived(offerHls && requested?.id === assetId);
++
++  // Try the existing authenticated playback path first. A capability check based on
++  // a filename alone cannot distinguish H.264 and HEVC, or unsupported codec profiles.
++  function requestHls() {
++    if (!offerHls || useHls) return;
++    requested = { id: assetId, seconds: videoPlayer?.currentTime || 0 };
++    isLoading = true;
++  }
++
++  function onDirectError(video: HTMLVideoElement) {
++    const code = video.error?.code;
++    if (video === videoPlayer && video.currentSrc && (code === MediaError.MEDIA_ERR_DECODE || code === MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED)) {
++      requestHls();
++    }
++  }
++
+   let assetFileUrl = $derived.by(() => {
+     if (useHls) {
+       return getAssetHlsUrl(assetId);
+@@ -270,7 +288,8 @@
+         videoPlayer.config = hlsConfig;
+         videoPlayer.src = assetFileUrl;
+         const el = videoPlayer;
+-        queueMicrotask(() => wireHlsListeners(el, assetId));
++        const seconds = requested?.id === assetId ? requested.seconds : 0;
++        queueMicrotask(() => wireHlsListeners(el, assetId, seconds));
+       } else {
+         videoPlayer.load();
+       }
+@@ -296,6 +315,12 @@
+   });
+ 
+   const handleCanPlay = async (video: HTMLVideoElement) => {
++    // Edge can accept an MP4 audio track while silently discarding unsupported HEVC.
++    // Once canplay fires a decoded video track must have non-zero dimensions.
++    if (video === videoPlayer && offerHls && !useHls && video.videoWidth === 0) {
++      requestHls();
++      return;
++    }
+     try {
+       if (!video.paused) {
+         await video.play();
+@@ -425,6 +450,7 @@
+             bind:this={videoPlayer}
+             slot="media"
+             src={assetFileUrl}
++            onerror={(event) => onDirectError(event.currentTarget as HTMLVideoElement)}
+             loop={$loopVideoPreference && loopVideo}
+             autoplay={$autoPlayVideo}
+             disablePictureInPicture
+@@ -467,6 +493,16 @@
+                   <Icon slot="back-icon" icon={mdiChevronLeft} class="m-2" />
+                   <span slot="title">{$t('video_quality')}</span>
+                 </media-rendition-menu>
++              </media-settings-menu-item>
++            {:else if offerHls}
++              <media-settings-menu-item
++                class="mx-1 cursor-pointer rounded-lg p-1 ps-2"
++                onclickcapture={requestHls}
++                onkeydowncapture={(event: KeyboardEvent) => {
++                  if (event.key === 'Enter' || event.key === ' ') requestHls();
++                }}
++              >
++                {$t('video_quality')} · {$t('media_chrome.auto')}
+               </media-settings-menu-item>
+             {/if}
+           </media-settings-menu>

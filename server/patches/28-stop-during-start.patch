@@ -1,0 +1,45 @@
+# Drain SQL sessions during startup, leave interrupted geodata imports incomplete.
+diff --git a/server/src/repositories/map.repository.ts b/server/src/repositories/map.repository.ts
+--- a/server/src/repositories/map.repository.ts
++++ b/server/src/repositories/map.repository.ts
+@@ -44,6 +44,8 @@
+ 
+ @Injectable()
+ export class MapRepository {
++  static stopping = () => false;
++
+   private countryNames?: Promise<CountryNames>;
+ 
+   constructor(
+@@ -66,7 +68,10 @@
+       return;
+     }
+ 
++    if (MapRepository.stopping()) return;
+     await Promise.all([this.importGeodata(), this.importNaturalEarthCountries()]);
++    // Never mark an interrupted import as complete. The next boot rebuilds the table.
++    if (MapRepository.stopping()) return;
+ 
+     await this.metadataRepository.set(SystemMetadataKey.ReverseGeocodingState, {
+       lastUpdate: geodataDate,
+@@ -316,7 +321,7 @@
+       .expression(sql`ll_to_earth_public(latitude, longitude)`)
+       .execute();
+     await this.loadCities500(admin1, admin2);
+-    await this.createGeodataIndices();
++    if (!MapRepository.stopping()) await this.createGeodataIndices();
+   }
+ 
+   private async loadCities500(admin1Map: Map<string, string>, admin2Map: Map<string, string>) {
+@@ -357,6 +362,11 @@
+       bufferGeodata.push(geoData);
+       // eslint-disable-next-line unicorn/prefer-continue
+       if (bufferGeodata.length >= 5000) {
++        if (MapRepository.stopping()) {
++          input.destroy();
++          await Promise.all(futures);
++          return;
++        }
+         const curLength = bufferGeodata.length;
+         futures.push(
+           this.db

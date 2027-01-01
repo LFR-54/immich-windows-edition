@@ -1,0 +1,25 @@
+# Handle untrusted client names with the same POSIX rules before ZIP sanitization on every server.
+diff --git a/server/src/utils/file.ts b/server/src/utils/file.ts
+--- a/server/src/utils/file.ts
++++ b/server/src/utils/file.ts
+@@ -1,7 +1,7 @@
+ import { NotFoundException, StreamableFile } from '@nestjs/common';
+ import { NextFunction, Response } from 'express';
+ import { access, constants } from 'node:fs/promises';
+-import { basename, extname } from 'node:path';
++import { basename, extname, posix } from 'node:path';
+ import { promisify } from 'node:util';
+ import sanitize from 'sanitize-filename';
+ import { CacheControl } from 'src/enum.js';
+@@ -29,7 +29,10 @@
+ ) {
+   const path = editedPath ?? originalPath;
+   const libraryFileName = storageTemplate.enabled ? originalPath : originalFileName;
+-  const name = sanitize(getFileNameWithoutExtension(libraryFileName)) || 'unnamed';
++  const stem = storageTemplate.enabled
++    ? getFileNameWithoutExtension(libraryFileName)
++    : posix.basename(libraryFileName, getFilenameExtension(libraryFileName));
++  const name = sanitize(stem) || 'unnamed';
+   return { path, name, extension: getFilenameExtension(path) };
+ }
+ 

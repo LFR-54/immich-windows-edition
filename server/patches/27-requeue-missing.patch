@@ -1,0 +1,77 @@
+# Count work submitted through upstream missing-only handlers and stream interrupted moves.
+diff --git a/server/src/repositories/job.repository.ts b/server/src/repositories/job.repository.ts
+--- a/server/src/repositories/job.repository.ts
++++ b/server/src/repositories/job.repository.ts
+@@ -2,6 +2,7 @@
+ import { Injectable } from '@nestjs/common';
+ import { ModuleRef, Reflector } from '@nestjs/core';
+ import { DelayedError, JobsOptions, Queue, Worker } from 'bullmq';
++import { AsyncLocalStorage } from 'node:async_hooks';
+ import { RemoteReadError } from 'src/utils/vitrine-remote.js';
+ import { setTimeout } from 'node:timers/promises';
+ import { JOBS_CLEAN_BATCH_SIZE } from 'src/constants.js';
+@@ -26,6 +27,14 @@
+ 
+ @Injectable()
+ export class JobRepository {
++  private recovery = new AsyncLocalStorage<Record<string, number>>();
++
++  async countRecovery(action: () => Promise<void>) {
++    const counts: Record<string, number> = {};
++    await this.recovery.run(counts, action);
++    return counts;
++  }
++
+   private workers: Partial<Record<QueueName, Worker>> = {};
+   private handlers: Partial<Record<JobName, JobMapItem>> = {};
+   private workerWatcher?: ReturnType<typeof setInterval>;
+@@ -252,6 +261,10 @@
+       ? await this.moduleRef.get(AssetJobRepository, { strict: false }).remoteJobs(items)
+       : undefined;
+     const promises = [];
++    const recovery = this.recovery.getStore();
++    if (recovery && remote) {
++      items = items.filter((item) => item.name !== JobName.AssetEncodeVideo || !remote.has(item));
++    }
+     const itemsByQueue = {} as Record<string, (JobItem & { data: any; opts: JobsOptions | undefined })[]>;
+     for (const item of items) {
+       const queueName = this.getQueueName(item.name);
+@@ -276,6 +289,10 @@
+     }
+ 
+     await Promise.all(promises);
++    // Count work submitted by this command only, never concurrent normal jobs.
++    if (recovery) {
++      for (const { name } of items) recovery[name] = (recovery[name] ?? 0) + 1;
++    }
+   }
+ 
+   async queue(item: JobItem): Promise<void> {
+diff --git a/server/src/repositories/move.repository.ts b/server/src/repositories/move.repository.ts
+--- a/server/src/repositories/move.repository.ts
++++ b/server/src/repositories/move.repository.ts
+@@ -2,7 +2,7 @@
+ import { sql, type Insertable, type Kysely, type Updateable } from 'kysely';
+ import { InjectKysely } from 'nestjs-kysely';
+ import { DummyValue, GenerateSql } from 'src/decorators.js';
+-import { AssetPathType, type PathType } from 'src/enum.js';
++import { AssetPathType, PersonPathType, type PathType } from 'src/enum.js';
+ import { DB } from 'src/schema/index.js';
+ import { MoveTable } from 'src/schema/tables/move.table.js';
+ 
+@@ -38,6 +38,15 @@
+     return this.db.deleteFrom('move_history').where('id', '=', id).returningAll().executeTakeFirstOrThrow();
+   }
+ 
++  // The upstream cleanup deletes orphans. For recovery we need the remaining
++  // entities, grouped so a move of several derivatives produces a single job.
++  streamPending() {
++    return this.db.selectFrom('move_history as m')
++      .leftJoin('person as p', (join) => join.onRef('p.personGroupId', '=', 'm.entityId').on('m.pathType', '=', PersonPathType.Face))
++      .select(['m.entityId', 'm.pathType', 'p.ownerId'])
++      .orderBy('m.entityId').orderBy('m.pathType').stream();
++  }
++
+   async cleanMoveHistory(): Promise<void> {
+     await this.db
+       .deleteFrom('move_history')

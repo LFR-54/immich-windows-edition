@@ -1,0 +1,109 @@
+# Private PostgreSQL 19 clients, gzip stream and dedicated non-superuser restore.
+diff --git a/server/src/services/database-backup.service.ts b/server/src/services/database-backup.service.ts
+--- a/server/src/services/database-backup.service.ts
++++ b/server/src/services/database-backup.service.ts
+@@ -1,6 +1,7 @@
+ import { BadRequestException, Injectable, Optional } from '@nestjs/common';
+ import { debounce } from 'lodash-es';
+ import { DateTime } from 'luxon';
++import { devNull } from 'node:os';
+ import path, { basename } from 'node:path';
+ import { Duplex, PassThrough, Readable, Writable } from 'node:stream';
+ import { pipeline } from 'node:stream/promises';
+@@ -191,9 +192,13 @@
+       case 'pg_dump':
+       case 'pg_dumpall': {
+         args.push('--clean', '--if-exists');
++        if (process.env.VITRINE_EMBEDDED) {
++          args.push('--exclude-extension=*', '--no-privileges');
++        }
+         break;
+       }
+       case 'psql': {
++        if (process.env.VITRINE_EMBEDDED) args.push('--no-psqlrc');
+         if (options.singleTransaction) {
+           args.push(
+             // don't commit any transaction on failure
+@@ -207,7 +212,7 @@
+         args.push(
+           // used for progress monitoring
+           '--echo-all',
+-          '--output=/dev/null',
++          process.env.VITRINE_EMBEDDED ? `--output=${devNull}` : '--output=/dev/null',
+         );
+         break;
+       }
+@@ -218,8 +223,13 @@
+       throw new UnsupportedPostgresError(databaseVersion);
+     }
+ 
++    if (process.env.VITRINE_EMBEDDED && (!process.env.PG_BIN || !path.isAbsolute(process.env.PG_BIN))) {
++      throw new Error('Expected absolute PG_BIN for the private PostgreSQL installation');
++    }
+     return {
+-      bin: `/usr/lib/postgresql/${databaseMajorVersion}/bin/${bin}`,
++      bin: process.env.VITRINE_EMBEDDED
++        ? path.join(process.env.PG_BIN ?? '', `${bin}.exe`)
++        : `/usr/lib/postgresql/${databaseMajorVersion}/bin/${bin}`,
+       args,
+       databaseUsername,
+       databasePassword,
+@@ -240,7 +250,7 @@
+     const backupFilePath = path.join(StorageCore.getBaseFolder(StorageFolder.Backups), filename);
+     const temporaryFilePath = `${backupFilePath}.tmp`;
+ 
+-    const compression = await this.getCompressionCommand();
++    const compression = process.env.VITRINE_EMBEDDED ? undefined : await this.getCompressionCommand();
+ 
+     let pgdump: Duplex | undefined;
+     let gzip: Duplex | undefined;
+@@ -249,11 +259,14 @@
+       pgdump = this.processRepository.spawnDuplexStream(bin, args, {
+         env: {
+           PATH: process.env.PATH,
++          ...(process.env.VITRINE_EMBEDDED && { SystemRoot: process.env.SystemRoot, TEMP: process.env.TEMP, TMP: process.env.TMP }),
+           PGPASSWORD: databasePassword,
+         },
+       });
+ 
+-      gzip = this.processRepository.spawnDuplexStream(compression.command, compression.args);
++      gzip = compression
++        ? this.processRepository.spawnDuplexStream(compression.command, compression.args)
++        : this.storageRepository.createGzip();
+       const fileStream = this.storageRepository.createWriteStream(temporaryFilePath);
+ 
+       await pipeline(pgdump, gzip, fileStream, { signal });
+@@ -399,6 +412,7 @@
+       let isPgClusterDump = false;
+       const version = findDatabaseBackupVersion(filename);
+       if (version && satisfies(version, '<= 2.4')) {
++        if (process.env.VITRINE_EMBEDDED) throw new BadRequestException('Cluster dumps require an offline migration');
+         isPgClusterDump = true;
+       }
+ 
+@@ -427,6 +441,7 @@
+       const psql = this.processRepository.spawnDuplexStream(bin, args, {
+         env: {
+           PATH: process.env.PATH,
++          ...(process.env.VITRINE_EMBEDDED && { SystemRoot: process.env.SystemRoot, TEMP: process.env.TEMP, TMP: process.env.TMP }),
+           PGPASSWORD: databasePassword,
+         },
+       });
+@@ -465,6 +480,7 @@
+         const psql = this.processRepository.spawnDuplexStream(bin, args, {
+           env: {
+             PATH: process.env.PATH,
++            ...(process.env.VITRINE_EMBEDDED && { SystemRoot: process.env.SystemRoot, TEMP: process.env.TEMP, TMP: process.env.TMP }),
+             PGPASSWORD: databasePassword,
+           },
+         });
+@@ -501,7 +517,8 @@
+     AND pid <> pg_backend_pid();
+ `;
+ 
+-const SQL_RESET_SCHEMA = (username: string) => `
++// The dedicated role owns application objects only. Extensions belong to the bootstrap administrator.
++const SQL_RESET_SCHEMA = (username: string) => process.env.VITRINE_EMBEDDED ? 'DROP OWNED BY CURRENT_USER;\n' : `
+   -- re-create the default schema
+   DROP SCHEMA public CASCADE;
+   CREATE SCHEMA public;

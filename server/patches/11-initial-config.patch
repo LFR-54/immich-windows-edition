@@ -1,0 +1,37 @@
+# Only seed absent settings, in the migration lock before ConfigInit. Admin changes always win.
+diff --git a/server/src/repositories/database.repository.ts b/server/src/repositories/database.repository.ts
+--- a/server/src/repositories/database.repository.ts
++++ b/server/src/repositories/database.repository.ts
+@@ -19,7 +19,7 @@
+ } from 'src/constants.js';
+ import { TransactionHandle } from 'src/database.js';
+ import { GenerateSql } from 'src/decorators.js';
+-import { DatabaseExtension, DatabaseLock, VectorIndex } from 'src/enum.js';
++import { DatabaseExtension, DatabaseLock, SystemMetadataKey, VectorIndex } from 'src/enum.js';
+ import { ConfigRepository } from 'src/repositories/config.repository.js';
+ import { LoggingRepository } from 'src/repositories/logging.repository.js';
+ import { immich_uuid_v7 } from 'src/schema/functions.js';
+@@ -401,6 +401,23 @@
+       throw error;
+     }
+ 
++    if (process.env.VITRINE_EMBEDDED) {
++      const single = { concurrency: 1 };
++      await this.db.insertInto('system_metadata').values({
++        key: SystemMetadataKey.SystemConfig,
++        value: {
++          job: {
++            thumbnailGeneration: single, metadataExtraction: single, faceDetection: single, smartSearch: single,
++            backgroundTask: single, migration: single, search: single, sidecar: single, library: single,
++            workflow: single, editor: single,
++          },
++          ffmpeg: { threads: 2 },
++          image: { extractEmbedded: true },
++          newVersionCheck: { enabled: false },
++        },
++      }).onConflict((conflict) => conflict.column('key').doNothing()).execute();
++    }
++
+     this.logger.log('Finished running migrations');
+     return results.length;
+   }

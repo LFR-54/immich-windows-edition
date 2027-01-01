@@ -1,0 +1,54 @@
+# Fall back to the existing playback URL for files with no HLS index.
+diff --git a/web/src/lib/components/asset-viewer/VideoNativeViewer.svelte b/web/src/lib/components/asset-viewer/VideoNativeViewer.svelte
+--- a/web/src/lib/components/asset-viewer/VideoNativeViewer.svelte
++++ b/web/src/lib/components/asset-viewer/VideoNativeViewer.svelte
+@@ -81,8 +81,10 @@
+   let videoPlayer: HTMLVideoElement | undefined = $state();
+   let isLoading = $state(true);
+   let hasLoadedMetadata = $state(false);
++  let directAssetId = $state<string>();
++  const useHls = $derived(publicConfig.ffmpeg.realtime.enabled && directAssetId !== assetId);
+   let assetFileUrl = $derived.by(() => {
+-    if (publicConfig.ffmpeg.realtime.enabled) {
++    if (useHls) {
+       return getAssetHlsUrl(assetId);
+     }
+ 
+@@ -220,6 +222,19 @@
+     api.on(Hls.Events.FRAG_LOADED, () => (rebuildCount = 0));
+ 
+     api.on(Hls.Events.ERROR, (_, data) => {
++      // No packet index for this file. Keep the existing authenticated playback path.
++      // A stale event from an earlier player must not switch the current asset.
++      if (
++        el === videoPlayer &&
++        api === el.api &&
++        data.fatal &&
++        data.details === Hls.ErrorDetails.MANIFEST_LOAD_ERROR &&
++        data.response?.code === 404
++      ) {
++        directAssetId = assetId;
++        return;
++      }
++
+       // 404 on a fragment can mean the server-side session has expired. Refetch
+       // master for a new session, but give up if it still 404s.
+       if (
+@@ -380,7 +395,7 @@
+         style:aspect-ratio={aspectRatio}
+         defaultduration={asset.duration! / 1000}
+       >
+-        {#if publicConfig.ffmpeg.realtime.enabled}
++        {#if useHls}
+           <hls-video
+             bind:this={videoPlayer}
+             slot="media"
+@@ -444,7 +459,7 @@
+                 <span slot="title">{$t('media_chrome.playback_rate')}</span>
+               </media-playback-rate-menu>
+             </media-settings-menu-item>
+-            {#if publicConfig.ffmpeg.realtime.enabled}
++            {#if useHls}
+               <media-settings-menu-item class="mx-1 rounded-lg p-1 ps-2">
+                 {$t('video_quality')}
+                 <Icon slot="suffix" icon={mdiChevronRight} class="m-2" />

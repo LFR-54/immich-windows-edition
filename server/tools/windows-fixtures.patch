@@ -1,0 +1,98 @@
+# Tests only. Use drive-qualified root fixtures and slashes in the expected Windows cwd.
+diff --git a/src/services/library.service.spec.ts b/src/services/library.service.spec.ts
+--- a/src/services/library.service.spec.ts
++++ b/src/services/library.service.spec.ts
+@@ -541,7 +541,7 @@
+       mocks.storage.stat.mockResolvedValue({ isDirectory: () => true } as Stats);
+       mocks.storage.checkFileExists.mockResolvedValue(true);
+ 
+-      const cwd = process.cwd();
++      const cwd = process.cwd().replaceAll('\\', '/');
+ 
+       await expect(sut.update('library-id', { importPaths: [`${cwd}/foo/bar`] })).resolves.toEqual(mapLibrary(library));
+       expect(mocks.library.update).toHaveBeenCalledWith(
+@@ -943,7 +943,7 @@
+     });
+ 
+     it('should detect when import path is not absolute', async () => {
+-      const cwd = process.cwd();
++      const cwd = process.cwd().replaceAll('\\', '/');
+ 
+       await expect(sut.validate('library-id', { importPaths: ['relative/path'] })).resolves.toEqual({
+         importPaths: [
+diff --git a/src/repositories/storage.repository.spec.ts b/src/repositories/storage.repository.spec.ts
+--- a/src/repositories/storage.repository.spec.ts
++++ b/src/repositories/storage.repository.spec.ts
+@@ -2,6 +2,8 @@
+ import { LoggingRepository } from 'src/repositories/logging.repository.js';
+ import { StorageRepository } from 'src/repositories/storage.repository.js';
+ import { automock } from 'test/utils.js';
++
++const photos = process.platform === 'win32' ? 'C:/photos' : '/photos';
+ 
+ const mocks = vitest.hoisted(() => {
+   const watcher = {
+@@ -41,24 +43,24 @@
+       const onChange = vitest.fn();
+       const onUnlink = vitest.fn();
+       const onError = vitest.fn();
+-      const close = sut.watch(['/photos'], {}, { onAdd, onChange, onError, onReady, onUnlink });
++      const close = sut.watch([photos], {}, { onAdd, onChange, onError, onReady, onUnlink });
+ 
+       expect(mocks.watch).toHaveBeenCalledWith(
+-        ['/photos'],
++        [photos],
+         expect.objectContaining({ followSymlinks: false, ignored: expect.any(Function) }),
+       );
+ 
+       const error = new Error('watch error');
+       getHandler('ready')();
+-      getHandler('add')('/photos/add.jpg');
+-      getHandler('change')('/photos/change.jpg');
+-      getHandler('unlink')('/photos/unlink.jpg');
++      getHandler('add')(photos + '/add.jpg');
++      getHandler('change')(photos + '/change.jpg');
++      getHandler('unlink')(photos + '/unlink.jpg');
+       getHandler('error')(error);
+ 
+       expect(onReady).toHaveBeenCalledWith();
+-      expect(onAdd).toHaveBeenCalledWith('/photos/add.jpg');
+-      expect(onChange).toHaveBeenCalledWith('/photos/change.jpg');
+-      expect(onUnlink).toHaveBeenCalledWith('/photos/unlink.jpg');
++      expect(onAdd).toHaveBeenCalledWith(photos + '/add.jpg');
++      expect(onChange).toHaveBeenCalledWith(photos + '/change.jpg');
++      expect(onUnlink).toHaveBeenCalledWith(photos + '/unlink.jpg');
+       expect(onError).toHaveBeenCalledWith(error);
+ 
+       await close();
+@@ -66,23 +68,23 @@
+     });
+ 
+     it('should convert ignored glob arrays to a case-insensitive matcher', () => {
+-      sut.watch(['/photos'], { ignored: ['**/excluded/**'] }, {});
++      sut.watch([photos], { ignored: ['**/excluded/**'] }, {});
+       const [, options] = mocks.watch.mock.lastCall as unknown as [string[], { ignored?: unknown }];
+       const ignored = options.ignored as (path: string) => boolean;
+ 
+       expect(typeof ignored).toBe('function');
+-      expect(ignored('/photos/EXCLUDED/photo.jpg')).toBe(true);
+-      expect(ignored('/photos/included/photo.jpg')).toBe(false);
++      expect(ignored(photos + '/EXCLUDED/photo.jpg')).toBe(true);
++      expect(ignored(photos + '/included/photo.jpg')).toBe(false);
+     });
+ 
+     it('should tolerate missing event callbacks', () => {
+-      sut.watch(['/photos'], {}, {});
++      sut.watch([photos], {}, {});
+ 
+       expect(() => {
+         getHandler('ready')();
+-        getHandler('add')('/photos/add.jpg');
+-        getHandler('change')('/photos/change.jpg');
+-        getHandler('unlink')('/photos/unlink.jpg');
++        getHandler('add')(photos + '/add.jpg');
++        getHandler('change')(photos + '/change.jpg');
++        getHandler('unlink')(photos + '/unlink.jpg');
+         getHandler('error')(new Error('watch error'));
+       }).not.toThrow();
+     });

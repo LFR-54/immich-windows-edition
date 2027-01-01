@@ -1,0 +1,10 @@
+{
+  "geodata/admin1CodesASCII.txt": "f8f097f17c62ce2d751a235be3cae5ca5d099c5794d8eab3afb0385f08f05813",
+  "geodata/admin2Codes.txt": "51d82beb4c376a9f18054441da0892e227e54278289086db8b785d3dd950d01e",
+  "geodata/cities500.txt": "f275796daf43bfa7c33f4735083b2da0e85f573f2fc7da1b8e64b4cc76d748b2",
+  "geodata/countryInfo.txt": "79f8f59ea01cbb40438bf1856dd6c2ff201f03f8fc72d0530b2646aaf603ef04",
+  "geodata/geodata-date.txt": "89e51a7e8b8ab8fd7fe685a39e3a7111ff3fad8ded8bdbe782e00355b2706112",
+  "geodata/ne_10m_admin_0_countries.geojson": "239eec57ac17f100a11e2536cffc56752c318b50ae765b0918ff7aab4ce8f255",
+  "plugins/immich-plugin-core/manifest.json": "01ee630086abefb2023e128454c23869b6796b4ea0b329dec4d746400bbcacd0",
+  "plugins/immich-plugin-core/dist/plugin.wasm": "6b92efc6109f9797fc00bf35f1907f702bdcd2b3e9f60b10445548ca9b4f18ef"
+}

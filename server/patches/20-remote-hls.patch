@@ -1,0 +1,242 @@
+# Derive HLS timings from the local MP4 sample and invalidate stale remote indexes.
+diff --git a/server/src/utils/vitrine-mp4.ts b/server/src/utils/vitrine-mp4.ts
+new file mode 100644
+--- /dev/null
++++ b/server/src/utils/vitrine-mp4.ts
+@@ -0,0 +1,170 @@
++import { open } from 'node:fs/promises';
++import type { VideoPacketInfo, VideoStreamInfo } from 'src/types.js';
++
++type Stream = Pick<VideoStreamInfo, 'index' | 'timeBase' | 'timeBaseNum' | 'frameCount'>;
++type Timing = { pts: number; duration: number };
++type CountFrames = (packets: Timing[], slotsPerTick: number) => number;
++
++// The input is the already-local, bounded metadata sample, never the remote original.
++// Invalid, encrypted, fragmented and complex edited tracks stay eligible for direct play.
++// Two hours at 60 fps, including all-intra clips where every frame is a key.
++const maxSamples = 2 * 60 * 60 * 60;
++const maxBytes = 32 * 1024 * 1024;
++
++function check(condition: unknown): asserts condition {
++  if (!condition) throw new RangeError('Unsupported MP4 index');
++}
++
++function boxes(data: Buffer) {
++  const values = new Map<string, Buffer[]>();
++  let count = 0;
++  for (let at = 0; at < data.length;) {
++    check(++count <= 1024 && data.length - at >= 8);
++    const length = data.readUInt32BE(at);
++    const type = data.toString('latin1', at + 4, at + 8);
++    const header = length === 1 ? 16 : 8;
++    const size = length === 1 ? Number(data.readBigUInt64BE(at + 8)) : length || data.length - at;
++    check(size >= header && size <= data.length - at);
++    const children = values.get(type) ?? [];
++    children.push(data.subarray(at + header, at + size));
++    values.set(type, children);
++    at += size;
++  }
++  return {
++    all: (name: string) => values.get(name) ?? [],
++    one(name: string) {
++      const result = values.get(name);
++      check(result?.length === 1);
++      return result[0];
++    },
++    has: (name: string) => values.has(name),
++  };
++}
++
++// File offsets for the first complete compressed picture, before decoding.
++// Preserve the file layout up to this point. Fragmented tracks use trun instead.
++export function firstPictureEnd(moov: Buffer, dataStart: number, dataEnd: number) {
++  const movie = boxes(moov);
++  if (movie.has('mvex')) return;
++  let end = 0;
++  for (const track of movie.all('trak')) {
++    const media = boxes(boxes(track).one('mdia'));
++    if (media.one('hdlr').toString('latin1', 8, 12) !== 'vide') continue;
++    const table = boxes(boxes(media.one('minf')).one('stbl'));
++    const large = table.has('co64');
++    check(large !== table.has('stco'));
++    const offsets = table.one(large ? 'co64' : 'stco');
++    const chunks = offsets.readUInt32BE(4);
++    check(offsets[0] === 0 && chunks > 0 && offsets.length === 8 + chunks * (large ? 8 : 4));
++    const start = large ? Number(offsets.readBigUInt64BE(8)) : offsets.readUInt32BE(8);
++    const sizes = table.one('stsz');
++    const constant = sizes.readUInt32BE(4);
++    const count = sizes.readUInt32BE(8);
++    check(sizes[0] === 0 && count > 0 && sizes.length === 12 + (constant ? 0 : count * 4));
++    const bytes = constant || sizes.readUInt32BE(12);
++    check(start >= dataStart && Number.isSafeInteger(start) && bytes > 0 && bytes <= dataEnd - start);
++    end = Math.max(end, start + bytes);
++  }
++  return end;
++}
++
++// A single, unit-rate edit with a nonnegative start is common for B-frames.
++// Reject cuts that would discard samples or concatenate different time ranges.
++function editOffset(track: ReturnType<typeof boxes>, movie: ReturnType<typeof boxes>, scale: number) {
++  if (!track.has('edts')) return { shift: 0, end: Infinity };
++  const entry = boxes(track.one('edts')).one('elst');
++  const wide = entry[0] === 1;
++  check(entry[0] <= 1 && entry.readUInt32BE(4) === 1 && entry.length === (wide ? 28 : 20));
++  const length = wide ? Number(entry.readBigUInt64BE(8)) : entry.readUInt32BE(8);
++  const shift = wide ? Number(entry.readBigInt64BE(16)) : entry.readInt32BE(12);
++  check(Number.isSafeInteger(shift) && shift >= 0 && entry.readInt32BE(entry.length - 4) === 65536);
++  const mvhd = movie.one('mvhd');
++  const units = mvhd.readUInt32BE(mvhd[0] === 1 ? 20 : 12);
++  check(units && length && Number.isSafeInteger(length * scale));
++  return { shift, end: (length * scale) / units };
++}
++
++function runs(table: Buffer, count: number, composition: boolean) {
++  const entries = table.readUInt32BE(4);
++  check(table[0] <= (composition ? 1 : 0) && entries <= count && table.length === 8 + entries * 8);
++  const values = new Float64Array(count);
++  let sample = 0;
++  for (let at = 8; at < table.length; at += 8) {
++    const n = table.readUInt32BE(at);
++    // Some QuickTime files (including train.mov) have signed offsets in v0 ctts.
++    // Validate the resulting PTS against the edit and track duration below.
++    const value = composition ? table.readInt32BE(at + 4) : table.readUInt32BE(at + 4);
++    check(n && n <= count - sample && (composition || value > 0));
++    values.fill(value, sample, sample + n);
++    sample += n;
++  }
++  check(sample === count);
++  return values;
++}
++
++export function parseRemoteIndex(data: Buffer, video: Stream, cfr: CountFrames): VideoPacketInfo | null {
++  try {
++    const { frameCount: count, index, timeBase: scale } = video;
++    check(data.length <= maxBytes && count > 0 && count <= maxSamples && scale && video.timeBaseNum === 1);
++    const root = boxes(data);
++    check(!root.has('moof'));
++    const movie = boxes(root.one('moov'));
++    check(!movie.has('mvex'));
++    const tracks = movie.all('trak');
++    check(Number.isInteger(index) && index >= 0 && index < tracks.length);
++    const track = boxes(tracks[index]);
++    const media = boxes(track.one('mdia'));
++    check(media.one('hdlr').toString('latin1', 8, 12) === 'vide');
++    const header = media.one('mdhd');
++    check(header[0] <= 1 && header.readUInt32BE(header[0] === 1 ? 20 : 12) === scale);
++    const table = boxes(boxes(media.one('minf')).one('stbl'));
++    const descriptions = table.one('stsd');
++    check(descriptions.readUInt32BE(4) === 1 && descriptions.toString('latin1', 12, 16) !== 'encv');
++    check(table.one('stsz').readUInt32BE(8) === count);
++    const { shift, end } = editOffset(track, movie, scale);
++    const timing = table.one('stts');
++    const durations = runs(timing, count, false);
++    const offsets = table.has('ctts') ? runs(table.one('ctts'), count, true) : undefined;
++    const keys = table.has('stss') ? table.one('stss') : undefined;
++    const n = keys ? keys.readUInt32BE(4) : count;
++    check(n > 0 && n <= count && (!keys || keys.length === 8 + n * 4));
++    // A single, unshifted timing run already has exactly one picture per CFR slot.
++    // Avoid allocating and sorting hundreds of thousands of packet objects.
++    const constant = !shift && !offsets && timing.readUInt32BE(4) === 1;
++    const keyframePts: number[] = [];
++    const keyframeAccDuration: number[] = [];
++    const keyframeOwnDuration: number[] = [];
++    const packets: Timing[] = [];
++    let totalDuration = 0;
++    for (let i = 0; i < count; i++) {
++      const pts = totalDuration + (offsets?.[i] ?? 0) - shift;
++      const duration = durations[i];
++      check(pts >= 0 && pts < end);
++      if (!constant) packets.push({ pts, duration });
++      totalDuration += duration;
++      const key = keyframePts.length;
++      if (!keys || (key < n && keys.readUInt32BE(8 + key * 4) === i + 1)) {
++        keyframePts.push(pts);
++        keyframeAccDuration.push(totalDuration);
++        keyframeOwnDuration.push(duration);
++      }
++    }
++    check(keyframePts.length === n && keyframePts[0] === 0);
++    // Bound the downstream playlist length and frame rate on hostile timing tables.
++    check(totalDuration <= 14_400 * scale && count * scale <= 480 * totalDuration);
++    check(packets.every(({ pts }) => pts < totalDuration));
++    const outputFrames = constant ? count : cfr(packets, count / totalDuration);
++    check(outputFrames > 0 && outputFrames <= maxSamples * 2);
++    return { totalDuration, packetCount: count, outputFrames, keyframePts, keyframeAccDuration, keyframeOwnDuration };
++  } catch (error) {
++    if (error instanceof RangeError) return null;
++    throw error;
++  }
++}
++
++export async function remotePackets(sample: string, video: Stream, cfr: CountFrames) {
++  await using file = await open(sample, 'r');
++  const { size } = await file.stat();
++  if (size > maxBytes) return null;
++  return parseRemoteIndex(await file.readFile(), video, cfr);
++}
+diff --git a/server/src/repositories/media.repository.ts b/server/src/repositories/media.repository.ts
+--- a/server/src/repositories/media.repository.ts
++++ b/server/src/repositories/media.repository.ts
+@@ -32,6 +32,7 @@
+   VideoInfo,
+   VideoPacketInfo,
+ } from 'src/types.js';
++import { remotePackets } from 'src/utils/vitrine-mp4.js';
+ import { handlePromiseError } from 'src/utils/misc.js';
+ 
+ const probe = (input: string, options: string[]): Promise<FfprobeData> =>
+@@ -237,6 +238,10 @@
+   Needed for accurate segments, especially when remuxing, seeking and/or VFR is involved.
+   Scanning packets for keyframes in JS is much faster than -skip_frame nokey since it avoids decoding the video.
+   */
++  probeRemotePackets(input: string, video: Parameters<typeof remotePackets>[1]) {
++    return remotePackets(input, video, (packets, slots) => this.cfrOutputFrames(packets, slots));
++  }
++
+   probePackets(input: string, streamIndex: number): Promise<VideoPacketInfo | null> {
+     const ffprobe = spawn(
+       'ffprobe',
+diff --git a/server/src/services/metadata.service.ts b/server/src/services/metadata.service.ts
+--- a/server/src/services/metadata.service.ts
++++ b/server/src/services/metadata.service.ts
+@@ -426,6 +426,9 @@
+           keyframes: keyframeData,
+           lockedPropertiesBehavior: 'skip',
+         });
++        if (remote && asset.type === AssetType.Video && !keyframeData) {
++          await this.assetJobRepository.clearRemoteIndex(asset.id);
++        }
+         await this.applyTagList(asset);
+       },
+     );
+@@ -1147,7 +1150,15 @@
+     const { videoStreams, audioStreams, format } = await this.mediaRepository.probe(originalPath);
+     const video = videoStreams[0];
+     const audio = audioStreams[0];
+-    const packets = !remote && video?.timeBase ? await this.mediaRepository.probePackets(originalPath, video.index) : null;
++    let packets = null;
++    if (video?.timeBase) {
++      if (!remote) {
++        packets = await this.mediaRepository.probePackets(originalPath, video.index);
++      } else if (!isRemote(originalPath) && !format.isFragmented && /\.(?:mp4|mov|m4v)$/i.test(originalPath)) {
++        // Only parse the private sample produced by remoteInput. No ffprobe packet scan on a mount.
++        packets = await this.mediaRepository.probeRemotePackets(originalPath, video);
++      }
++    }
+ 
+     const tags: Pick<ImmichTags, 'Duration' | 'Orientation' | 'ImageWidth' | 'ImageHeight'> = {};
+ 
+diff --git a/server/src/repositories/asset-job.repository.ts b/server/src/repositories/asset-job.repository.ts
+--- a/server/src/repositories/asset-job.repository.ts
++++ b/server/src/repositories/asset-job.repository.ts
+@@ -239,6 +239,10 @@
+       .executeTakeFirst();
+   }
+ 
++  clearRemoteIndex(assetId: string) {
++    return this.db.deleteFrom('asset_keyframe').where('assetId', '=', assetId).execute();
++  }
++
+   async remoteDate(assetId: string) {
+     const row = await this.db
+       .selectFrom('asset_exif')
