@@ -1,4 +1,4 @@
-//! File des tâches : Valkey, avec un journal sur disque pour ne perdre aucune tâche.
+//! Job queue: Valkey, with a log on the drive so as not to lose any job.
 
 use crate::job::Job;
 use crate::language::pick;
@@ -24,7 +24,7 @@ pub fn launch<'a>(layout: &Layout, folder: &'a std::path::Path, port: u16, passw
     "auto-aof-rewrite-percentage 100",
     "auto-aof-rewrite-min-size 16mb",
     "maxmemory 256mb",
-    // Une tâche ne doit jamais disparaître en silence.
+    // A job must never disappear in silence.
     "maxmemory-policy noeviction",
     "io-threads 1",
     "daemonize no",
@@ -34,7 +34,7 @@ pub fn launch<'a>(layout: &Layout, folder: &'a std::path::Path, port: u16, passw
   let binaries = layout.part("valkey");
   Ok(Launch {
     program: binaries.join("valkey-server.exe"),
-    // Valkey ne reconnaît pas `C:/…` comme un chemin absolu : nom relatif au dossier de données.
+    // Valkey does not see `C:/…` as an absolute path: name relative to the data folder.
     args: vec![FILE.into()],
     folder,
     env: environment(&layout.dir("tmp"), &[binaries]),
@@ -43,8 +43,8 @@ pub fn launch<'a>(layout: &Layout, folder: &'a std::path::Path, port: u16, passw
   })
 }
 
-/// Efface les tâches en attente : elles parleraient d'une base qui n'est plus la même.
-/// Une marque reste jusqu'à ce qu'Immich ait retrouvé ce qui manque.
+/// Erases the waiting jobs: they would speak of a database that is no longer the same.
+/// A mark stays until Immich has found what is missing.
 pub fn forget(layout: &Layout) -> io::Result<()> {
   fs::write(forgotten(layout), "")?;
   match fs::remove_dir_all(layout.dir("queue")) {
@@ -53,7 +53,7 @@ pub fn forget(layout: &Layout) -> io::Result<()> {
   }
 }
 
-/// Présent tant qu'Immich n'a pas été chargé de retrouver les tâches perdues.
+/// Present until Immich has been asked to find the lost jobs.
 pub fn forgotten(layout: &Layout) -> PathBuf {
   layout.dir("config").join("taches.perdues")
 }
@@ -62,7 +62,7 @@ pub fn ping(port: u16, password: &str) -> bool {
   command(port, password, "PING").is_ok_and(|reply| reply == "+PONG")
 }
 
-/// Écrit le journal puis s'arrête ; la connexion se ferme sans réponse.
+/// Writes the log then stops; the connection closes without an answer.
 pub fn shutdown(port: u16, password: &str) {
   let _ = command(port, password, "SHUTDOWN");
 }
@@ -74,7 +74,7 @@ fn command(port: u16, password: &str, name: &str) -> io::Result<String> {
   stream.write_all(format!("AUTH {password}\r\n{name}\r\n").as_bytes())?;
   let mut lines = BufReader::new(stream).lines();
   let mut next = || lines.next().unwrap_or_else(|| Err(io::ErrorKind::UnexpectedEof.into()));
-  // Pendant le chargement du journal, Valkey accepte le mot de passe mais refuse les commandes.
+  // While loading the log, Valkey accepts the password but refuses commands.
   if next()? != "+OK" {
     return Err(io::Error::other(pick("mot de passe refusé", "password rejected")));
   }

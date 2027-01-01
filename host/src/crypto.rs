@@ -1,7 +1,7 @@
-//! Empreintes et fichiers chiffrés par une phrase secrète, avec le module cryptographique de Windows.
+//! Digests and files encrypted with a passphrase, using the cryptographic module of Windows.
 //!
-//! Fichier chiffré : en-tête (marque, coût, sel, préfixe), puis blocs AES-256-GCM. Le numéro de chaque bloc et la
-//! marque du dernier entrent dans son nonce : un bloc déplacé, retiré ou un fichier tronqué sont refusés.
+//! Encrypted file: header (mark, cost, salt, prefix), then AES-256-GCM blocks. The number of each block and the
+//! mark of the last one go into its nonce: a moved or missing block and a truncated file are refused.
 
 use crate::language::pick;
 use crate::secrets;
@@ -10,7 +10,7 @@ use std::io::{self, Read, Write};
 use std::mem::size_of;
 use windows::Win32::Security::Cryptography::*;
 
-/// Premier nom du projet : il reste, pour que les sauvegardes déjà exportées se relisent.
+/// First name of the project: it stays, so that backups already exported can still be read.
 const MAGIC: &[u8; 8] = b"VITRINE\x01";
 const ITERATIONS: u32 = 600_000;
 const SALT: usize = 16;
@@ -49,7 +49,7 @@ impl Drop for Sha256 {
   }
 }
 
-/// Empreinte et taille de tout ce qui reste à lire.
+/// Digest and size of everything left to read.
 pub fn digest(mut source: impl Read) -> io::Result<(String, u64)> {
   let mut hash = Sha256::new()?;
   let mut buffer = vec![0; CHUNK];
@@ -106,7 +106,7 @@ impl Sealer {
     Ok(Self { key: derive(passphrase, &rest[..SALT], iterations)?, header, counter: 0 })
   }
 
-  /// Chiffre ou déchiffre un bloc. `tag` est écrit dans un cas, vérifié dans l'autre.
+  /// Encrypts or decrypts a block. `tag` is written in one case, checked in the other.
   fn chunk(&mut self, input: &[u8], output: &mut Vec<u8>, tag: &mut [u8; TAG], last: bool, seal: bool) -> io::Result<()> {
     let mut nonce = [0; 12];
     nonce[..PREFIX].copy_from_slice(&self.header[HEADER - PREFIX..]);
@@ -145,7 +145,7 @@ impl Sealer {
   }
 }
 
-/// Écriture chiffrée ; rien n'est valable tant que `finish` n'a pas posé le dernier bloc.
+/// Encrypted writing; nothing is valid until `finish` has put the last block in place.
 pub struct Encrypt<W: Write> {
   sealer: Sealer,
   output: W,
@@ -194,11 +194,11 @@ impl<W: Write> Write for Encrypt<W> {
   }
 }
 
-/// Lecture d'un fichier chiffré : chaque bloc est vérifié avant d'être rendu.
+/// Reading of an encrypted file: each block is checked before it is returned.
 pub struct Decrypt<R: Read> {
   sealer: Sealer,
   input: R,
-  /// Bloc chiffré suivant, lu d'avance pour savoir si le bloc courant est le dernier.
+  /// Next encrypted block, read ahead to know whether the current one is the last.
   next: Vec<u8>,
   plain: Vec<u8>,
   position: usize,
@@ -285,7 +285,7 @@ mod tests {
         continue;
       }
       assert!(open(&sealed, "phrase e").is_err());
-      // Bloc final retiré, octet modifié, blocs échangés, en-tête modifié, octet ajouté.
+      // Final block removed, byte changed, blocks swapped, header changed, byte added.
       assert!(open(&sealed[..HEADER + CHUNK + TAG], "phrase é").is_err());
       for position in [HEADER - 1, HEADER, sealed.len() - 1] {
         let mut changed = sealed.clone();

@@ -1,4 +1,4 @@
-//! Requête HTTP minimale vers un service de cette machine.
+//! Minimal HTTP request to a service of this computer.
 
 use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpStream};

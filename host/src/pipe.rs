@@ -1,6 +1,6 @@
-//! Canal de commande local, réservé au compte Windows qui a lancé l'hôte.
+//! Local command pipe, reserved to the Windows account that started the host.
 //!
-//! Une requête JSON par ligne, une réponse JSON par ligne : `{"cmd":"status"}` → `{"ok":true,"data":{…}}`.
+//! One JSON request per line, one JSON answer per line: `{"cmd":"status"}` → `{"ok":true,"data":{…}}`.
 
 use crate::access::Access;
 use crate::backup::{self, Reason};
@@ -37,7 +37,7 @@ fn path(instance: &str) -> String {
   format!(r"\\.\pipe\{instance}")
 }
 
-/// Canal réservé, pas encore servi. L'obtenir prouve qu'aucune autre instance n'utilise ce dossier de données.
+/// Pipe reserved, not served yet. Getting it proves that no other instance uses this data folder.
 pub struct Claim(HSTRING, OwnedHandle);
 
 pub fn claim(instance: &str) -> io::Result<Claim> {
@@ -76,9 +76,9 @@ pub fn serve(Claim(name, mut pipe): Claim, shared: Arc<Shared>) -> io::Result<()
   Ok(())
 }
 
-/// Attend un client et rend sa connexion, ou rien s'il est déjà reparti. L'instance suivante est créée avant : sans
-/// aucune, le nom du canal disparaîtrait un instant, l'hôte passerait pour arrêté et une seconde instance pourrait
-/// prendre ses données.
+/// Waits for a client and returns its connection, or nothing if it has already left. The next instance is created first:
+/// with none, the name of the pipe would disappear for a moment, the host would seem stopped and a second instance could
+/// take its data.
 fn accept(name: &HSTRING, pipe: &mut OwnedHandle) -> io::Result<Option<OwnedHandle>> {
   // SAFETY: the handle is owned by `pipe`.
   let connected = unsafe { ConnectNamedPipe(HANDLE(pipe.as_raw_handle()), None) };
@@ -134,7 +134,7 @@ fn execute(shared: &Arc<Shared>, request: Request) -> Result<Value, String> {
   let flag = |name: &str| request.options.get(name).and_then(Value::as_bool);
   let needed = |name: &str| text(name).ok_or_else(|| say!("« {name} » manque", "“{name}” is missing"));
   let backups = || backup::folder(&shared.layout, &shared.settings());
-  // Une seule opération à la fois sur les sauvegardes : aucune ne voit le travail inachevé d'une autre.
+  // Only one operation at a time on the backups: none sees the unfinished work of another.
   let alone = || shared.backups.try_lock().map_err(|_| pick(
     "Une autre opération sur les sauvegardes est en cours.",
     "Another backup operation is in progress.",
@@ -158,7 +158,7 @@ fn execute(shared: &Arc<Shared>, request: Request) -> Result<Value, String> {
       let change = request.options.get("settings").cloned().unwrap_or_default();
       shared.change_settings(|settings| {
         let (before, backups) = (settings.all_ports(), settings.backup.folder.clone());
-        // Un champ absent garde sa valeur actuelle.
+        // An absent field keeps its current value.
         let mut value = serde_json::to_value(&*settings).map_err(|error| error.to_string())?;
         merge(&mut value, change);
         *settings = serde_json::from_value(value).map_err(|error| say!(
@@ -167,11 +167,11 @@ fn execute(shared: &Arc<Shared>, request: Request) -> Result<Value, String> {
         ))?;
         settings.check()?;
         copies::suitable(&shared.layout, settings)?;
-        // Celui d'une version précédente reste accepté : le refuser bloquerait tous les autres réglages.
+        // The one of an earlier version is still accepted: refusing it would block every other setting.
         if settings.backup.folder != backups {
           backup::suitable(settings.backup.folder.as_deref())?;
         }
-        // Découvert plus tard, un port déjà pris empêcherait tout le serveur de démarrer.
+        // Found out later, a port already taken would prevent the whole server from starting.
         match settings.all_ports().into_iter().zip(before).find(|&(port, before)| port != before && is_taken(port)) {
           Some((port, _)) => Err(say!(
             "Le port {port} est déjà pris par un autre programme.",
@@ -247,7 +247,7 @@ fn merge(target: &mut Value, change: Value) {
   }
 }
 
-/// Ouvre le canal de l'instance en marche.
+/// Opens the pipe of the running instance.
 fn connect(instance: &str) -> io::Result<File> {
   let path = path(instance);
   loop {
@@ -261,19 +261,19 @@ fn connect(instance: &str) -> io::Result<File> {
   }
 }
 
-/// Envoie une requête à l'instance en marche et rend sa réponse.
+/// Sends a request to the running instance and returns its answer.
 pub fn ask(instance: &str, request: &Value) -> io::Result<Value> {
   exchange(connect(instance)?, request)
 }
 
-/// Ferme l'instance en marche et attend la fin du processus lui-même. Rend faux si rien ne tournait.
+/// Closes the running instance and waits for the end of the process itself. Returns false if nothing was running.
 pub fn quit(instance: &str, limit: Duration) -> io::Result<bool> {
   let stream = match connect(instance) {
     Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
     other => other?,
   };
   let mut id = 0;
-  // La poignée est prise avant l'ordre : après, le numéro du processus pourrait déjà en désigner un autre.
+  // The handle is taken before the command: afterwards, the process number could already mean another one.
   // SAFETY: `id` outlives the call, and the new handle is owned by `process`.
   let process = unsafe {
     GetNamedPipeServerProcessId(HANDLE(stream.as_raw_handle()), &mut id)?;
@@ -319,7 +319,7 @@ mod tests {
     assert!(crate::access::user_sid().unwrap().starts_with("S-1-"));
     let name = HSTRING::from(path(&format!("vitrine-test-{}", std::process::id())));
     let first = create(&name, true).unwrap();
-    assert!(create(&name, true).is_err(), "une seconde instance doit être refusée");
+    assert!(create(&name, true).is_err(), "a second instance must be refused");
     drop(first);
   }
 
@@ -331,11 +331,11 @@ mod tests {
     let mut pipe = create(&name, true).unwrap();
     for _ in 0..3 {
       let client = open().unwrap();
-      drop(accept(&name, &mut pipe).unwrap().expect("le client est là"));
-      assert!(create(&name, true).is_err(), "le nom doit rester pris quand la connexion se ferme");
+      drop(accept(&name, &mut pipe).unwrap().expect("the client is there"));
+      assert!(create(&name, true).is_err(), "the name must stay taken when the connection closes");
       drop(client);
     }
-    // Reparti avant d'être servi, un client ne libère pas le nom non plus.
+    // A client that left before being served does not free the name either.
     drop(open().unwrap());
     assert!(accept(&name, &mut pipe).unwrap().is_none());
     assert!(create(&name, true).is_err());

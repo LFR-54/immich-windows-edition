@@ -1,4 +1,4 @@
-//! Icône près de l'horloge et son menu.
+//! Icon near the clock and its menu.
 
 use crate::language::pick;
 use crate::stack::{Order, PATIENCE, Shared};
@@ -22,7 +22,7 @@ const WM_TRAY: u32 = WM_APP + 1;
 const WM_CHANGED: u32 = WM_APP + 2;
 const WM_FINISHED: u32 = WM_APP + 3;
 
-/// Sélection au clavier ; absente du paquet `windows`.
+/// Selection with the keyboard; absent from the `windows` crate.
 const NIN_KEYSELECT: u32 = NIN_SELECT | 1;
 
 const ICON_RUNNING: u16 = 2;
@@ -63,7 +63,7 @@ const ACTIONS: [Action; 11] = [
 struct Tray {
   shared: Arc<Shared>,
   window: HWND,
-  /// Message diffusé quand l'Explorateur redémarre : l'icône est alors à recréer.
+  /// Message sent to all when Explorer restarts: the icon then has to be created again.
   taskbar_created: u32,
   phase: Phase,
   notice: Option<Notice>,
@@ -73,7 +73,7 @@ thread_local! {
   static TRAY: RefCell<Option<Tray>> = const { RefCell::new(None) };
 }
 
-/// Affiche l'icône et ne rend la main qu'une fois le serveur arrêté.
+/// Shows the icon and returns only once the server has stopped.
 pub fn run(shared: Arc<Shared>) -> windows::core::Result<()> {
   follow_system_theme();
   // SAFETY: the window belongs to this thread, which also runs its message loop.
@@ -86,7 +86,7 @@ pub fn run(shared: Arc<Shared>) -> windows::core::Result<()> {
       ..Default::default()
     };
     RegisterClassW(&class);
-    // Fenêtre ordinaire jamais montrée : une fenêtre « message seulement » ne reçoit pas les annonces du système.
+    // Ordinary window that is never shown: a "message-only" window does not receive system announcements.
     let window = CreateWindowExW(
       WINDOW_EX_STYLE::default(),
       class.lpszClassName,
@@ -126,7 +126,7 @@ pub fn run(shared: Arc<Shared>) -> windows::core::Result<()> {
   Ok(())
 }
 
-/// Un menu ouvert traite des messages imbriqués : l'état n'est jamais gardé emprunté pendant son affichage.
+/// An open menu handles nested messages: the state is never kept borrowed while it is shown.
 fn with(action: impl FnOnce(&mut Tray)) {
   TRAY.with(|slot| {
     if let Ok(mut slot) = slot.try_borrow_mut()
@@ -165,7 +165,7 @@ unsafe extern "system" fn procedure(window: HWND, message: u32, wparam: WPARAM, 
         // SAFETY: the window is owned by this thread.
         unsafe {
           let _ = ShutdownBlockReasonCreate(window, &HSTRING::from(pick("Enregistrement de la photothèque", "Saving the photo library")));
-          // Windows n'attend pas longtemps : la base doit avoir le temps de se fermer.
+          // Windows does not wait long: the database must have time to close.
           tray.shared.send(Order::Quit(Duration::from_secs(4)));
           tray.shared.wait_finished(Duration::from_secs(25));
           let _ = ShutdownBlockReasonDestroy(window);
@@ -228,7 +228,7 @@ impl Tray {
     }
   }
 
-  /// Un événement ou une panne s'annonce. Un démarrage réussi, lui, se voit à l'icône et ne dérange personne.
+  /// An event or a failure is announced. A successful start shows on the icon and disturbs nobody.
   fn changed(&mut self) {
     let status = self.shared.status();
     let failed = std::mem::replace(&mut self.phase, status.phase) != Phase::Failed && status.phase == Phase::Failed;
@@ -297,7 +297,7 @@ fn menu(window: HWND, point: POINT) {
     separator(menu);
     add(menu, Action::Open, pick("Ouvrir Immich", "Open Immich"), up);
     add(menu, Action::Panel, pick("Panneau de contrôle", "Control panel"), true);
-    // En gras, comme le veut Windows : ce que fait un clic sur l'icône.
+    // In bold, as Windows wants it: what a click on the icon does.
     let _ = SetMenuDefaultItem(menu, Action::Panel as u32, 0);
     separator(menu);
     add(menu, Action::Start, pick("Démarrer le serveur", "Start the server"), down);
@@ -315,7 +315,7 @@ fn menu(window: HWND, point: POINT) {
     add(menu, Action::Logs, pick("Journaux", "Logs"), true);
     separator(menu);
     add(menu, Action::Quit, pick("Quitter", "Quit"), status.phase != Phase::Stopping);
-    // Sans cela, le menu resterait ouvert quand on clique ailleurs.
+    // Without this, the menu would stay open when clicking elsewhere.
     let _ = SetForegroundWindow(window);
     let choice = TrackPopupMenuEx(menu, (TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY).0, point.x, point.y, window, None);
     let _ = PostMessageW(Some(window), WM_NULL, WPARAM(0), LPARAM(0));
@@ -352,7 +352,7 @@ fn short(text: &str) -> String {
   if text.chars().count() <= 70 { text.into() } else { text.chars().take(69).chain(['…']).collect() }
 }
 
-/// Ouvre une adresse ou un dossier avec le programme habituel de l'utilisateur.
+/// Opens an address or a folder with the user's usual program.
 pub fn open(target: &str) {
   // SAFETY: the strings outlive the call.
   unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(target), None, None, SW_SHOWNORMAL) };
@@ -363,7 +363,7 @@ pub fn alert(text: &str) {
   unsafe { MessageBoxW(None, &HSTRING::from(text), &HSTRING::from(product::NAME), MB_OK | MB_ICONERROR) };
 }
 
-/// Menu sombre quand Windows l'est. La fonction n'est pas documentée : sans elle, le menu reste clair.
+/// Dark menu when Windows is dark. The function is not documented: without it, the menu stays light.
 fn follow_system_theme() {
   const SET_PREFERRED_APP_MODE: usize = 135;
   const ALLOW_DARK: i32 = 1;

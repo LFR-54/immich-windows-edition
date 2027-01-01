@@ -1,4 +1,4 @@
-//! Superviseur : démarre, surveille, régule et arrête toute la pile, sur un seul fil d'exécution.
+//! Supervisor: starts, watches, regulates and stops the whole stack, on a single thread.
 
 mod errands;
 mod upkeep;
@@ -29,60 +29,60 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const TICK: Duration = Duration::from_secs(2);
-/// Marges avant de reprendre après une pause faute de mémoire ou de place : évitent d'alterner sans fin.
+/// Margins before resuming after a pause for lack of memory or space: they avoid switching back and forth forever.
 const MEMORY_MARGIN_MB: u64 = 512;
 const DISK_MARGIN_MB: u64 = 2048;
 const HEALTH_EVERY: Duration = Duration::from_secs(15);
 const PORT_PATIENCE: Duration = Duration::from_secs(8);
 const MAX_FAILURES: u32 = 5;
 const FAILURE_WINDOW: Duration = Duration::from_secs(600);
-/// Temps laissé à Immich pour finir ses tâches en cours lors d'un arrêt ordinaire.
+/// Time left for Immich to finish its current jobs during an ordinary stop.
 pub const PATIENCE: Duration = Duration::from_secs(20);
-/// Couper une migration n'abîme rien, mais tout serait à refaire au prochain démarrage.
+/// Cutting a migration damages nothing, but everything would have to be done again at the next start.
 const MIGRATION: Duration = Duration::from_secs(1800);
-/// Sans base ou sans file, il ne peut plus rien finir : inutile d'attendre.
+/// Without a database or a queue, it can no longer finish anything: no point in waiting.
 const IMPATIENCE: Duration = Duration::from_secs(2);
-/// Temps laissé à la base pour écrire sur le disque ce qu'elle garde en mémoire.
+/// Time left for the database to write to the drive what it keeps in memory.
 const CLOSING: Duration = Duration::from_secs(60);
-/// Temps laissé à Immich pour changer un mot de passe.
+/// Time left for Immich to change a password.
 const ANSWER: Duration = Duration::from_secs(30);
 const SHORTEST_PASSWORD: usize = 8;
 
-/// Où rendre le résultat d'un changement de mot de passe : l'adresse du compte, ou la raison d'un refus.
+/// Where to return the result of a password change: the address of the account, or the reason for a refusal.
 type PasswordAnswer = Sender<Result<String, String>>;
 
 pub enum Order {
   Start,
   Stop,
   Restart,
-  /// Pause des traitements, limitée à un nombre de minutes ou jusqu'à nouvel ordre.
+  /// Pause of the background work, limited to a number of minutes or until further notice.
   Pause(Option<u32>),
   Resume,
-  /// Les réglages enregistrés ont changé.
+  /// The saved settings have changed.
   Apply,
   Backup(BackupReason),
-  /// Dossier de la sauvegarde, puis son nom ou la raison de l'échec.
+  /// Folder of the backup, then its name or the reason of the failure.
   BackupDone(PathBuf, Result<String, String>),
-  /// Date de la dernière sauvegarde trouvée dans un dossier.
+  /// Date of the last backup found in a folder.
   BackupKnown(PathBuf, Option<String>),
-  /// Copie des photos et des sauvegardes. Vrai : en relisant tout le dossier de la copie.
+  /// Copy of the photos and backups. True: reading the whole copy folder again.
   Copy(bool),
   StopCopy,
   CopyDone(u64, Result<copies::Report, String>),
-  /// Dernière version publiée, ou la raison pour laquelle on ne la connaît pas.
-  /// Adresse demandée, et ce qu'elle a répondu.
+  /// Last published version, or the reason why it is not known.
+  /// Address asked, and what it answered.
   Found(String, Result<String, String>),
-  /// Remet une sauvegarde en place : la base, les réglages, ou les deux.
-  /// `replace` : même si la base actuelle ne peut pas être sauvegardée avant.
+  /// Puts a backup back: the database, the settings, or both.
+  /// `replace`: even if the current database cannot be backed up first.
   Restore { name: String, database: bool, settings: bool, replace: bool },
-  /// Passe à une version déjà posée à côté de l'actuelle.
+  /// Switches to a version already placed next to the current one.
   Update(String),
-  /// Changement de mot de passe à transmettre à Immich.
+  /// Password change to pass on to Immich.
   Password(Value, PasswordAnswer),
   Event(&'static str, u64, Event),
-  /// Un flux s'est fermé : un processus vient sans doute de s'arrêter.
+  /// A stream has closed: a process has probably just stopped.
   Closed,
-  /// Arrêt complet ; la durée borne l'attente quand Windows se ferme.
+  /// Complete stop; the duration limits the wait when Windows is closing.
   Quit(Duration),
 }
 
@@ -90,17 +90,17 @@ pub struct Shared {
   pub layout: Layout,
   pub log: Log,
   orders: Sender<Order>,
-  /// Arrêts demandés et pas encore traités : interrompent un démarrage en cours.
+  /// Stops asked for and not handled yet: they interrupt a start under way.
   stops: AtomicU32,
-  /// Immich transforme sa base : un arrêt ordinaire attend la fin.
+  /// Immich is transforming its database: an ordinary stop waits for the end.
   migrating: AtomicBool,
   status: Mutex<Status>,
   history: Mutex<History>,
   settings: Mutex<Settings>,
   maintenance_url: Mutex<Option<String>>,
-  /// Tenu pendant qu'un réglage change : deux demandes simultanées ne s'effacent pas l'une l'autre.
+  /// Held while a setting changes: two simultaneous requests do not erase each other.
   changing: Mutex<()>,
-  /// Tenu par toute opération qui écrit dans le dossier des sauvegardes.
+  /// Held by any operation that writes in the backup folder.
   pub backups: Mutex<()>,
   finished: (Mutex<bool>, Condvar),
   notify: OnceLock<Box<dyn Fn() + Send + Sync>>,
@@ -122,7 +122,7 @@ impl Shared {
     lock(&self.status).clone()
   }
 
-  /// Mesures prises après cet instant, en millisecondes depuis 1970.
+  /// Measurements taken after this moment, in milliseconds since 1970.
   pub fn history(&self, after: i64) -> Vec<Sample> {
     lock(&self.history).after(after)
   }
@@ -141,9 +141,9 @@ impl Shared {
     Ok(())
   }
 
-  /// Met en service des réglages déjà enregistrés. À appeler en tenant `changing`.
+  /// Puts settings already saved into service. To be called while holding `changing`.
   ///
-  /// Ce qui est affiché dans l'autre langue, comme une panne, y reste jusqu'au prochain changement d'état.
+  /// What is shown in the other language, such as a failure, stays in it until the next change of state.
   fn adopt(&self, settings: Settings) {
     language::apply(settings.language);
     *lock(&self.settings) = settings;
@@ -156,14 +156,14 @@ impl Shared {
     });
   }
 
-  /// Adresse à ouvrir : celle de la maintenance quand Immich y est.
+  /// Address to open: that of maintenance when Immich is in it.
   pub fn open_url(&self) -> String {
     let status = self.status();
     let maintenance = lock(&self.maintenance_url).clone().filter(|_| status.phase == Phase::Maintenance);
     maintenance.unwrap_or(status.url)
   }
 
-  /// Appelé à chaque changement visible.
+  /// Called at each visible change.
   pub fn on_change(&self, notify: impl Fn() + Send + Sync + 'static) {
     let _ = self.notify.set(Box::new(notify));
   }
@@ -173,13 +173,13 @@ impl Shared {
     self.finished.1.wait_timeout_while(guard, timeout, |finished| !*finished).is_ok_and(|(finished, _)| *finished)
   }
 
-  /// L'utilisateur renonce à la restauration qui attendait son accord.
+  /// The user gives up the restore that was waiting for their consent.
   pub fn keep_base(&self) {
     self.update(|status| status.blocked_restore = None);
   }
 
-  /// Donne un nouveau mot de passe à l'administrateur, qui a oublié le sien, et rend son adresse de connexion.
-  /// `disconnect` : ses appareils devront se reconnecter.
+  /// Gives a new password to the administrator, who has forgotten theirs, and returns their sign-in address.
+  /// `disconnect`: their devices will have to sign in again.
   pub fn change_password(&self, password: &str, disconnect: bool) -> Result<String, String> {
     if password.chars().count() < SHORTEST_PASSWORD {
       return Err(say!(
@@ -195,7 +195,7 @@ impl Shared {
     ).into()))
   }
 
-  /// Informe l'utilisateur, par l'icône et dans le panneau.
+  /// Informs the user, through the icon and in the panel.
   fn tell(&self, good: bool, text: &str) {
     self.log.note(text);
     let notice = Notice { date: logs::timestamp(), good, text: text.into() };
@@ -218,9 +218,9 @@ impl Shared {
 
 struct Service {
   name: &'static str,
-  /// Numéro de lancement : un événement tardif de l'ancien processus ne vaut pas pour le nouveau.
+  /// Launch number: a late event of the old process does not count for the new one.
   launch: u64,
-  /// Pour Immich : il a fini de charger son code, et a donc quelque chose à refermer.
+  /// For Immich: it has finished loading its code, and so has something to close.
   opened: Arc<AtomicBool>,
   process: Process,
   input: File,
@@ -234,7 +234,7 @@ impl Service {
   }
 }
 
-/// Reprises automatiques d'un processus qui s'arrête de lui-même.
+/// Automatic restarts of a process that stops by itself.
 #[derive(Default)]
 struct Retry {
   failures: u32,
@@ -243,7 +243,7 @@ struct Retry {
 }
 
 impl Retry {
-  /// Programme une reprise, ou renonce après trop d'échecs rapprochés.
+  /// Schedules a restart, or gives up after too many failures close to each other.
   fn failed(&mut self, now: Instant) -> bool {
     if self.first.is_none_or(|first| now.duration_since(first) > FAILURE_WINDOW) {
       (self.failures, self.first) = (0, Some(now));
@@ -270,26 +270,26 @@ struct Running {
   ml: Option<ml::Relay>,
   ml_cpu: u64,
   heavy: Arc<Job>,
-  /// En dernier : sa fermeture met fin à tout ce qui resterait.
+  /// Last: closing it ends whatever is left.
   root: Arc<Job>,
   secrets: Secrets,
   settings: Settings,
   api_retry: Retry,
   worker_retry: Retry,
   health: (Instant, u32),
-  /// Où l'interface écoute en ce moment.
+  /// Where the web interface listens right now.
   door: Door,
-  /// Un administrateur existe et l'ouverture au réseau local a suivi.
+  /// An administrator exists and the opening to the local network has followed.
   owned: bool,
-  /// L'interface s'arrête à notre demande pour rouvrir avec d'autres réglages.
+  /// The web interface is stopping at our request, to open again with other settings.
   reopening: bool,
   backing_up: bool,
-  /// Qui attend de savoir si le mot de passe est changé.
+  /// Who is waiting to know whether the password has been changed.
   password: Option<PasswordAnswer>,
 }
 
 impl Running {
-  /// Ce qu'utilise chaque service. `elapsed` : temps écoulé depuis la dernière mesure, additionné sur tous les cœurs.
+  /// What each service uses. `elapsed`: time since the last measurement, added up over all cores.
   fn measure(&mut self, elapsed: f32) -> Vec<Component> {
     let services = [self.api.as_mut(), self.worker.as_mut(), Some(&mut self.postgres), self.valkey.as_mut()];
     let mut components = services
@@ -326,7 +326,7 @@ impl Running {
   }
 }
 
-/// Ce qui manque à la machine. Suivi à part de la pause affichée, qui peut avoir une autre raison plus importante.
+/// What the computer is short of. Tracked apart from the pause shown, which can have another, more important reason.
 #[derive(Default)]
 struct Shortages {
   memory: bool,
@@ -334,7 +334,7 @@ struct Shortages {
 }
 
 impl Shortages {
-  /// Un manque constaté ne cesse qu'une fois sa marge retrouvée.
+  /// A shortage ends only once its margin is back.
   fn update(&mut self, limits: &Limits, free_mb: u64, commit_free_mb: u64, disk_mb: u64) {
     let margin = if self.memory { MEMORY_MARGIN_MB } else { 0 };
     self.memory = free_mb < limits.min_free_mb + margin || commit_free_mb < limits.min_commit_mb + margin;
@@ -345,45 +345,45 @@ impl Shortages {
 
 struct Stack {
   shared: Arc<Shared>,
-  /// Version en service, qui change lors d'une mise à jour.
+  /// Version in service, which changes during an update.
   layout: Layout,
-  /// Fin du délai laissé à une nouvelle version pour faire ses preuves.
+  /// End of the time left for a new version to prove itself.
   trial: Option<Instant>,
   orders: Receiver<Order>,
   running: Option<Running>,
   meter: Meter,
   user_pause: Option<Option<Instant>>,
-  /// Dernière pause demandée aux traitements.
+  /// Last pause asked of the background work.
   paused: Option<Reason>,
   shortages: Shortages,
-  /// Quelqu'un regarde une vidéo convertie au vol.
+  /// Someone is watching a video converted on the fly.
   watching: bool,
-  /// Nombre de processus lancés.
+  /// Number of processes started.
   launches: u64,
-  /// Dernière sauvegarde tentée, réussie ou non.
+  /// Last backup attempted, successful or not.
   last_attempt: Option<String>,
-  /// Dossier dont la dernière sauvegarde est affichée.
+  /// Folder whose last backup is shown.
   backed_to: PathBuf,
-  /// Depuis quand on attend la réponse de ce dossier.
+  /// Since when we have been waiting for this folder to answer.
   asked: Option<Instant>,
-  /// Mise en marche du serveur. L'heure de Windows peut changer, pas cette durée.
+  /// When the server was started. The Windows time can change, not this duration.
   up_since: Option<Instant>,
   copying: Option<errands::Copying>,
-  /// Dernière copie tentée, réussie ou non.
+  /// Last copy attempted, successful or not.
   last_copy: Option<String>,
-  /// Dossier dont l'état de la copie est affiché.
+  /// Folder whose copy state is shown.
   copied_to: Option<PathBuf>,
-  /// Pas de recherche d'une nouvelle version avant cet instant.
+  /// No search for a new version before this moment.
   next_search: Option<Instant>,
 }
 
-/// Lance le superviseur. Il attend des ordres, sauf pour terminer une mise à jour en cours.
+/// Starts the supervisor. It waits for commands, except to finish an update under way.
 pub fn spawn(mut layout: Layout) -> io::Result<Arc<Shared>> {
   layout.create_dirs()?;
   let failed = update::recover(&mut layout)?;
   let settings = Settings::load(&layout)?;
   language::apply(settings.language);
-  // Jusqu'à la 4.0.1.3, le journal portait le nom interne.
+  // Up to 4.0.1.3, the log had the internal name.
   logs::carry(&layout.dir("logs"), product::ID, product::LOG);
   let (orders, receiver) = channel();
   let status = Status {
@@ -531,7 +531,7 @@ impl Stack {
     }
   }
 
-  // ----- Démarrage -----
+  // ----- Start -----
 
   fn start(&mut self) {
     if self.running.is_some() || self.cancelled() {
@@ -552,11 +552,11 @@ impl Stack {
     self.start_valkey()?;
     self.start_ml();
     self.step(Phase::Starting, "Immich");
-    // Les traitements suivent quand l'interface est prête : une seule application prépare la base.
+    // Background work follows when the web interface is ready: only one application prepares the database.
     self.start_role("api")
   }
 
-  /// Démarre la base seule : premier temps d'un démarrage, suffisant pour une restauration.
+  /// Starts the database alone: first step of a start, enough for a restore.
   fn open_base(&mut self) -> io::Result<()> {
     let layout = &self.layout.clone();
     let settings = self.shared.settings();
@@ -574,7 +574,7 @@ impl Stack {
       (settings.ports.postgres, pick("la base de données", "the database")),
       (settings.ports.valkey, pick("la file des tâches", "the job queue")),
     ] {
-      // Après un arrêt brutal, Windows met un instant à fermer les anciens processus et leurs ports.
+      // After a sudden stop, Windows takes a moment to close the old processes and their ports.
       let start = Instant::now();
       while is_taken(port) {
         if start.elapsed() > PORT_PATIENCE || self.cancelled() {
@@ -586,12 +586,12 @@ impl Stack {
         std::thread::sleep(Duration::from_millis(200));
       }
     }
-    // Présente quand la base est prête pour cette version et connaît nos mots de passe.
+    // Present when the database is ready for this version and knows our passwords.
     let marker = layout.dir("db").join("vitrine.prepared");
     let secrets = match Secrets::load(layout)? {
       Some(secrets) => secrets,
       None => {
-        // Retirée d'abord : même après une coupure, on saura que la base ne connaît pas les nouveaux.
+        // Removed first: even after a cut, we will know that the database does not know the new ones.
         match fs::remove_file(&marker) {
           Ok(()) => self.shared.log.note(pick(
             "mots de passe internes illisibles : ils sont remplacés",
@@ -613,7 +613,7 @@ impl Stack {
     let created = self.created_file();
     if !postgres.exists() {
       if created.exists() {
-        // Repartir d'une base vide donnerait l'illusion que toutes les photos ont disparu.
+        // Starting again from an empty database would make it look as if every photo had disappeared.
         let folder = layout.dir("db");
         return Err(io::Error::other(say!(
           "la base de données a disparu de {}. Remettez ce dossier en place ou restaurez une sauvegarde",
@@ -637,7 +637,7 @@ impl Stack {
     let (process, streams) = postgres.server().spawn()?;
     let (launch, opened) = self.follow("postgres", streams.output);
     let id = process.id;
-    // Après une coupure, PostgreSQL rejoue son journal : laisser le temps qu'il faut.
+    // After a cut, PostgreSQL replays its log: leave it the time it needs.
     let ready = self.wait(&process, "postgres", FIRST_RUN, || postgres.ready(id));
     let database = ready.and_then(|()| {
       if postgres.settle()? {
@@ -674,11 +674,11 @@ impl Stack {
       backing_up: false,
       password: None,
     });
-    // À partir d'ici, un échec passe par `stop`, qui referme proprement la base.
+    // From here on, a failure goes through `stop`, which closes the database cleanly.
     database
   }
 
-  /// Présent dès qu'une base a été créée ici une première fois.
+  /// Present as soon as a database has been created here once.
   fn created_file(&self) -> PathBuf {
     self.layout.dir("config").join("base.creee")
   }
@@ -699,7 +699,7 @@ impl Stack {
     ready
   }
 
-  /// L'absence d'IA n'empêche jamais Immich de démarrer.
+  /// The absence of AI never prevents Immich from starting.
   fn start_ml(&mut self) {
     let layout = &self.layout;
     let Some(running) = self.running.as_mut() else { return };
@@ -725,7 +725,7 @@ impl Stack {
     let api = role == "api";
     let trial = self.trial.is_some();
     let wanted = api && !trial && self.running.as_ref().is_some_and(|running| running.settings.web.lan);
-    // Sans administrateur, ou si la base ne répond pas, l'interface reste réservée à cette machine.
+    // Without an administrator, or if the database does not answer, the web interface stays reserved to this computer.
     let owned = wanted && self.with_base(|postgres| postgres.has_admin()).unwrap_or(false);
     let lan = owned && self.firewall_allows();
     if api {
@@ -743,7 +743,7 @@ impl Stack {
     let door = match (api, trial) {
       (false, _) => running.door,
       (true, false) => Door { port: running.settings.web.port, lan },
-      // Une version à l'essai ouvre à une adresse que personne ne connaît : aucune photo ne lui est confiée.
+      // A version on trial opens at an address nobody knows: no photo is given to it.
       (true, true) => Door { port: free_port()?, lan: false },
     };
     let job = Job::new()?;
@@ -768,7 +768,7 @@ impl Stack {
       running.door = door;
       self.shared.migrating.store(false, Ordering::SeqCst);
     } else {
-      // Avant même qu'ils soient prêts : ils ne commencent rien pendant une pause.
+      // Before they are even ready: they start nothing during a pause.
       if let Some(reason) = pause {
         service.tell(json!({ "op": "pause", "reason": reason.id() }));
       }
@@ -788,7 +788,7 @@ impl Stack {
     let start = Instant::now();
     while !ready() {
       if let Some(code) = process.exited() {
-        // Laisser au journal le temps de recevoir la dernière ligne.
+        // Leave the log the time to receive the last line.
         std::thread::sleep(Duration::from_millis(200));
         let last = self.last_line(name);
         return Err(io::Error::other(say!(
@@ -815,8 +815,8 @@ impl Stack {
     logs::tail(&self.layout.dir("logs"), name, 1).unwrap_or_default().concat()
   }
 
-  /// Range la sortie d'un processus dans son journal et relaie ses événements. Rend son numéro de lancement, et de quoi
-  /// savoir s'il a déjà envoyé un événement.
+  /// Files the output of a process in its log and relays its events. Returns its launch number, and a way to
+  /// know whether it has already sent an event.
   fn follow(&mut self, name: &'static str, output: File) -> (u64, Arc<AtomicBool>) {
     self.launches += 1;
     let (shared, launch) = (self.shared.clone(), self.launches);
@@ -830,7 +830,7 @@ impl Stack {
           heard.store(true, Ordering::SeqCst);
         }
         match event {
-          // Lu aussi pendant un arrêt, quand le superviseur n'écoute plus les ordres.
+          // Read during a stop too, when the supervisor no longer listens to commands.
           Some(Event::Migration { active }) => shared.migrating.store(active, Ordering::SeqCst),
           Some(event) => shared.send(Order::Event(name, launch, event)),
           None => log.write(line),
@@ -841,7 +841,7 @@ impl Stack {
     (launch, opened)
   }
 
-  // ----- Arrêt -----
+  // ----- Stop -----
 
   fn stop(&mut self, patience: Duration) {
     let Some(mut running) = self.running.take() else {
@@ -892,8 +892,8 @@ impl Stack {
     self.step(Phase::Stopped, "");
   }
 
-  /// Attend la fin des deux rôles, plus longtemps si une migration est en cours et que rien ne presse. Celui qui charge
-  /// encore son code ne lit pas ses ordres et n'a rien ouvert : l'attendre, jusqu'à vingt secondes, ne servirait à rien.
+  /// Waits for the end of both roles, longer if a migration is under way and nothing is pressing. One that is still
+  /// loading its code does not read its commands and has opened nothing: waiting for it, up to twenty seconds, would be useless.
   fn wait_roles(&self, mut roles: Vec<Service>, patience: Duration) {
     let asked = Instant::now();
     let mut end = asked + patience;
@@ -1037,7 +1037,7 @@ impl Stack {
       let slot = if role == "api" { &mut running.api } else { &mut running.worker };
       let Some(code) = slot.as_ref().and_then(|service| service.process.exited()) else { continue };
       if let Some(service) = slot.take() {
-        // Un ffmpeg orphelin continuerait à occuper le processeur.
+        // An orphan ffmpeg would go on using the processor.
         service.job.terminate();
       }
       if role == "microservices" {
@@ -1064,7 +1064,7 @@ impl Stack {
       if role == "api" {
         self.step(Phase::Starting, pick("Immich redémarre", "Immich is restarting"));
       } else if running.api.is_none() || lock(&self.shared.status).phase != Phase::Running {
-        // Ils reviendront avec l'interface, sauf si celle-ci passe en maintenance.
+        // They will come back with the web interface, unless it goes into maintenance.
         return;
       }
       self.relaunch(role);
@@ -1135,7 +1135,7 @@ impl Stack {
     self.measure();
   }
 
-  /// Un processus vivant peut être bloqué : après quatre silences, l'interface est relancée.
+  /// A living process can be stuck: after four silences, the web interface is restarted.
   fn check_health(&mut self, now: Instant) {
     let ready = lock(&self.shared.status).phase == Phase::Running;
     let Some(running) = self.running.as_mut().filter(|_| ready) else { return };
@@ -1152,7 +1152,7 @@ impl Stack {
     }
   }
 
-  /// Tant qu'aucun compte n'existe, le premier visiteur deviendrait administrateur : le réseau local attend.
+  /// As long as no account exists, the first visitor would become administrator: the local network waits.
   fn check_owner(&mut self) {
     let Some(running) = self.running.as_ref().filter(|running| !running.owned) else { return };
     let answer = http::get(running.door.port, "/api/server/config", Duration::from_secs(3));
@@ -1179,7 +1179,7 @@ impl Stack {
     !web.check_firewall || firewall::allows(&self.layout, web.port)
   }
 
-  /// Relance l'interface seule, avec l'adresse qui convient maintenant.
+  /// Restarts the web interface alone, with the address that suits now.
   fn reopen_api(&mut self) {
     let Some(running) = self.running.as_mut() else { return };
     if let Some(api) = running.api.as_mut() {
@@ -1204,15 +1204,15 @@ impl Stack {
     lock(&self.shared.history).push(sample);
   }
 
-  // ----- Régulation -----
+  // ----- Regulation -----
 
-  /// Pause qui convient maintenant, par ordre d'importance.
+  /// Pause that suits now, by order of importance.
   fn wanted_pause(&mut self) -> Option<Reason> {
     let settings = self.shared.settings().limits;
     let machine = Meter::default().read();
     let disk = tightest(&self.layout.data);
     let full = self.shortages.disk;
-    // Sans réponse de Windows, rien ne dit que la place manque.
+    // Without an answer from Windows, nothing says that space is short.
     let room = disk.as_ref().map_or(u64::MAX, |disk| disk.free_mb);
     self.shortages.update(&settings, machine.free_mb, machine.commit_free_mb, room);
     if let Some(disk) = disk.filter(|_| self.shortages.disk && !full) {
@@ -1243,7 +1243,7 @@ impl Stack {
     self.watching.then_some(Reason::Playback)
   }
 
-  /// Plafond de processeur des traitements, relevé le temps d'une lecture vidéo convertie au vol.
+  /// Processor ceiling of the background work, raised while a video converted on the fly is being watched.
   fn limit_cpu(&self) {
     let Some(running) = &self.running else { return };
     let limits = &running.settings.limits;
@@ -1274,7 +1274,7 @@ impl Stack {
     self.show_pause(wanted);
   }
 
-  /// Retient et montre la pause demandée aux traitements.
+  /// Notes and shows the pause asked of the background work.
   fn show_pause(&mut self, pause: Option<Reason>) {
     self.paused = pause;
     self.shared.update(|status| {
@@ -1296,11 +1296,11 @@ impl Stack {
       let current = &mut running.settings;
       current.limits = settings.limits.clone();
       restart_needed = settings.web.public_url != current.web.public_url || settings.ports != current.ports || settings.ml != current.ml;
-      // Pendant l'essai d'une version, l'interface reste cachée : elle suivra ces réglages en rouvrant.
+      // While a version is on trial, the web interface stays hidden: it will follow these settings when it opens again.
       let moved = |web: &Web| (web.port, web.lan, web.check_firewall);
       let same = moved(&current.web) == moved(&settings.web);
       current.web = Web { public_url: std::mem::take(&mut current.web.public_url), ..settings.web.clone() };
-      // Une règle a pu être créée depuis le dernier refus du pare-feu.
+      // A rule may have been created since the last refusal of the firewall.
       let blocked = lock(&self.shared.status).lan_blocked;
       if self.trial.is_none() && (!same || (blocked && self.firewall_allows())) {
         self.reopen_api();
@@ -1315,7 +1315,7 @@ impl Stack {
   }
 }
 
-/// Réponse d'Immich à un changement de mot de passe, telle qu'il faut la montrer.
+/// Immich's answer to a password change, as it should be shown.
 fn password_outcome(email: Option<String>, login: bool, error: Option<&str>) -> Result<String, String> {
   match (email, error) {
     (Some(email), None) if login => Ok(email),
@@ -1327,7 +1327,7 @@ fn password_outcome(email: Option<String>, login: bool, error: Option<&str>) -> 
       "Aucun compte administrateur n'existe encore : ouvrez Immich pour le créer.",
       "There is no administrator account yet: open Immich to create it.",
     ).into()),
-    // Immich écrit en plusieurs fois : le mot de passe est peut-être déjà changé.
+    // Immich writes in several steps: the password may already be changed.
     (_, error) => Err(say!(
       "Immich n'est pas allé au bout ({}). Essayez le nouveau mot de passe ; s'il est refusé, recommencez.",
       "Immich did not finish ({}). Try the new password; if it is rejected, start again.",
@@ -1342,21 +1342,21 @@ fn clock_in(minutes: u32) -> String {
   format!("{:02}:{:02}", total / 60, total % 60)
 }
 
-/// Port que personne n'utilise, réservé à cette machine.
+/// Port nobody uses, reserved to this computer.
 fn free_port() -> io::Result<u16> {
   Ok(TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?.local_addr()?.port())
 }
 
-/// Vrai si un programme de cette machine utilise déjà ce port.
+/// True if a program of this computer already uses this port.
 ///
-/// Windows laisserait prendre 127.0.0.1 à un programme qui écoute partout, et ses visiteurs arriveraient chez nous : il
-/// faut donc aussi regarder si quelqu'un répond.
+/// Windows would let a program that listens everywhere take 127.0.0.1, and its visitors would end up with us: so we
+/// also have to check whether someone answers.
 pub fn is_taken(port: u16) -> bool {
   let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
   TcpListener::bind(address).is_err() || TcpStream::connect_timeout(&address, Duration::from_millis(100)).is_ok()
 }
 
-/// Adresses de cette machine que d'autres appareils du même réseau peuvent essayer.
+/// Addresses of this computer that other devices of the same network can try.
 fn lan_addresses(port: u16) -> Vec<String> {
   let name = std::env::var("COMPUTERNAME").unwrap_or_default();
   let Ok(addresses) = (name.as_str(), port).to_socket_addrs() else { return Vec::new() };
@@ -1379,7 +1379,7 @@ mod tests {
     }
     assert!(!retry.due(start) && retry.due(start + Duration::from_secs(60)));
     assert!(!retry.failed(start) && !retry.due(start + Duration::from_secs(600)));
-    // Une panne isolée longtemps après repart de zéro.
+    // A single failure long afterwards starts from zero.
     assert!(retry.failed(start + FAILURE_WINDOW + Duration::from_secs(1)));
     assert_eq!(retry.failures, 1);
   }
@@ -1395,7 +1395,7 @@ mod tests {
     };
     assert_eq!(seen(memory, commit, disk), (false, false));
     assert_eq!(seen(memory - 1, commit, disk), (true, false));
-    // Un disque plein pendant ce temps ne fait pas oublier la marge de la mémoire.
+    // A full drive during this time does not make it forget the memory margin.
     assert_eq!(seen(memory, commit, disk - 1), (true, true));
     assert_eq!(seen(memory + MEMORY_MARGIN_MB, commit, disk), (true, true));
     assert_eq!(seen(memory + MEMORY_MARGIN_MB, commit + MEMORY_MARGIN_MB, disk), (false, true));

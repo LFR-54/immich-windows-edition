@@ -1,4 +1,4 @@
-//! Compile les ressources Windows : icônes, manifeste et informations de version.
+//! Compiles the Windows resources: icons, manifest and version information.
 
 use std::path::Path;
 use std::process::Command;
@@ -48,6 +48,6 @@ END
   fs::write(&source, script).unwrap();
   let tool = env::var("WINDRES").unwrap_or_else(|_| "windres".into());
   let status = Command::new(&tool).arg(&source).arg("-o").arg(&object).status();
-  assert!(status.is_ok_and(|status| status.success()), "échec de {tool}");
+  assert!(status.is_ok_and(|status| status.success()), "{tool} failed");
   println!("cargo:rustc-link-arg-bins={}", object.display());
 }

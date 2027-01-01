@@ -1,7 +1,7 @@
-//! Liens au nom neutre pour PostgreSQL, qui lit les chemins dans l'encodage régional de Windows.
+//! Neutral-name links for PostgreSQL, which reads paths in the regional encoding of Windows.
 //!
-//! Sa création de base échoue dès que le programme est sous `C:\Users\Hélène`, et rien ne marche si le nom n'existe pas
-//! dans l'encodage de la machine. Un lien sous `C:\ProgramData`, réservé à ce compte, remplace alors le vrai chemin.
+//! Creating its database fails as soon as the program is under `C:\Users\Hélène`, and nothing works if the name does not
+//! exist in the computer's encoding. A link under `C:\ProgramData`, reserved to this account, then replaces the real path.
 
 use crate::access;
 use crate::language::pick;
@@ -20,7 +20,7 @@ fn folder(layout: &Layout) -> io::Result<PathBuf> {
   Ok(Path::new(&base).join(layout.instance()))
 }
 
-/// Rend `path` tel quel s'il est lisible par tous les programmes, sinon un lien `name` qui y mène.
+/// Returns `path` as is if every program can read it, otherwise a link called `name` that leads to it.
 pub fn plain(layout: &Layout, path: &Path, name: &str) -> io::Result<PathBuf> {
   if path.to_str().is_some_and(str::is_ascii) {
     return Ok(path.to_owned());
@@ -43,7 +43,7 @@ pub fn plain(layout: &Layout, path: &Path, name: &str) -> io::Result<PathBuf> {
   if link.symlink_metadata().is_ok() {
     fs::remove_dir(&link)?;
   }
-  // `mklink /J` : une jonction ne demande aucun droit particulier, contrairement à un lien symbolique.
+  // `mklink /J`: a junction needs no special right, unlike a symbolic link.
   let shell = std::env::var_os("ComSpec").unwrap_or_else(|| r"C:\Windows\System32\cmd.exe".into());
   let args = ["/d".into(), "/c".into(), "mklink".into(), "/J".into(), link.clone().into(), path.into()];
   Launch { program: shell.into(), args: args.to_vec(), folder: &folder, env: environment(&folder, &[]), jobs: &[], low_priority: false }
@@ -51,7 +51,7 @@ pub fn plain(layout: &Layout, path: &Path, name: &str) -> io::Result<PathBuf> {
   Ok(link)
 }
 
-/// Retire les liens de cette installation, sans toucher à ce qu'ils désignent.
+/// Removes the links of this installation, without touching what they point to.
 pub fn remove(layout: &Layout) -> io::Result<()> {
   let folder = folder(layout)?;
   for link in fs::read_dir(&folder).into_iter().flatten().flatten() {
@@ -72,13 +72,13 @@ mod tests {
     let root = std::env::temp_dir().join(format!("vitrine-lien-{}", std::process::id()));
     let layout = Layout { root: root.clone(), data: root.join("données"), version: "1".into() };
     let (first, second) = (root.join("été ł 1"), root.join("été ł 2"));
-    for (path, text) in [(&first, "un"), (&second, "deux")] {
+    for (path, text) in [(&first, "one"), (&second, "two")] {
       fs::create_dir_all(path).unwrap();
       fs::write(path.join("contenu"), text).unwrap();
     }
     assert_eq!(plain(&layout, Path::new(r"C:\Windows"), "x").unwrap(), Path::new(r"C:\Windows"));
-    for (path, text) in [(&first, "un"), (&first, "un"), (&second, "deux")] {
-      let link = plain(&layout, path, "essai").unwrap();
+    for (path, text) in [(&first, "one"), (&first, "one"), (&second, "two")] {
+      let link = plain(&layout, path, "test").unwrap();
       assert!(link.to_str().unwrap().is_ascii());
       assert_eq!(fs::read_to_string(link.join("contenu")).unwrap(), text);
     }

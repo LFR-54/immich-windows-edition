@@ -1,4 +1,4 @@
-//! Groupes de processus (Job Objects) : rien ne survit à l'hôte, et chaque groupe a ses limites.
+//! Process groups (Job Objects): nothing outlives the host, and each group has its limits.
 
 use std::io;
 use std::mem::{size_of, zeroed};
@@ -20,12 +20,12 @@ pub struct Job(OwnedHandle);
 pub struct Usage {
   pub processes: usize,
   pub private: u64,
-  /// Temps processeur cumulé, enfants terminés compris, en unités de 100 ns.
+  /// Cumulative processor time, finished children included, in units of 100 ns.
   pub cpu: u64,
 }
 
 impl Job {
-  /// Tout le groupe disparaît quand sa dernière poignée se ferme, même si l'hôte est tué.
+  /// The whole group disappears when its last handle closes, even if the host is killed.
   pub fn new() -> io::Result<Self> {
     // SAFETY: the handle returned by CreateJobObjectW is owned by the new value.
     let job = unsafe { Self(OwnedHandle::from_raw_handle(CreateJobObjectW(None, None)?.0)) };
@@ -47,7 +47,7 @@ impl Job {
     self.set(JobObjectExtendedLimitInformation, &limits)
   }
 
-  /// Plafond strict, en pourcentage de toute la machine. Prend effet immédiatement.
+  /// Strict ceiling, as a percentage of the whole computer. Takes effect immediately.
   pub fn limit_cpu(&self, percent: u32) -> io::Result<()> {
     let mut control = JOBOBJECT_CPU_RATE_CONTROL_INFORMATION::default();
     if percent < 100 {
@@ -111,7 +111,7 @@ impl Job {
     let _ = unsafe { TerminateJobObject(self.handle(), 1) };
   }
 
-  /// Suspend ou reprend un processus, à condition qu'il appartienne au groupe.
+  /// Suspends or resumes a process, provided it belongs to the group.
   pub fn suspend(&self, id: u32, suspend: bool) -> io::Result<()> {
     // SAFETY: the process handle is closed on every path.
     unsafe {

@@ -3,7 +3,7 @@ name = "immich-windows-edition"
 version = "0.1.0"
 edition = "2024"
 license = "AGPL-3.0-only"
-description = "Icône, superviseur et outil en ligne de commande d'Immich Windows Edition"
+description = "Tray icon, supervisor and command line of Immich Windows Edition"
 publish = false
 
 [[bin]]

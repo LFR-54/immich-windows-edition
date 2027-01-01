@@ -1,4 +1,4 @@
-//! Démarrage à l'ouverture de session, sans droits d'administrateur.
+//! Start at sign-in, without administrator rights.
 
 use crate::product;
 use std::io;
@@ -9,14 +9,14 @@ use windows::Win32::System::Registry::{
 use windows::core::{HSTRING, PCWSTR, w};
 
 const RUN: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Run");
-/// Choix de l'utilisateur dans le Gestionnaire des tâches ou les Paramètres de Windows.
+/// What the user chose in Task Manager or in Windows Settings.
 const APPROVED: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run");
 
 fn command() -> io::Result<String> {
   Ok(format!("\"{}\" --background", std::env::current_exe()?.display()))
 }
 
-/// Vrai si ce programme-ci est inscrit. Une autre copie peut occuper la place.
+/// True if this very program is registered. Another copy may hold the place.
 pub fn registered() -> bool {
   let mut text = [0u16; 1024];
   let mut size = std::mem::size_of_val(&text) as u32;
@@ -28,7 +28,7 @@ pub fn registered() -> bool {
   read.is_ok() && command().is_ok_and(|command| command.to_lowercase() == String::from_utf16_lossy(&text[..end]).to_lowercase())
 }
 
-/// Vrai si Windows lance ce programme : son Gestionnaire des tâches désactive sans désinscrire.
+/// True if Windows starts this program: Task Manager turns it off without unregistering it.
 pub fn enabled() -> bool {
   let mut choice = [0u8; 64];
   let mut size = choice.len() as u32;
@@ -47,13 +47,13 @@ pub fn enabled() -> bool {
   registered() && !(read.is_ok() && is_refused(&choice[..size as usize]))
 }
 
-/// Un premier octet impair veut dire « désactivé ».
+/// An odd first byte means "disabled".
 fn is_refused(choice: &[u8]) -> bool {
   choice.first().is_some_and(|state| state & 1 == 1)
 }
 
 pub fn set(enabled: bool) -> io::Result<()> {
-  // Un ancien « désactivé » l'emporterait sur l'inscription, et n'a plus d'objet sans elle.
+  // An old "disabled" would win over the registration, and means nothing without it.
   forget(APPROVED)?;
   if !enabled {
     return forget(RUN);

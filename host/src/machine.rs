@@ -1,4 +1,4 @@
-//! État de la machine : ce qui reste aux autres programmes compte autant que ce que nous utilisons.
+//! State of the computer: what is left for other programs matters as much as what we use.
 
 use serde::Serialize;
 use std::io;
@@ -15,7 +15,7 @@ use windows::core::HSTRING;
 pub struct Machine {
   pub total_mb: u64,
   pub free_mb: u64,
-  /// Mémoire que Windows peut encore promettre, fichier d'échange compris.
+  /// Memory that Windows can still promise, page file included.
   pub commit_free_mb: u64,
   pub cpu_percent: f32,
 }
@@ -35,7 +35,7 @@ impl Meter {
       let _ = GlobalMemoryStatusEx(&mut memory);
       let _ = GetSystemTimes(Some(&mut idle), Some(&mut kernel), Some(&mut user));
     }
-    // Le temps noyau comprend déjà le temps d'inactivité.
+    // Kernel time already includes idle time.
     let (idle, total) = (ticks(idle), ticks(kernel) + ticks(user));
     let (idle_delta, delta) = (idle.saturating_sub(self.idle), total.saturating_sub(self.total));
     let first = self.total == 0;
@@ -48,13 +48,13 @@ impl Meter {
     }
   }
 
-  /// Temps écoulé sur tous les cœurs depuis le démarrage, en unités de 100 ns.
+  /// Time elapsed on all cores since startup, in units of 100 ns.
   pub fn clock(&self) -> u64 {
     self.total
   }
 }
 
-/// Le disque, la mémoire et le processeur vont d'abord à tous les autres, jusqu'à la fin de ce fil.
+/// The drive, the memory and the processor go first to everyone else, until the end of this thread.
 pub fn stay_behind() {
   // SAFETY: the pseudo-handle of the current thread is always valid.
   let _ = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN) };
@@ -64,17 +64,17 @@ fn ticks(time: FILETIME) -> u64 {
   (u64::from(time.dwHighDateTime) << 32) | u64::from(time.dwLowDateTime)
 }
 
-/// Disque qui compte pour nous, tel que le panneau le montre.
+/// Drive that matters to us, as the panel shows it.
 #[derive(Clone, Serialize, PartialEq, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct Disk {
-  /// Sa lettre, comme `C:`, ou le dossier où Windows le montre.
+  /// Its letter, like `C:`, or the folder where Windows shows it.
   pub name: String,
   pub free_mb: u64,
   pub total_mb: u64,
 }
 
-/// Disque des données, puis celui de Windows s'il est différent. Celui qui ne répond pas est omis.
+/// Data drive, then the Windows drive if it is another one. One that does not answer is left out.
 pub fn disks(data: &Path) -> Vec<Disk> {
   let windows = std::env::var_os("ProgramData").unwrap_or_else(|| r"C:\ProgramData".into());
   let mut disks: Vec<Disk> = Vec::new();
@@ -89,7 +89,7 @@ pub fn disks(data: &Path) -> Vec<Disk> {
   disks
 }
 
-/// Disque qui porte ce dossier. La lettre ne suffit pas : Windows sait montrer un disque dans un dossier d'un autre.
+/// Drive that holds this folder. The letter is not enough: Windows can show a drive inside a folder of another.
 fn volume(folder: &Path) -> String {
   let mut root = vec![0; (folder.as_os_str().len() + 2).max(261)];
   // SAFETY: the buffer is passed with its length and the name is a valid null-terminated string.
@@ -100,17 +100,17 @@ fn volume(folder: &Path) -> String {
   if root.len() == 2 { root.to_uppercase() } else { root.into() }
 }
 
-/// Le plus rempli de ces disques : c'est lui qui limite tout le reste.
+/// The fullest of these drives: it is the one that limits everything else.
 pub fn tightest(data: &Path) -> Option<Disk> {
   disks(data).into_iter().min_by_key(|disk| disk.free_mb)
 }
 
-/// Place libre, en octets, sur le disque qui porte ce dossier.
+/// Free space, in bytes, on the drive that holds this folder.
 pub fn free_space(folder: &Path) -> io::Result<u64> {
   room(folder).map(|(free, _)| free)
 }
 
-/// Place libre et place totale.
+/// Free space and total space.
 fn room(folder: &Path) -> io::Result<(u64, u64)> {
   let (mut free, mut total) = (0, 0);
   // SAFETY: the pointers refer to live locals.
@@ -135,11 +135,11 @@ mod tests {
   #[test]
   fn the_room_left_on_a_disk_is_known_and_a_missing_disk_is_an_error() {
     assert!(free_space(&std::env::temp_dir()).unwrap() > 0);
-    assert!(free_space(Path::new(r"C:\vitrine-absent\ici")).is_err());
+    assert!(free_space(Path::new(r"C:\vitrine-absent\here")).is_err());
     let found = disks(&std::env::temp_dir());
     assert!(!found.is_empty() && found.iter().all(|disk| disk.name.ends_with(':') && disk.free_mb <= disk.total_mb), "{found:?}");
     assert_eq!(disks(Path::new(r"C:\ProgramData")).iter().filter(|disk| disk.name == "C:").count(), 1);
-    // Les autres essais écrivent au même moment : les deux mesures ne tombent pas au mégaoctet près.
+    // The other tests write at the same time: the two measurements do not match to the megabyte.
     let least = found.iter().map(|disk| disk.free_mb).min().unwrap();
     assert!(tightest(&std::env::temp_dir()).unwrap().free_mb.abs_diff(least) < 4096);
   }

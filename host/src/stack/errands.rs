@@ -1,4 +1,4 @@
-//! Travaux confiés à un autre processus : copie vers un dossier choisi, recherche d'une nouvelle version.
+//! Work given to another process: copy to a chosen folder, search for a new version.
 
 use super::{Order, Stack, lock};
 use crate::copies::{self, Report, State};
@@ -13,15 +13,15 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-/// Un cloud peut garder un gros fichier longtemps avant d'en demander la suite. Au-delà, il ne répond plus.
+/// A cloud can keep a large file for a long time before asking for the rest. Beyond this, it no longer answers.
 const SILENCE: Duration = Duration::from_secs(2 * 3600);
-/// Délai entre deux recherches d'une nouvelle version, en minutes.
+/// Delay between two searches for a new version, in minutes.
 const SEARCH_EVERY: i64 = 1440;
-/// Après une recherche manquée, par exemple sans réseau.
+/// After a failed search, for example without a network.
 const SEARCH_AGAIN: Duration = Duration::from_secs(6 * 3600);
 const SEARCH_PATIENCE: Duration = Duration::from_secs(90);
 
-/// Copie en cours. Sa fin emporte son processus.
+/// Copy under way. Its end takes its process with it.
 pub(super) struct Copying {
   launch: u64,
   process: Process,
@@ -31,12 +31,12 @@ pub(super) struct Copying {
   heard: Arc<Mutex<Instant>>,
 }
 
-/// Dernière recherche d'une nouvelle version, gardée dans `config\recherche.json`.
+/// Last search for a new version, kept in `config\recherche.json`.
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 struct Search {
   checked: Option<String>,
-  /// Dernière version trouvée, déjà annoncée à l'utilisateur.
+  /// Last version found, already announced to the user.
   found: Option<String>,
 }
 
@@ -50,7 +50,7 @@ impl Search {
   }
 }
 
-/// Dernière copie réussie vers le dossier choisi. Celle d'un autre dossier ne dit rien de celui-ci.
+/// Last successful copy to the chosen folder. One to another folder says nothing about this one.
 pub(super) fn last_copy(layout: &crate::layout::Layout, chosen: Option<&Path>) -> CopyState {
   let State { folder, finished, files, bytes, .. } = State::load(layout);
   if chosen != Some(&folder) {
@@ -59,7 +59,7 @@ pub(super) fn last_copy(layout: &crate::layout::Layout, chosen: Option<&Path>) -
   CopyState { last: finished, files, bytes, ..Default::default() }
 }
 
-/// Version plus récente déjà trouvée.
+/// More recent version already found.
 pub(super) fn known_version(layout: &crate::layout::Layout) -> Option<String> {
   Search::load(layout).found.filter(|found| super::upkeep::newer(found, &layout.version))
 }
@@ -67,21 +67,21 @@ pub(super) fn known_version(layout: &crate::layout::Layout) -> Option<String> {
 impl Stack {
   // ----- Copie -----
 
-  /// Lance la copie quotidienne à l'heure des sauvegardes, une fois celle du jour faite.
+  /// Starts the daily copy at the time of the backups, once the one of the day is done.
   pub(super) fn plan_copy(&mut self) {
     let settings = self.shared.settings();
     let status = self.shared.status();
     if !settings.copy.daily || settings.copy.folder.is_none() || !self.settled(&status) || status.backup.running || self.awaits_backups() {
       return;
     }
-    // Après un échec, le prochain essai attend le lendemain ou une demande de l'utilisateur.
+    // After a failure, the next try waits for the next day or for a request from the user.
     let due = |last: Option<&str>| backup::due(&logs::timestamp(), &settings.backup.time, last);
     if self.copying.is_none() && due(status.copy.last.as_deref()) && due(self.last_copy.as_deref()) {
       self.start_copy(false);
     }
   }
 
-  /// Après un changement de réglages : un autre dossier repart de zéro, et aucune copie ne continue vers l'ancien.
+  /// After a change of settings: another folder starts from zero, and no copy goes on to the old one.
   pub(super) fn follow_folders(&mut self) {
     self.follow_backups();
     let chosen = self.shared.settings().copy.folder;
@@ -96,7 +96,7 @@ impl Stack {
     self.copied_to = chosen;
   }
 
-  /// `complete` : relit tout le dossier de la copie, ce qu'une copie ordinaire ne fait qu'une fois par semaine.
+  /// `complete`: reads the whole copy folder again, which an ordinary copy does only once a week.
   pub(super) fn start_copy(&mut self, complete: bool) {
     if self.copying.is_some() {
       return;
@@ -152,7 +152,7 @@ impl Stack {
         Ok(report) => {
           *lock(&news) = Instant::now();
           shared.update(|status| {
-            // Celle qui a pris la suite a son propre compte.
+            // The one that took over has its own account.
             if status.copy.running {
               (status.copy.files, status.copy.bytes) = (report.files, report.bytes);
             }
@@ -167,7 +167,7 @@ impl Stack {
   }
 
   pub(super) fn copied(&mut self, launch: u64, result: Result<Report, String>) {
-    // Arrêtée entre-temps : son compte rendu ne dit plus rien.
+    // Stopped in the meantime: its report no longer says anything.
     let Some(copying) = self.copying.take_if(|copying| copying.launch == launch) else { return };
     let report = match result {
       Ok(report) => report,
@@ -208,11 +208,11 @@ impl Stack {
     self.shared.update(|status| status.copy = CopyState { error: Some(error.to_owned()), ..before });
   }
 
-  /// À la demande de l'utilisateur ou à la fermeture. Les fichiers déjà copiés le restent, la suite reprendra où elle en était.
+  /// At the user's request or at closing. Files already copied stay so, and the rest will resume where it was.
   pub(super) fn stop_copy(&mut self) {
     let Some(copying) = self.copying.take() else { return };
     copying.job.terminate();
-    // Un lecteur bloqué peut retenir son dernier appel : l'hôte ne l'attend pas.
+    // A stuck drive can hold its last call: the host does not wait for it.
     copying.process.wait(Duration::from_secs(5));
     self.shared.log.note(pick("copie arrêtée", "copy stopped"));
     let before = last_copy(&self.layout, self.shared.settings().copy.folder.as_deref());
@@ -229,7 +229,7 @@ impl Stack {
 
   // ----- Nouvelle version -----
 
-  /// Une fois par jour, demande au panneau s'il existe une version plus récente : lui seul sait vérifier la signature.
+  /// Once a day, asks the panel whether a more recent version exists: only the panel can check the signature.
   pub(super) fn plan_search(&mut self) {
     let settings = self.shared.settings().update;
     if !settings.check || self.next_search.is_some_and(|next| Instant::now() < next) || !self.settled(&self.shared.status()) {
@@ -238,7 +238,7 @@ impl Stack {
     self.next_search = Some(Instant::now() + SEARCH_AGAIN);
     let age = Search::load(&self.layout).checked.as_deref().and_then(logs::minutes).zip(logs::minutes(&logs::timestamp()));
     if age.is_some_and(|(then, now)| (0..SEARCH_EVERY).contains(&(now - then))) {
-      // La date est connue : inutile de la relire toutes les deux secondes.
+      // The date is known: no need to read it again every two seconds.
       self.next_search = Some(Instant::now() + Duration::from_secs(1800));
       return;
     }
@@ -261,7 +261,7 @@ impl Stack {
   }
 
   pub(super) fn found(&mut self, feed: &str, result: Result<String, String>) {
-    // Posée à une autre adresse, ou plus voulue : la réponse ne compte plus.
+    // Asked of another address, or no longer wanted: the answer does not count any more.
     let wanted = self.shared.settings().update;
     if !wanted.check || wanted.feed != feed {
       return;
@@ -269,7 +269,7 @@ impl Stack {
     let version = match result {
       Ok(version) => version,
       Err(error) => {
-        // Sans réseau, ou sans version publiée : rien à annoncer, la prochaine recherche dira mieux.
+        // Without a network, or without a published version: nothing to announce, the next search will tell more.
         self.shared.log.note(&say!("recherche d'une nouvelle version : {error}", "looking for a new version: {error}"));
         return;
       }
@@ -286,7 +286,7 @@ impl Stack {
     }
   }
 
-  /// Vrai quand le serveur tourne depuis assez longtemps pour commencer un travail de fond.
+  /// True when the server has been running long enough to start background work.
   pub(super) fn settled(&self, status: &crate::status::Status) -> bool {
     status.phase == Phase::Running
       && !status.setup_needed

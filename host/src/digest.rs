@@ -1,5 +1,5 @@
-//! Empreinte courte (FNV-1a), la même d'une version du programme à l'autre, contrairement à celle de la bibliothèque
-//! standard. Elle reconnaît un contenu, elle ne protège de rien.
+//! Short digest (FNV-1a), the same from one version of the program to the next, unlike the one in the standard
+//! library. It recognizes a content, it protects nothing.
 
 pub fn of(bytes: &[u8]) -> u64 {
   bytes.iter().fold(0xcbf2_9ce4_8422_2325, |digest, byte| (digest ^ u64::from(*byte)).wrapping_mul(0x100_0000_01b3))

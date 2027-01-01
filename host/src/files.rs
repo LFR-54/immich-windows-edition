@@ -1,4 +1,4 @@
-//! Fichiers que d'autres programmes regardent aussi.
+//! Files that other programs look at too.
 
 use crate::language::pick;
 use std::ffi::OsStr;
@@ -9,13 +9,13 @@ use std::path::{Component, Path};
 use std::time::{Duration, Instant};
 use windows::Win32::Globalization::{CSTR_EQUAL, CompareStringOrdinal};
 
-/// Temps laissé à un lecteur de passage pour refermer un fichier.
+/// Time left for a passing reader to close a file.
 const PATIENCE: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 5 });
-/// « Accès refusé » et « fichier utilisé par un autre processus ».
+/// "Access denied" and "file in use by another process".
 const BUSY: [i32; 2] = [5, 32];
 
-/// Recommence une opération tant qu'un fichier est tenu ailleurs. Windows refuse de remplacer, de déplacer ou d'effacer ce
-/// qu'un antivirus ou une sauvegarde est en train de lire : cela dure un instant, et ne doit pas faire échouer une étape.
+/// Tries an operation again as long as a file is held elsewhere. Windows refuses to replace, move or erase what an
+/// antivirus or a backup is reading: this lasts a moment, and must not make a step fail.
 pub fn patiently<T>(mut action: impl FnMut() -> io::Result<T>) -> io::Result<T> {
   let end = Instant::now() + PATIENCE;
   loop {
@@ -36,8 +36,8 @@ pub fn remove_dir_all(path: &Path) -> io::Result<()> {
   patiently(|| fs::remove_dir_all(path))
 }
 
-/// Retire un dossier vide. Un autre reste, et un lien aussi : ce n'est pas une erreur. Windows refuserait de lui-même, mais
-/// un cloud efface parfois un dossier avec ce qu'il contient.
+/// Removes an empty folder. Any other stays, and so does a link: this is not an error. Windows would refuse by itself, but
+/// a cloud sometimes erases a folder with what it contains.
 pub fn remove_if_empty(path: &Path) -> io::Result<()> {
   let gone = |error: io::Error| if matches!(error.kind(), io::ErrorKind::NotFound | io::ErrorKind::DirectoryNotEmpty) { Ok(()) } else { Err(error) };
   if is_link(path) {
@@ -50,12 +50,12 @@ pub fn remove_if_empty(path: &Path) -> io::Result<()> {
   }
 }
 
-/// Vrai pour un lien symbolique ou une jonction. Un fichier que son cloud garde en ligne n'en est pas un.
+/// True for a symbolic link or a junction. A file that its cloud keeps online is not one.
 pub fn is_link(path: &Path) -> bool {
   fs::symlink_metadata(path).is_ok_and(|data| data.is_symlink())
 }
 
-/// Vrai pour un fichier que son propriétaire a protégé. Windows, lui, le laisserait remplacer ou effacer.
+/// True for a file its owner has protected. Windows would let it be replaced or erased.
 pub fn is_read_only(path: &Path) -> bool {
   fs::symlink_metadata(path).is_ok_and(|data| data.permissions().readonly())
 }
@@ -64,24 +64,24 @@ pub fn read_only(path: &Path) -> io::Error {
   io::Error::other(say!("{} est en lecture seule", "{} is read-only", path.display()))
 }
 
-/// Copié comme un fichier, un lien perdrait ce qu'il montre ; suivi, il mènerait à des fichiers qui ne sont pas les nôtres.
+/// Copied like a file, a link would lose what it shows; followed, it would lead to files that are not ours.
 pub fn a_link() -> io::Error {
   io::Error::other(pick("lien vers un autre endroit, qui n'est pas suivi", "link to another place, which is not followed"))
 }
 
-/// Vrai si `path` est `folder` ou se trouve dedans. Windows seul sait quelles lettres se valent sans leur casse.
+/// True if `path` is `folder` or is inside it. Only Windows knows which letters are equal regardless of case.
 pub fn within(path: &Path, folder: &Path) -> bool {
   let parts = |path: &Path| path.components().filter(|part| *part != Component::CurDir).map(|part| wide(part.as_os_str())).collect::<Vec<_>>();
   let (path, folder) = (parts(path), parts(folder));
   path.len() >= folder.len() && folder.iter().zip(&path).all(|(a, b)| same(a, b))
 }
 
-/// Vrai si ces deux chemins sont écrits pour le même endroit.
+/// True if these two paths are written for the same place.
 pub fn same_path(a: &Path, b: &Path) -> bool {
   within(a, b) && within(b, a)
 }
 
-/// Vrai si ces deux noms désignent le même fichier d'un dossier.
+/// True if these two names mean the same file of a folder.
 pub fn same_name(a: &str, b: &str) -> bool {
   same(&wide(a.as_ref()), &wide(b.as_ref()))
 }
@@ -107,11 +107,11 @@ pub mod tests {
     let within = |path: &str, folder: &str| super::within(Path::new(path), Path::new(folder));
     assert!(within(r"C:\Été\.\ÉCOLE", r"c:\été") && within(r"C:\Été", r"C:\Été\") && within(r"\\NAS\Photos\a", r"\\nas\photos"));
     assert!(!within(r"C:\Été bis", r"C:\Été") && !within(r"C:\", r"C:\Été") && !within(r"D:\Été", r"C:\Été"));
-    // Le signe du kelvin n'est pas la lettre K, même si leurs minuscules se confondent.
+    // The Kelvin sign is not the letter K, even if their small letters are the same.
     assert!(!within("C:\\\u{212A}", r"C:\K") && same_name("Été_QUOTIDIENNE", "été_quotidienne") && !same_name("a", "ab"));
   }
 
-  /// Fait `action` pendant qu'un autre fil garde `path` ouvert, comme le ferait un antivirus.
+  /// Does `action` while another thread keeps `path` open, as an antivirus would.
   fn while_read(path: &Path, action: impl FnOnce()) {
     let (opened, ready) = channel();
     std::thread::scope(|scope| {
@@ -125,7 +125,7 @@ pub mod tests {
     });
   }
 
-  /// Lance un outil de Windows sans sa fenêtre. Ce programme n'a pas de console : chaque outil en ouvrirait une à l'écran.
+  /// Starts a Windows tool without its window. This program has no console: each tool would open one on the screen.
   pub fn quiet(program: &str) -> std::process::Command {
     use std::os::windows::process::CommandExt;
     let mut command = std::process::Command::new(program);
@@ -133,9 +133,9 @@ pub mod tests {
     command
   }
 
-  /// Crée une jonction.
+  /// Creates a junction.
   pub fn link(from: &Path, to: &Path) {
-    // `mklink` prendrait « / » pour le début d'une option.
+    // `mklink` would take "/" for the start of an option.
     let [from, to] = [from, to].map(|path| path.components().collect::<std::path::PathBuf>());
     let done = quiet("cmd").args(["/d", "/c", "mklink", "/J"]).arg(from).arg(to).output().unwrap();
     assert!(done.status.success(), "{done:?}");
@@ -143,7 +143,7 @@ pub mod tests {
 
   #[test]
   fn a_passing_reader_only_delays_a_change() {
-    let folder = std::env::temp_dir().join(format!("vitrine-fichiers-{}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("vitrine-files-{}", std::process::id()));
     let (inside, moved) = (folder.join("db"), folder.join("db.avant"));
     fs::create_dir_all(&inside).unwrap();
     let file = folder.join("install.json");
@@ -153,7 +153,7 @@ pub mod tests {
     fs::write(inside.join("table"), "").unwrap();
     while_read(&inside.join("table"), || rename(&inside, &moved).unwrap());
     assert!(moved.join("table").exists());
-    // Une vraie erreur se dit tout de suite.
+    // A real error is reported at once.
     let start = Instant::now();
     assert_eq!(rename(&inside, &moved).unwrap_err().kind(), io::ErrorKind::NotFound);
     assert!(start.elapsed() < Duration::from_secs(1));

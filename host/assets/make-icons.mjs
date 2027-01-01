@@ -1,5 +1,5 @@
-// Tire du logo officiel d'Immich les icônes .ico du programme et les images de l'installateur.
-// Usage : node make-icons.mjs <rsvg-convert.exe> <dossier de travail>
+// Makes the program's .ico icons and the installer's images from the official Immich logo.
+// Usage: node make-icons.mjs <rsvg-convert.exe> <work folder>
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -9,13 +9,13 @@ const [renderer, work] = process.argv.slice(2);
 const here = dirname(fileURLToPath(import.meta.url));
 mkdirSync(work, { recursive: true });
 
-// Les cinq pétales, tels que les dessine le projet Immich : rouge, rose, jaune, bleu, vert.
+// The five petals, as the Immich project draws them: red, pink, yellow, blue, green.
 const official = readFileSync(join(here, 'immich-logo.svg'), 'utf8');
 const colors = Object.fromEntries([...official.matchAll(/\.(st\d)\{fill:(#[0-9A-F]{6});\}/gi)].map(([, name, color]) => [name, color]));
 const petals = [...official.matchAll(/<path class="(st\d)" d="([^"]+)"/g)].map(([, name, path]) => ({ color: colors[name], path: path.replace(/\s+/g, ' ') }));
-if (petals.length !== 5 || petals.some((petal) => !petal.color)) throw new Error('logo inattendu');
+if (petals.length !== 5 || petals.some((petal) => !petal.color)) throw new Error('unexpected logo');
 
-// Même cadrage que l'icône du site d'Immich.
+// Same framing as the icon of Immich's website.
 const FRAME = { x: 100, y: 88, size: 591 };
 const GREYS = ['#7b828e', '#a7adb8', '#bcc1ca', '#6e7582', '#8f96a2'];
 const states = {
@@ -28,7 +28,7 @@ const states = {
 
 const flower = (grey) => petals.map(({ color, path }, index) => `<path fill="${grey ? GREYS[index] : color}" d="${path}"/>`).join('');
 
-/** La pastille se découpe dans le logo : elle reste nette sur une barre claire comme sur une barre sombre. */
+/** The badge is cut out of the logo: it stays sharp on a light taskbar and on a dark one. */
 const draw = ({ grey, badge }, size) => {
   const small = size <= 32;
   const radius = small ? 27 : 23;
@@ -68,7 +68,7 @@ const pack = (images) => {
   return Buffer.concat([header, ...images.map(({ png }) => png)]);
 };
 
-// Barre des tâches et zone de notification aux échelles de 100 à 300 %, puis grandes icônes de l'Explorateur.
+// Taskbar and notification area at scales from 100 to 300%, then the large icons of File Explorer.
 const TRAY = [16, 20, 24, 28, 32, 40, 48];
 const APP = [16, 20, 24, 30, 32, 36, 40, 48, 60, 64, 72, 80, 96, 128, 256];
 for (const [name, state] of Object.entries(states)) {
@@ -76,7 +76,7 @@ for (const [name, state] of Object.entries(states)) {
   writeFileSync(join(here, `${name}.ico`), pack(images));
 }
 
-// Assistant d'installation : grande image de la dernière page, petite image des autres, fonds transparents.
+// Setup wizard: large image of the last page, small image of the others, transparent backgrounds.
 const wizard = (width, height, scale, top) => {
   const left = (width - scale * FRAME.size) / 2;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
@@ -85,5 +85,5 @@ const wizard = (width, height, scale, top) => {
 };
 const installer = join(here, '..', '..', 'installer', 'images');
 mkdirSync(installer, { recursive: true });
-writeFileSync(join(installer, 'grande.png'), render('grande', wizard(656, 1256, 0.72, 415), 656, 1256));
-writeFileSync(join(installer, 'petite.png'), render('petite', wizard(232, 232, 0.29, 30), 232, 232));
+writeFileSync(join(installer, 'large.png'), render('large', wizard(656, 1256, 0.72, 415), 656, 1256));
+writeFileSync(join(installer, 'small.png'), render('small', wizard(232, 232, 0.29, 30), 232, 232));

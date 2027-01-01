@@ -1,4 +1,4 @@
-//! Panneau de contrôle : un programme à part, qui ne consomme rien une fois fermé.
+//! Control panel: a separate program, which uses nothing once closed.
 
 use crate::language::pick;
 use crate::layout::Layout;
@@ -12,7 +12,7 @@ use windows::Win32::System::Threading::*;
 use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, GetWindowThreadProcessId, PostMessageW, WM_CLOSE};
 use windows::core::{BOOL, Owned, PWSTR};
 
-/// Temps laissé au panneau pour se fermer de lui-même.
+/// Time left for the panel to close by itself.
 const PATIENCE: Duration = Duration::from_secs(3);
 
 struct Panel {
@@ -37,7 +37,7 @@ pub fn open(layout: &Layout) {
   }
 }
 
-/// Ferme les panneaux de cette installation, dont ils occupent les fichiers, et attend leur fin.
+/// Closes the panels of this installation, whose files they hold, and waits for their end.
 pub fn close(layout: &Layout) {
   let panels = panels(layout);
   if panels.is_empty() {
@@ -70,7 +70,7 @@ unsafe extern "system" fn ask_to_close(window: HWND, panels: LPARAM) -> BOOL {
   true.into()
 }
 
-/// Panneaux ouverts depuis cette installation par cet utilisateur.
+/// Panels opened from this installation by this user.
 fn panels(layout: &Layout) -> Vec<Panel> {
   let Ok(program) = fs::canonicalize(program(layout)) else { return Vec::new() };
   let (mut ids, mut size) = (vec![0u32; 4096], 0);
@@ -82,7 +82,7 @@ fn panels(layout: &Layout) -> Vec<Panel> {
   ids.into_iter().filter_map(|id| Some(Panel { id, process: opened(id, &program)? })).collect()
 }
 
-/// Processus `id`, s'il exécute bien ce programme.
+/// Process `id`, if it does run this program.
 fn opened(id: u32, program: &Path) -> Option<Owned<HANDLE>> {
   let (mut path, mut length) = ([0u16; 1024], 1024);
   // SAFETY: the handle is owned by the result, and the buffer is valid for `length` units.

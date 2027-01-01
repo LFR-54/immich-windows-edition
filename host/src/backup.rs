@@ -1,6 +1,6 @@
-//! Sauvegardes : la base et les réglages, dans un dossier daté, vérifié puis publié d'un bloc.
+//! Backups: the database and the settings, in a dated folder, checked then published in one go.
 //!
-//! Les photos n'y sont pas : elles restent dans `media` et dans les bibliothèques de l'utilisateur.
+//! The photos are not in them: they stay in `media` and in the user's libraries.
 
 use crate::access::private_dir;
 use crate::crypto::{Decrypt, Encrypt, digest};
@@ -18,18 +18,18 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 pub const MANIFEST: &str = "sauvegarde.json";
-/// Bordereau en cours d'écriture, laissé par un arrêt brutal.
+/// Manifest being written, left behind by a sudden stop.
 const MANIFEST_DRAFT: &str = "sauvegarde.tmp";
 pub const DUMP: &str = "base.dump";
 const PARTIAL: &str = ".partiel-";
-/// Au-delà, un dossier provisoire est abandonné. En deçà, un autre ordinateur l'écrit peut-être encore.
+/// Past this age, a temporary folder is abandoned. Before it, another computer may still be writing it.
 const ABANDONED: Duration = Duration::from_secs(48 * 3600);
 const FORMAT: u32 = 1;
-/// Fichiers de `config` copiés tels quels. Les mots de passe internes n'y sont pas : ils se refont.
+/// Files of `config` copied as they are. The internal passwords are not among them: they are made again.
 const CONFIG: &[&str] = &["vitrine.json", IMMICH_CONFIG];
-/// Réglages d'Immich fixés à la main, s'il y en a.
+/// Immich settings fixed by hand, if there are any.
 const IMMICH_CONFIG: &str = "immich.json";
-/// Sauvegardes gardées avant chaque mise à jour ou restauration.
+/// Backups kept before each update or restore.
 const KEEP_SAFETY: usize = 3;
 const MIN_FREE: u64 = 500 << 20;
 
@@ -38,7 +38,7 @@ const MIN_FREE: u64 = 500 << 20;
 pub enum Reason {
   Daily,
   Manual,
-  /// Avant une mise à jour ou une restauration.
+  /// Before an update or a restore.
   Safety,
   Imported,
 }
@@ -60,7 +60,7 @@ pub struct Manifest {
   pub format: u32,
   pub created: String,
   pub reason: Reason,
-  /// Version installée, qui fixe celle d'Immich.
+  /// Installed version, which sets Immich's own.
   pub version: String,
   pub files: Vec<Entry>,
 }
@@ -84,8 +84,8 @@ pub fn folder(layout: &Layout, settings: &Settings) -> PathBuf {
   settings.backup.folder.clone().unwrap_or_else(|| layout.dir("backups"))
 }
 
-/// Le serveur attend ces fichiers avant une restauration ou une mise à jour : un lecteur qui ne répond plus le figerait.
-/// Un cloud ou un partage reçoit les sauvegardes par la copie, qui a son propre processus.
+/// The server waits for these files before a restore or an update: a drive that stops answering would freeze it.
+/// A cloud or a share gets the backups through the copy, which has its own process.
 pub fn suitable(folder: Option<&Path>) -> Result<(), String> {
   let letter = |folder: &Path| folder.to_string_lossy().chars().next().unwrap_or_default().to_ascii_uppercase();
   if folder.is_none_or(|folder| folder.is_absolute() && drives::local().contains(letter(folder))) {
@@ -97,9 +97,9 @@ pub fn suitable(folder: Option<&Path>) -> Result<(), String> {
   ).into())
 }
 
-/// Écrit une sauvegarde complète. Rien n'apparaît dans la liste avant la dernière étape.
+/// Writes a complete backup. Nothing shows in the list before the last step.
 ///
-/// Comme toutes les fonctions qui changent le dossier des sauvegardes, à appeler en tenant `Shared::backups`.
+/// Like every function that changes the backup folder, to be called while holding `Shared::backups`.
 pub fn create(postgres: &Postgres, folder: &Path, reason: Reason) -> io::Result<String> {
   private_dir(folder)?;
   clean(folder);
@@ -129,7 +129,7 @@ fn write(postgres: &Postgres, partial: &Path, reason: Reason) -> io::Result<()> 
   seal(partial, files, reason, &postgres.layout.version)
 }
 
-/// Pose le bordereau, qui rend la sauvegarde vérifiable.
+/// Puts the manifest in place, which makes the backup checkable.
 fn seal(partial: &Path, names: Vec<String>, reason: Reason, version: &str) -> io::Result<()> {
   let mut files = Vec::new();
   for name in names {
@@ -148,21 +148,21 @@ fn new_name(folder: &Path, reason: Reason) -> String {
   (1..).map(|index| if index == 1 { base.clone() } else { format!("{base}-{index}") }).find(free).unwrap_or(base)
 }
 
-/// Vrai pour un nom tel que `new_name` les compose.
+/// True for a name such as `new_name` makes them.
 fn is_ours(name: &str) -> bool {
   let Some((date, rest)) = name.split_at_checked(18) else { return false };
   let reasons = [Reason::Daily, Reason::Manual, Reason::Safety, Reason::Imported];
   logs::has_shape(date, b"0000-00-00_000000_") && reasons.iter().any(|reason| rest.split('-').next().is_some_and(|kind| kind.eq_ignore_ascii_case(reason.suffix())))
 }
 
-/// Sauvegardes terminées, la plus récente d'abord. Un dossier qui ne répond pas vaut un dossier vide.
+/// Finished backups, most recent first. A folder that does not answer counts as an empty one.
 pub fn list(folder: &Path) -> Vec<Listed> {
   read(folder).map(|(backups, _)| backups).unwrap_or_default()
 }
 
-/// La même liste, puis les sauvegardes dont le bordereau manque ou ne se lit pas, ou l'erreur du dossier.
+/// The same list, then the backups whose manifest is missing or unreadable, or the error of the folder.
 ///
-/// Un lien n'y figure pas : ce qu'il montre n'est pas à nous, et serait pourtant effacé à son tour.
+/// A link is not in it: what it shows is not ours, and yet would be erased in its turn.
 pub fn read(folder: &Path) -> io::Result<(Vec<Listed>, Vec<String>)> {
   let (mut backups, mut unreadable) = (Vec::new(), Vec::new());
   for entry in fs::read_dir(folder)? {
@@ -173,7 +173,7 @@ pub fn read(folder: &Path) -> io::Result<(Vec<Listed>, Vec<String>)> {
     }
     match json::load::<Manifest>(&entry.path().join(MANIFEST)) {
       Ok(Some(manifest)) => backups.push(Listed { name, size: manifest.files.iter().map(|file| file.size).sum(), manifest }),
-      // Sans bordereau, une base et un nom comme les nôtres disent que la sauvegarde a été entière.
+      // Without a manifest, a database and a name like ours say that the backup was once complete.
       Ok(None) if !is_ours(&name) || matches!(entry.path().join(DUMP).try_exists(), Ok(false)) => {}
       _ => unreadable.push(name),
     }
@@ -182,26 +182,26 @@ pub fn read(folder: &Path) -> io::Result<(Vec<Listed>, Vec<String>)> {
   Ok((backups, unreadable))
 }
 
-/// La plus récente d'une liste, sans celles qu'une horloge fausse a mal datées.
+/// The most recent of a list, leaving out those misdated by a wrong clock.
 pub fn newest(backups: &[Listed]) -> Option<&Listed> {
   let now = logs::timestamp();
   backups.iter().find(|backup| !is_misdated(&backup.manifest.created, &now))
 }
 
-/// Date de la dernière sauvegarde. Il ne suffit pas qu'elle soit annoncée : ses fichiers sont là.
+/// Date of the last backup. Being listed is not enough: its files are there.
 pub fn last(folder: &Path) -> Option<String> {
   let mut backups = list(folder);
   backups.retain(|backup| backup.is_whole(folder));
   newest(&backups).map(|backup| backup.manifest.created.clone())
 }
 
-/// Vrai pour une date illisible, ou de plus d'un jour dans l'avenir : elle vient d'une horloge fausse.
+/// True for a date that cannot be read, or is more than a day in the future: it comes from a wrong clock.
 fn is_misdated(date: &str, now: &str) -> bool {
   logs::minutes(date).is_none_or(|date| logs::minutes(now).is_some_and(|now| date > now + 1440))
 }
 
 impl Listed {
-  /// Ses fichiers, le bordereau en dernier. Vide si une autre version du programme l'a écrite.
+  /// Its files, the manifest last. Empty if another version of the program wrote it.
   pub fn parts(&self) -> Vec<(String, Option<u64>)> {
     let names: BTreeSet<&str> = self.manifest.files.iter().map(|file| file.name.as_str()).collect();
     if self.manifest.format != FORMAT || names.len() != self.manifest.files.len() || names.iter().any(|name| check_name(name).is_err()) {
@@ -211,7 +211,7 @@ impl Listed {
     files.chain([(MANIFEST.to_owned(), None)]).collect()
   }
 
-  /// Vrai si tout ce que le bordereau annonce est là, à la bonne taille. Ne lit aucun contenu : voir `verify`.
+  /// True if everything the manifest lists is there, with the right size. Reads no content: see `verify`.
   pub fn is_whole(&self, folder: &Path) -> bool {
     let path = folder.join(&self.name);
     let size = |name: &str| fs::symlink_metadata(path.join(name)).ok().filter(fs::Metadata::is_file).map(|data| data.len());
@@ -221,14 +221,14 @@ impl Listed {
       && parts.iter().filter_map(|(name, known)| Some((name, (*known)?))).all(|(name, known)| size(name) == Some(known))
   }
 
-  /// Vrai si les deux bordereaux disent la même chose.
+  /// True if both manifests say the same thing.
   pub fn same_as(&self, other: &Self) -> bool {
     self.manifest == other.manifest
   }
 }
 
-/// Efface le dossier d'une sauvegarde et rien d'autre : ce que quelqu'un y a rangé reste, aucun lien n'est suivi, et une
-/// sauvegarde en lecture seule est gardée. Le bordereau part en dernier : interrompu, l'effacement se reprend.
+/// Erases the folder of a backup and nothing else: what someone put there stays, no link is followed, and a read-only
+/// backup is kept. The manifest goes last: if interrupted, the removal can be taken up again.
 pub fn erase(path: &Path) -> io::Result<()> {
   let config = path.join("config");
   if files::is_link(path) || files::is_link(&config) {
@@ -246,16 +246,16 @@ pub fn erase(path: &Path) -> io::Result<()> {
   content.iter().try_for_each(remove)?;
   files::remove_if_empty(&config)?;
   manifest.iter().try_for_each(remove)?;
-  // Vide, il ne gêne plus personne.
+  // Empty, it is in nobody's way.
   let _ = files::remove_if_empty(path);
   Ok(())
 }
 
-/// Retire les plus anciennes sauvegardes automatiques. Celles demandées par l'utilisateur restent, et celles que `held`
-/// désigne aussi. Rend celles qui se sont révélées incomplètes ou abîmées.
+/// Removes the oldest automatic backups. Those the user asked for stay, and so do those `held`
+/// points to. Returns those that turned out to be incomplete or damaged.
 ///
-/// Rien ne s'efface avant que `keep` sauvegardes plus récentes aient été relues en entier : ni leur place ni leur taille ne
-/// prouvent leur contenu. Une sauvegarde d'un autre format, ou mal datée, ne compte pas et ne s'efface pas.
+/// Nothing is erased before `keep` more recent backups have been read through: neither their place nor their size proves
+/// their content. A backup in another format, or misdated, does not count and is not erased.
 pub fn rotate(folder: &Path, keep: usize, held: impl Fn(&str) -> bool) -> Vec<(String, io::Error)> {
   let (old, damaged) = outdated(folder, keep, held, &mut || ());
   for name in old {
@@ -264,7 +264,7 @@ pub fn rotate(folder: &Path, keep: usize, held: impl Fn(&str) -> bool) -> Vec<(S
   damaged
 }
 
-/// Ce que `rotate` effacerait, puis les sauvegardes abîmées qu'il a trouvées. `beat` : voir `examine`.
+/// What `rotate` would erase, then the damaged backups it found. `beat`: see `examine`.
 pub fn outdated(folder: &Path, keep: usize, held: impl Fn(&str) -> bool, beat: &mut dyn FnMut()) -> (Vec<String>, Vec<(String, io::Error)>) {
   let (backups, now) = (list(folder), logs::timestamp());
   let (mut old, mut damaged) = (Vec::new(), Vec::new());
@@ -274,7 +274,7 @@ pub fn outdated(folder: &Path, keep: usize, held: impl Fn(&str) -> bool, beat: &
       *its == reason && *format == FORMAT && !is_misdated(created, &now)
     };
     let mut rest = backups.iter().filter(counts);
-    // Rien à effacer : inutile de relire.
+    // Nothing to erase: no need to read again.
     if rest.clone().skip(keep).all(|backup| held(&backup.name)) {
       continue;
     }
@@ -291,7 +291,7 @@ pub fn outdated(folder: &Path, keep: usize, held: impl Fn(&str) -> bool, beat: &
   (old, damaged)
 }
 
-/// Une sauvegarde de la liste, jamais un chemin fourni par l'appelant.
+/// A backup from the list, never a path given by the caller.
 fn find(folder: &Path, name: &str) -> io::Result<Listed> {
   let missing = || io::Error::other(pick("sauvegarde introuvable", "backup not found"));
   list(folder).into_iter().find(|backup| backup.name == name).ok_or_else(missing)
@@ -301,12 +301,12 @@ pub fn delete(folder: &Path, name: &str) -> io::Result<()> {
   find(folder, name).and_then(|backup| erase(&folder.join(backup.name)))
 }
 
-/// Relit tous les fichiers avant de s'en servir : une sauvegarde abîmée ne remplace jamais des données saines.
+/// Reads every file again before using it: a damaged backup never replaces healthy data.
 pub fn verify(folder: &Path, name: &str) -> io::Result<(PathBuf, Manifest)> {
   examine(folder, name, &mut || ())
 }
 
-/// Un fichier dont chaque lecture fait signe.
+/// A file that gives a sign at each read.
 struct Beating<'a>(File, &'a mut dyn FnMut());
 
 impl Read for Beating<'_> {
@@ -316,7 +316,7 @@ impl Read for Beating<'_> {
   }
 }
 
-/// `verify`, en appelant `beat` tant que la lecture avance : sur un cloud lent, une grosse base demande des heures.
+/// `verify`, calling `beat` as long as reading makes progress: on a slow cloud, a large database takes hours.
 pub fn examine(folder: &Path, name: &str, beat: &mut dyn FnMut()) -> io::Result<(PathBuf, Manifest)> {
   let Listed { manifest, .. } = find(folder, name)?;
   let path = folder.join(name);
@@ -347,16 +347,16 @@ pub fn examine(folder: &Path, name: &str, beat: &mut dyn FnMut()) -> io::Result<
   Ok((path, manifest))
 }
 
-/// Réglages d'une sauvegarde, s'ils sont utilisables.
+/// Settings of a backup, if they are usable.
 pub fn settings(path: &Path) -> io::Result<Settings> {
   let settings: Settings = json::load(&path.join("config/vitrine.json"))?.unwrap_or_default();
   settings.check().map_err(io::Error::other)?;
   Ok(settings)
 }
 
-/// Remet en place les réglages de la sauvegarde : ceux d'Immich tels quels, et `wanted`, les nôtres. Une sauvegarde
-/// qui n'en contient pas vaut les réglages d'origine : ils s'écrivent aussi, sinon les anciens reviendraient au prochain
-/// lancement. En cas d'erreur, les deux fichiers sont ceux d'avant.
+/// Puts the settings of the backup back: Immich's as they are, and `wanted`, ours. A backup without any stands for the
+/// original settings: these are written too, otherwise the old ones would come back at the next
+/// start. If something fails, both files are those from before.
 pub fn restore_settings(layout: &Layout, path: &Path, wanted: &Settings) -> io::Result<()> {
   let Some(bytes) = read_if_present(&path.join("config").join(IMMICH_CONFIG))? else { return wanted.save(layout) };
   let target = layout.dir("config").join(IMMICH_CONFIG);
@@ -374,27 +374,27 @@ fn read_if_present(path: &Path) -> io::Result<Option<Vec<u8>>> {
   }
 }
 
-/// Vrai si l'heure de la sauvegarde quotidienne est passée depuis la dernière réussie.
+/// True if the time of the daily backup has passed since the last successful one.
 pub fn due(now: &str, time: &str, last: Option<&str>) -> bool {
   let (Some(now), Some(time)) = (logs::minutes(now), minutes(time)) else { return false };
-  // Une sauvegarde manquée pendant que la machine était éteinte se rattrape à son retour.
+  // A backup missed while the computer was off is made up for when it comes back.
   let expected = now - (now - i64::from(time)).rem_euclid(1440);
-  // Datée de l'avenir, la dernière a été faite avec une horloge fausse : elle ne compte pas.
+  // Dated in the future, the last one was made with a wrong clock: it does not count.
   last.and_then(logs::minutes).is_none_or(|last| last < expected || last > now + 1440)
 }
 
-/// Le dossier choisi est peut-être sur un lecteur qui ne répond plus. Rien d'essentiel ne doit l'attendre sans fin.
+/// The chosen folder may be on a drive that no longer answers. Nothing essential must wait for it forever.
 pub fn check_answer(folder: &Path, limit: Duration) -> io::Result<()> {
   let (sender, answer) = std::sync::mpsc::channel();
   let asked = folder.to_owned();
-  std::thread::Builder::new().name("dossier".into()).stack_size(256 << 10).spawn(move || {
+  std::thread::Builder::new().name("folder".into()).stack_size(256 << 10).spawn(move || {
     let _ = fs::metadata(asked);
     let _ = sender.send(());
   })?;
   answer.recv_timeout(limit).map_err(|_| io::Error::other(say!("{} ne répond pas", "{} does not answer", folder.display())))
 }
 
-/// Efface ce qu'une sauvegarde interrompue a laissé.
+/// Erases what an interrupted backup left behind.
 fn clean(folder: &Path) {
   for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
     let age = entry.metadata().and_then(|data| data.modified()).ok().and_then(|date| date.elapsed().ok());
@@ -427,7 +427,7 @@ fn check_name(name: &str) -> io::Result<()> {
 
 // ----- Export transportable -----
 
-/// Écrit la sauvegarde dans un seul fichier chiffré par une phrase secrète, utilisable sur un autre ordinateur.
+/// Writes the backup to a single file encrypted with a passphrase, which can be used on another computer.
 pub fn export(folder: &Path, name: &str, target: &Path, passphrase: &str) -> io::Result<()> {
   if passphrase.chars().count() < 10 {
     return Err(io::Error::other(pick(
@@ -439,7 +439,7 @@ pub fn export(folder: &Path, name: &str, target: &Path, passphrase: &str) -> io:
   let mut temporary = target.as_os_str().to_owned();
   temporary.push(format!("{PARTIAL}{}", std::process::id()));
   let temporary = PathBuf::from(temporary);
-  // Jamais par-dessus un fichier existant, à qui qu'il soit.
+  // Never over an existing file, whoever it belongs to.
   let file = File::create_new(&temporary)?;
   let write = || -> io::Result<()> {
     let mut output = Encrypt::new(passphrase, file)?;
@@ -458,7 +458,7 @@ pub fn export(folder: &Path, name: &str, target: &Path, passphrase: &str) -> io:
   result
 }
 
-/// Range un export dans la liste des sauvegardes, d'où il se restaure comme les autres.
+/// Files an export in the list of backups, where it can be restored like the others.
 pub fn import(folder: &Path, source: &Path, passphrase: &str) -> io::Result<String> {
   private_dir(folder)?;
   clean(folder);
@@ -509,7 +509,7 @@ fn next(input: &mut impl Read) -> io::Result<Option<(String, u64)>> {
   input.read_exact(&mut length)?;
   let length = u16::from_le_bytes(length) as usize;
   if length == 0 {
-    // Le dernier bloc chiffré n'est vérifié qu'une fois lu jusqu'au bout.
+    // The last encrypted block is only checked once read to the end.
     let rest = io::copy(input, &mut io::sink())?;
     return if rest == 0 { Ok(None) } else { Err(io::Error::other(pick("export illisible", "unreadable export"))) };
   }
@@ -564,8 +564,8 @@ mod tests {
       sample(&folder.0, Reason::Safety, day);
     }
     sample(&folder.0, Reason::Manual, 1);
-    fs::create_dir_all(folder.0.join("photos de vacances")).unwrap();
-    // La plus ancienne copie de sûreté est en cours de restauration : elle ne doit pas disparaître.
+    fs::create_dir_all(folder.0.join("holiday photos")).unwrap();
+    // The oldest safety copy is being restored: it must not disappear.
     let pinned = "2026-01-01_033000_securite";
     assert!(rotate(&folder.0, 2, |name| name == pinned).is_empty());
     assert!(verify(&folder.0, pinned).is_ok());
@@ -573,18 +573,18 @@ mod tests {
     let count = |reason| left.iter().filter(|backup| backup.manifest.reason == reason).count();
     assert_eq!((count(Reason::Daily), count(Reason::Safety), count(Reason::Manual)), (2, 4, 1));
     assert_eq!(left[0].manifest.created, "2026-01-05 03:30:00");
-    assert!(folder.0.join("photos de vacances").exists());
+    assert!(folder.0.join("holiday photos").exists());
   }
 
   #[test]
   fn a_broken_backup_never_drives_a_sound_one_away() {
-    let folder = Folder::new("saine");
+    let folder = Folder::new("healthy");
     let names: Vec<String> = (1..=4).map(|day| sample(&folder.0, Reason::Daily, day)).collect();
     fs::remove_file(folder.0.join(&names[3]).join(DUMP)).unwrap();
     fs::write(folder.0.join(&names[2]).join(DUMP), "ba").unwrap();
     rotate(&folder.0, 1, |_| false);
-    assert!(verify(&folder.0, &names[1]).is_ok(), "la dernière saine reste");
-    assert!(!folder.0.join(&names[0]).exists(), "celle d'avant peut partir");
+    assert!(verify(&folder.0, &names[1]).is_ok(), "the last healthy one stays");
+    assert!(!folder.0.join(&names[0]).exists(), "the one before can go");
     assert!(folder.0.join(&names[2]).exists() && folder.0.join(&names[3]).exists());
   }
 
@@ -596,7 +596,7 @@ mod tests {
     let damaged = || rotate(&folder.0, 2, |_| false).into_iter().map(|(name, _)| name).collect::<Vec<_>>();
     assert_eq!(damaged(), [names[1].as_str()]);
     assert!(verify(&folder.0, &names[0]).is_ok() && folder.0.join(&names[1]).exists());
-    // Avec la suivante, deux saines sont plus récentes : ni l'ancienne ni l'abîmée ne servent plus.
+    // With the next one, two healthy ones are more recent: neither the old one nor the damaged one is needed.
     sample(&folder.0, Reason::Daily, 4);
     assert_eq!(damaged(), Vec::<String>::new());
     assert!(list(&folder.0).iter().all(|backup| backup.name > names[1]) && list(&folder.0).len() == 2);
@@ -604,7 +604,7 @@ mod tests {
 
   #[test]
   fn an_erasure_cut_short_is_taken_up_again() {
-    let folder = Folder::new("effacement");
+    let folder = Folder::new("erasing");
     let names: Vec<String> = (1..=2).map(|day| sample(&folder.0, Reason::Daily, day)).collect();
     let old = folder.0.join(&names[0]);
     for held in [DUMP, "config/vitrine.json"] {
@@ -615,7 +615,7 @@ mod tests {
     }
     rotate(&folder.0, 1, |_| false);
     assert!(!old.exists());
-    // Ce que quelqu'un y avait rangé garde le dossier, qui n'est plus une sauvegarde.
+    // What someone had put there keeps the folder, which is no longer a backup.
     fs::create_dir(&old).unwrap();
     fs::write(old.join("desktop.ini"), "").unwrap();
     assert!(read(&folder.0).unwrap().1.is_empty());
@@ -623,12 +623,12 @@ mod tests {
 
   #[test]
   fn a_long_reading_gives_signs_of_life() {
-    let folder = Folder::new("signes");
+    let folder = Folder::new("signs");
     let name = sample(&folder.0, Reason::Daily, 1);
     let mut beats = 0;
     examine(&folder.0, &name, &mut || beats += 1).unwrap();
     assert!(beats >= 2);
-    // La bonne empreinte avec une autre taille : le bordereau se contredit.
+    // The right digest with another size: the manifest contradicts itself.
     let bill = folder.0.join(&name).join(MANIFEST);
     let mut manifest: Manifest = json::load(&bill).unwrap().unwrap();
     manifest.files[0].size += 1;
@@ -638,11 +638,11 @@ mod tests {
 
   #[test]
   fn a_backup_without_its_files_is_not_the_last_one() {
-    let folder = Folder::new("derniere");
+    let folder = Folder::new("last");
     let names: Vec<String> = (1..=3).map(|day| sample(&folder.0, Reason::Daily, day)).collect();
     fs::write(folder.0.join(&names[2]).join(DUMP), "").unwrap();
     assert_eq!(last(&folder.0).unwrap(), "2026-01-02 03:30:00");
-    fs::create_dir(folder.0.join("photos de vacances")).unwrap();
+    fs::create_dir(folder.0.join("holiday photos")).unwrap();
     fs::remove_file(folder.0.join(&names[1]).join(MANIFEST)).unwrap();
     assert_eq!(read(&folder.0).unwrap().1, [names[1].as_str()]);
     assert_eq!(last(&folder.0).unwrap(), "2026-01-01 03:30:00");
@@ -650,10 +650,10 @@ mod tests {
 
   #[test]
   fn the_right_size_does_not_prove_the_content() {
-    let folder = Folder::new("contenu");
+    let folder = Folder::new("content");
     let names: Vec<String> = (1..=3).map(|day| sample(&folder.0, Reason::Daily, day)).collect();
     fs::write(folder.0.join(&names[2]).join(DUMP), "base 9").unwrap();
-    // Un bordereau qui nomme deux fois la base.
+    // A manifest that names the database twice.
     let twice = sample(&folder.0, Reason::Daily, 4);
     let bill = folder.0.join(&twice).join(MANIFEST);
     let mut manifest: Manifest = json::load(&bill).unwrap().unwrap();
@@ -668,7 +668,7 @@ mod tests {
 
   #[test]
   fn a_wrong_clock_drives_no_backup_away() {
-    let folder = Folder::new("horloge");
+    let folder = Folder::new("clock");
     let names: Vec<String> = (1..=2).map(|day| sample(&folder.0, Reason::Daily, day)).collect();
     let future = sample(&folder.0, Reason::Daily, 3);
     for (name, date) in [(&future, "2099-01-01 03:30:00"), (&sample(&folder.0, Reason::Daily, 4), "XXXX")] {
@@ -680,19 +680,19 @@ mod tests {
     assert_eq!(last(&folder.0).unwrap(), "2026-01-02 03:30:00");
     rotate(&folder.0, 1, |_| false);
     assert!(folder.0.join(&names[1]).exists() && folder.0.join(&future).exists() && !folder.0.join(&names[0]).exists());
-    // L'horloge a reculé : la dernière faite paraît la plus ancienne.
+    // The clock went back: the latest one looks like the oldest.
     rotate(&folder.0, 1, |name| name == names[1]);
     assert!(folder.0.join(&names[1]).exists());
   }
 
   #[test]
   fn nothing_is_read_or_erased_through_a_link() {
-    let (folder, other) = (Folder::new("liens"), Folder::new("liens-cible"));
+    let (folder, other) = (Folder::new("links"), Folder::new("links-target"));
     let names: Vec<String> = (1..=3).map(|day| sample(&folder.0, Reason::Daily, day)).collect();
     let moved = other.0.join(&names[0]);
     fs::rename(folder.0.join(&names[0]), &moved).unwrap();
     files::tests::link(&folder.0.join(&names[0]), &moved);
-    // Dans la deuxième, seul le dossier des réglages est un lien.
+    // In the second one, only the settings folder is a link.
     fs::rename(folder.0.join(&names[1]).join("config"), other.0.join("config")).unwrap();
     files::tests::link(&folder.0.join(&names[1]).join("config"), &other.0.join("config"));
     assert_eq!(list(&folder.0).len(), 2);
@@ -704,10 +704,10 @@ mod tests {
 
   #[test]
   fn what_was_left_in_an_old_backup_survives_it() {
-    let folder = Folder::new("intrus");
+    let folder = Folder::new("intruder");
     let names: Vec<String> = (1..=3).map(|day| sample(&folder.0, Reason::Daily, day)).collect();
     let photo = folder.0.join(&names[0]).join("photo.jpg");
-    fs::write(&photo, "à quelqu'un").unwrap();
+    fs::write(&photo, "someone else's").unwrap();
     rotate(&folder.0, 1, |_| false);
     assert_eq!(list(&folder.0).len(), 1);
     assert!(photo.exists() && !folder.0.join(&names[0]).join(DUMP).exists());
@@ -730,7 +730,7 @@ mod tests {
 
   #[test]
   fn a_damaged_or_foreign_backup_is_refused() {
-    let folder = Folder::new("verification");
+    let folder = Folder::new("check");
     let name = sample(&folder.0, Reason::Daily, 1);
     assert!(verify(&folder.0, &name).is_ok());
     fs::write(folder.0.join(&name).join(DUMP), "base 2").unwrap();
@@ -746,13 +746,13 @@ mod tests {
 
   #[test]
   fn what_someone_else_is_writing_is_left_alone() {
-    let folder = Folder::new("voisin");
+    let folder = Folder::new("neighbor");
     fs::create_dir_all(folder.0.join(".partiel-2026-01-01_033000_quotidienne")).unwrap();
     clean(&folder.0);
     assert!(folder.0.join(".partiel-2026-01-01_033000_quotidienne").exists());
     assert!(["2026-01-01_033000_quotidienne", "2026-12-31_235959_manuelle-12"].iter().all(|name| is_ours(name)));
     assert!(!["vacances", "2026-01-01_033000_vacances", "2026-01-01 033000_manuelle", "2026-01-01_033000é"].iter().any(|name| is_ours(name)));
-    // Abandonnés depuis trois jours : le nôtre s'efface, sauf ce que quelqu'un y a mis ; celui d'un autre reste entier.
+    // Abandoned for three days: ours is erased, except what someone put in it; another's stays whole.
     let old = std::time::SystemTime::now() - Duration::from_secs(72 * 3600);
     for (name, file) in [("2026-01-02_033000_manuelle", DUMP), ("2026-01-03_033000_manuelle", "photo.jpg"), ("vacances", DUMP)] {
       let path = folder.0.join(format!("{PARTIAL}{name}"));
@@ -765,14 +765,14 @@ mod tests {
     assert!(folder.0.join(".partiel-2026-01-03_033000_manuelle/photo.jpg").exists() && folder.0.join(".partiel-vacances").join(DUMP).exists());
     let name = sample(&folder.0, Reason::Manual, 1);
     let target = folder.0.join("albums.iwe");
-    fs::write(folder.0.join("albums.partiel"), "à quelqu'un d'autre").unwrap();
-    export(&folder.0, &name, &target, "une phrase assez longue").unwrap();
-    assert_eq!(fs::read_to_string(folder.0.join("albums.partiel")).unwrap(), "à quelqu'un d'autre");
+    fs::write(folder.0.join("albums.partiel"), "someone else's").unwrap();
+    export(&folder.0, &name, &target, "a long enough passphrase").unwrap();
+    assert_eq!(fs::read_to_string(folder.0.join("albums.partiel")).unwrap(), "someone else's");
   }
 
   #[test]
   fn settings_come_back_from_a_backup() {
-    let folder = Folder::new("reglages");
+    let folder = Folder::new("settings");
     let path = folder.0.join(sample(&folder.0, Reason::Manual, 1));
     let layout = Layout { root: folder.0.clone(), data: folder.0.join("données"), version: "4.0.1.1".into() };
     layout.create_dirs().unwrap();
@@ -782,7 +782,7 @@ mod tests {
     restore_settings(&layout, &path, &wanted).unwrap();
     assert_eq!(Settings::load(&layout).unwrap().web.port, 9000);
 
-    // Prise avant tout réglage, elle n'en contient pas : ce sont ceux d'origine qui reviennent.
+    // Taken before any setting, it has none: the original ones come back.
     fs::remove_file(path.join("config/vitrine.json")).unwrap();
     restore_settings(&layout, &path, &settings(&path).unwrap()).unwrap();
     assert_eq!(Settings::load(&layout).unwrap().web.port, Settings::default().web.port);
@@ -790,7 +790,7 @@ mod tests {
 
   #[test]
   fn settings_come_back_together_or_not_at_all() {
-    let folder = Folder::new("ensemble");
+    let folder = Folder::new("whole");
     let path = folder.0.join(sample(&folder.0, Reason::Manual, 1));
     let layout = Layout { root: folder.0.clone(), data: folder.0.join("données"), version: "4.0.1.1".into() };
     layout.create_dirs().unwrap();
@@ -798,7 +798,7 @@ mod tests {
     fs::write(path.join("config").join(IMMICH_CONFIG), "nouveau").unwrap();
     let (immich, wanted) = (layout.dir("config").join(IMMICH_CONFIG), settings(&path).unwrap());
 
-    // Tenu par un autre programme, notre fichier ne peut pas être remplacé.
+    // Held by another program, our file cannot be replaced.
     let held = fs::OpenOptions::new().read(true).share_mode(1).open(layout.config_file()).unwrap();
     restore_settings(&layout, &path, &wanted).unwrap_err();
     assert!(!immich.exists());
@@ -817,14 +817,14 @@ mod tests {
     let name = sample(&folder.0, Reason::Manual, 1);
     let file = folder.0.join("transport.iwe");
     assert!(export(&folder.0, &name, &file, "court").is_err());
-    export(&folder.0, &name, &file, "une phrase assez longue").unwrap();
+    export(&folder.0, &name, &file, "a long enough passphrase").unwrap();
     let raw = fs::read(&file).unwrap();
     assert!(!raw.windows(6).any(|window| window == b"config"));
 
     let other = Folder::new("import");
-    assert!(import(&other.0, &file, "une autre phrase longue").is_err());
+    assert!(import(&other.0, &file, "another long passphrase").is_err());
     assert_eq!(fs::read_dir(&other.0).unwrap().count(), 0);
-    let imported = import(&other.0, &file, "une phrase assez longue").unwrap();
+    let imported = import(&other.0, &file, "a long enough passphrase").unwrap();
     let (path, manifest) = verify(&other.0, &imported).unwrap();
     assert_eq!(manifest.version, "4.0.1.1");
     assert_eq!(fs::read_to_string(path.join(DUMP)).unwrap(), "base 1");
@@ -840,12 +840,12 @@ mod tests {
     assert!(!due("2026-03-01 03:29:00", "2026-02-28 03:30:10"));
     assert!(due("2026-03-01 03:30:00", "2026-02-28 03:30:10"));
     assert!(!due("2026-01-02 12:00:00", "2026-01-02 03:31:00"));
-    // Machine éteinte plusieurs nuits : rattrapage au retour, puis celle du jour à son heure.
+    // Computer off for several nights: caught up on its return, then the daily one at its time.
     assert!(due("2026-01-05 01:00:00", "2026-01-02 03:31:00"));
     assert!(!due("2026-01-05 01:10:00", "2026-01-05 01:00:00"));
     assert!(due("2026-01-05 03:30:00", "2026-01-05 01:00:00"));
     assert!(super::due("2026-01-05 01:00:00", "03:30", None));
-    // L'horloge avançait d'un an, puis a été remise à l'heure.
+    // The clock was a year ahead, then was set right.
     assert!(due("2026-01-05 01:00:00", "2027-01-04 03:31:00"));
     assert!(!due("2026-01-05 01:00:00", "2026-01-05 01:40:00"));
   }

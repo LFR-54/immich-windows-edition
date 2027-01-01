@@ -1,10 +1,10 @@
-//! Mise à jour : la nouvelle version est essayée sur les données, l'ancienne revient seule en cas d'échec.
+//! Update: the new version is tried on the data, the old one comes back by itself if it fails.
 //!
-//! `install.json` dit où l'on en est. Chaque étape peut être coupée net sans perdre ni mélanger de données :
-//! 1. `pending` : une version attend à côté de l'actuelle, rien n'a changé ;
-//! 2. la base est copiée dans `db.avant` ;
-//! 3. `trial` : la nouvelle version est active, à l'essai ;
-//! 4. essai réussi : `trial` est retiré, puis la copie effacée. Essai raté ou coupé : la copie reprend sa place.
+//! `install.json` says where things stand. Each step can be cut short without losing or mixing data:
+//! 1. `pending`: a version waits next to the current one, nothing has changed;
+//! 2. the database is copied to `db.avant`;
+//! 3. `trial`: the new version is active, on trial;
+//! 4. successful trial: `trial` is removed, then the copy erased. Failed or interrupted trial: the copy takes its place back.
 
 use crate::access::create_private_dir;
 use crate::backup::check_space;
@@ -22,7 +22,7 @@ const COPYING: &str = "db.avant.partiel";
 const FAILED: &str = "db.echec";
 const MARGIN: u64 = 500 << 20;
 
-/// Fichiers sans lesquels une version ne peut pas démarrer.
+/// Files without which a version cannot start.
 const REQUIRED: &[&str] = &[
   "node/node.exe",
   "server/windows/launch.mjs",
@@ -47,12 +47,12 @@ fn change(root: &Path, change: impl FnOnce(&mut Install)) -> io::Result<()> {
   save(root, &install)
 }
 
-/// Annule une demande de mise à jour qui n'a rien changé.
+/// Cancels an update request that has changed nothing.
 pub fn abandon(root: &Path) -> io::Result<()> {
   change(root, |install| install.pending = None)
 }
 
-/// Refuse une version incomplète, ou dont la base ne lirait pas les données actuelles.
+/// Refuses a version that is incomplete, or whose database could not read the current data.
 pub fn check(layout: &Layout, version: &str) -> io::Result<()> {
   if version.is_empty() || version.contains(['/', '\\', ':']) || version.starts_with('.') {
     return Err(io::Error::other(pick("nom de version refusé", "version name rejected")));
@@ -81,7 +81,7 @@ pub fn check(layout: &Layout, version: &str) -> io::Result<()> {
     low_priority: false,
   }
   .run(FIRST_RUN)?;
-  // « postgres (PostgreSQL) 19.0 »
+  // "postgres (PostgreSQL) 19.0"
   let major = answer.split_whitespace().last().and_then(|text| text.split('.').next()).unwrap_or_default();
   if major != current.trim() {
     return Err(io::Error::other(say!(
@@ -93,7 +93,7 @@ pub fn check(layout: &Layout, version: &str) -> io::Result<()> {
   Ok(())
 }
 
-/// Copie la base arrêtée. Une copie de fichiers revient en arrière à l'identique, sans rien reconstruire.
+/// Copies the stopped database. A copy of files goes back to exactly the same state, without rebuilding anything.
 pub fn set_aside(layout: &Layout) -> io::Result<()> {
   let (base, copy, copying) = (layout.dir("db"), layout.dir(COPY), layout.dir(COPYING));
   remove(&copying)?;
@@ -103,7 +103,7 @@ pub fn set_aside(layout: &Layout) -> io::Result<()> {
   files::rename(&copying, &copy)
 }
 
-/// La nouvelle version devient active, à l'essai.
+/// The new version becomes active, on trial.
 pub fn begin(root: &Path, version: &str) -> io::Result<()> {
   change(root, |install| {
     install.previous = Some(std::mem::replace(&mut install.current, version.into()));
@@ -112,12 +112,12 @@ pub fn begin(root: &Path, version: &str) -> io::Result<()> {
   })
 }
 
-/// L'essai est réussi. Au retour, la décision est sur le disque : le serveur peut accepter de nouvelles photos.
+/// The trial has succeeded. On return, the decision is on the drive: the server can accept new photos.
 pub fn confirm(root: &Path) -> io::Result<()> {
   change(root, |install| install.trial = false)
 }
 
-/// Remet la version et la base d'avant l'essai. Peut être rejouée après une coupure.
+/// Puts back the version and the database from before the trial. Can be replayed after a cut.
 pub fn roll_back(layout: &Layout) -> io::Result<String> {
   let install = load(&layout.root)?;
   let previous = install.previous.filter(|_| install.trial).ok_or_else(|| io::Error::other(pick(
@@ -125,7 +125,7 @@ pub fn roll_back(layout: &Layout) -> io::Result<String> {
     "no version to go back to",
   )))?;
   let (base, copy, failed) = (layout.dir("db"), layout.dir(COPY), layout.dir(FAILED));
-  // Sans copie, la base d'origine a déjà repris sa place lors d'un retour interrompu.
+  // Without a copy, the original database has already taken its place back during an interrupted return.
   if copy.exists() {
     if base.exists() {
       remove(&failed)?;
@@ -133,7 +133,7 @@ pub fn roll_back(layout: &Layout) -> io::Result<String> {
     }
     files::rename(&copy, &base)?;
   }
-  // Des tâches écrites par l'autre version ne seraient pas comprises.
+  // Jobs written by the other version would not be understood.
   valkey::forget(layout)?;
   change(&layout.root, |install| {
     (install.current, install.previous) = (previous.clone(), None);
@@ -143,7 +143,7 @@ pub fn roll_back(layout: &Layout) -> io::Result<String> {
   Ok(previous)
 }
 
-/// Au lancement : termine ce qu'une coupure a laissé en plan. Rend la version remise en place, s'il y en a une.
+/// At startup: finishes what a cut left undone. Returns the version put back, if there is one.
 pub fn recover(layout: &mut Layout) -> io::Result<Option<String>> {
   if load(&layout.root)?.trial {
     let version = roll_back(layout)?;
@@ -156,7 +156,7 @@ pub fn recover(layout: &mut Layout) -> io::Result<Option<String>> {
   Ok(None)
 }
 
-/// Efface la copie de la base et les versions trop anciennes.
+/// Erases the copy of the database and the versions that are too old.
 pub fn clean(layout: &Layout) -> io::Result<()> {
   for name in [COPY, COPYING, FAILED] {
     remove(&layout.dir(name))?;
@@ -171,7 +171,7 @@ pub fn clean(layout: &Layout) -> io::Result<()> {
   Ok(())
 }
 
-/// Efface un dossier s'il existe, sans suivre les liens qu'il contient.
+/// Erases a folder if it exists, without following the links it contains.
 fn remove(path: &Path) -> io::Result<()> {
   match files::remove_dir_all(path) {
     Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
@@ -210,7 +210,7 @@ fn copy_tree(from: &Path, to: &Path) -> io::Result<()> {
       return fs::create_dir(target);
     }
     fs::copy(&path, &target)?;
-    // Écrit sur le disque avant d'être déclaré utilisable.
+    // Written to the drive before being declared usable.
     fs::File::options().write(true).open(&target)?.sync_all()
   })
 }
@@ -222,7 +222,7 @@ mod tests {
   struct Bench(Layout);
 
   impl Bench {
-    /// Version A en place, version B à côté, base au contenu « A ».
+    /// Version A in place, version B next to it, database with the content "A".
     fn new(name: &str) -> Self {
       let root = std::env::temp_dir().join(format!("vitrine-maj-{name}-{}", std::process::id()));
       let _ = fs::remove_dir_all(&root);
@@ -278,9 +278,9 @@ mod tests {
 
   #[test]
   fn a_successful_update_keeps_one_previous_version() {
-    let mut bench = Bench::new("reussie");
+    let mut bench = Bench::new("success");
     bench.trial();
-    // Coupure juste après la confirmation : le ménage se fait au lancement suivant.
+    // Cut right after the confirmation: the cleanup is done at the next start.
     confirm(&bench.0.root).unwrap();
     assert_eq!(bench.relaunch(), None);
     assert_eq!((bench.base().as_str(), bench.0.version.as_str()), ("B", "B"));
@@ -290,9 +290,9 @@ mod tests {
 
   #[test]
   fn a_failed_or_interrupted_trial_restores_everything() {
-    // Coupures successives : pendant l'essai, puis entre chaque étape du retour en arrière.
+    // Cuts in a row: during the trial, then between each step of the return.
     for step in 0..4 {
-      let mut bench = Bench::new(&format!("coupure-{step}"));
+      let mut bench = Bench::new(&format!("cut-{step}"));
       bench.trial();
       if step >= 1 {
         fs::rename(bench.0.dir("db"), bench.0.dir(FAILED)).unwrap();
@@ -303,19 +303,19 @@ mod tests {
       if step >= 3 {
         fs::remove_dir_all(bench.0.dir("queue")).unwrap();
       }
-      assert_eq!(bench.relaunch().as_deref(), Some("B"), "étape {step}");
-      assert_eq!((bench.base().as_str(), bench.0.version.as_str()), ("A", "A"), "étape {step}");
+      assert_eq!(bench.relaunch().as_deref(), Some("B"), "step {step}");
+      assert_eq!((bench.base().as_str(), bench.0.version.as_str()), ("A", "A"), "step {step}");
       assert_eq!(bench.relaunch(), None);
-      assert!(!bench.leftovers(), "étape {step}");
-      assert!(!bench.0.dir("queue").exists() && valkey::forgotten(&bench.0).exists(), "étape {step}");
+      assert!(!bench.leftovers(), "step {step}");
+      assert!(!bench.0.dir("queue").exists() && valkey::forgotten(&bench.0).exists(), "step {step}");
     }
   }
 
   #[test]
   fn a_version_installed_during_a_trial_waits_behind_the_rollback() {
-    let mut bench = Bench::new("relais");
+    let mut bench = Bench::new("relay");
     bench.trial();
-    // L'installateur ferme l'hôte en plein essai de B, puis dépose C.
+    // The installer closes the host in the middle of B's trial, then places C.
     fs::create_dir_all(bench.0.root.join("versions").join("C")).unwrap();
     change(&bench.0.root, |install| install.pending = Some("C".into())).unwrap();
     assert_eq!(bench.relaunch().as_deref(), Some("B"));
@@ -327,14 +327,14 @@ mod tests {
 
   #[test]
   fn a_cut_before_the_trial_changes_nothing() {
-    let mut bench = Bench::new("avant");
+    let mut bench = Bench::new("before");
     fs::create_dir_all(bench.0.dir(COPYING).join("base")).unwrap();
     assert_eq!(bench.relaunch(), None);
     assert!(!bench.leftovers());
     set_aside(&bench.0).unwrap();
     bench.write_base("A2");
     assert_eq!(bench.relaunch(), None);
-    // La base active fait foi tant que l'essai n'a pas commencé.
+    // The active database is the one that counts as long as the trial has not started.
     assert_eq!((bench.base().as_str(), bench.0.version.as_str()), ("A2", "A"));
     assert_eq!(load(&bench.0.root).unwrap().pending.as_deref(), Some("B"));
     assert!(bench.versions().contains(&"B".to_owned()));
@@ -342,7 +342,7 @@ mod tests {
 
   #[test]
   fn an_incomplete_or_dangerous_version_is_refused() {
-    let bench = Bench::new("refus");
+    let bench = Bench::new("refusal");
     for version in ["", "..", r"..\B", "A", "absente", "B"] {
       assert!(check(&bench.0, version).is_err(), "{version}");
     }
@@ -351,14 +351,14 @@ mod tests {
 
   #[test]
   fn removing_a_version_never_follows_its_links() {
-    let bench = Bench::new("liens");
-    let outside = bench.0.root.join("ailleurs");
+    let bench = Bench::new("links");
+    let outside = bench.0.root.join("elsewhere");
     fs::create_dir_all(&outside).unwrap();
-    fs::write(outside.join("précieux"), "x").unwrap();
+    fs::write(outside.join("precious"), "x").unwrap();
     let link = bench.0.root.join("versions").join("ancienne").join("node");
     crate::files::tests::link(&link, &outside);
-    assert!(link.join("précieux").exists());
+    assert!(link.join("precious").exists());
     clean(&bench.0).unwrap();
-    assert!(!link.exists() && outside.join("précieux").exists());
+    assert!(!link.exists() && outside.join("precious").exists());
   }
 }

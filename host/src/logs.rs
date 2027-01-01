@@ -1,4 +1,4 @@
-//! Journaux de chaque service : taille bornée, secrets masqués.
+//! Logs of each service: bounded size, secrets masked.
 
 use crate::language::{Language, pick};
 use std::fs::{self, File, OpenOptions};
@@ -47,7 +47,7 @@ impl Log {
     }
   }
 
-  /// Ligne horodatée, pour les messages de l'hôte lui-même.
+  /// Line with a date and time, for the host's own messages.
   pub fn note(&self, line: &str) {
     self.write(&format!("{} {line}", timestamp()));
   }
@@ -57,7 +57,7 @@ impl Log {
   }
 }
 
-/// Reprend sous le nom `to` un journal écrit sous un autre, avec ses anciennes parties. Sans effet la fois suivante.
+/// Takes over under the name `to` a log written under another one, with its older parts. No effect the next time.
 pub fn carry(folder: &Path, from: &str, to: &str) {
   for end in std::iter::once("log".to_owned()).chain((1..=KEEP).map(|index| format!("{index}.log"))) {
     let kept = folder.join(format!("{to}.{end}"));
@@ -67,7 +67,7 @@ pub fn carry(folder: &Path, from: &str, to: &str) {
   }
 }
 
-/// Dernières lignes d'un journal, sans le charger en entier.
+/// Last lines of a log, without loading it whole.
 pub fn tail(folder: &Path, name: &str, lines: usize) -> io::Result<Vec<String>> {
   let mut file = File::open(folder.join(format!("{name}.log")))?;
   let size = file.metadata()?.len();
@@ -80,7 +80,7 @@ pub fn tail(folder: &Path, name: &str, lines: usize) -> io::Result<Vec<String>> 
   Ok(all.split_off(all.len().saturating_sub(lines)))
 }
 
-/// Lit un flux ligne par ligne, sans couleurs ni ligne démesurée, jusqu'à sa fermeture.
+/// Reads a stream line by line, without colors or oversized lines, until it closes.
 pub fn each_line(stream: File, mut handle: impl FnMut(&str)) {
   let mut reader = BufReader::new(stream);
   let mut bytes = Vec::new();
@@ -116,10 +116,10 @@ fn without_colors(line: &str) -> String {
   plain
 }
 
-/// Masque ce qui ouvre un accès : jeton, mot de passe, code de connexion.
+/// Masks what opens an access: token, password, sign-in code.
 pub fn redact(line: &str) -> String {
   const MARKS: [&str; 8] = ["token", "secret", "password", "bearer", "basic", "code", "state", "signature"];
-  // Même longueur que l'original : une position trouvée dans l'une vaut dans l'autre.
+  // Same length as the original: a position found in one is valid in the other.
   let lower = line.to_ascii_lowercase();
   let found = MARKS.iter().flat_map(|mark| lower.match_indices(mark));
   let mut secrets: Vec<Range<usize>> = found.filter_map(|(at, mark)| secret(line, at + mark.len(), mark)).collect();
@@ -135,7 +135,7 @@ pub fn redact(line: &str) -> String {
   clean + &line[end..]
 }
 
-/// Valeur annoncée par un mot comme `token`, si elle a l'air d'un secret et non d'une suite de phrase.
+/// Value announced by a word such as `token`, if it looks like a secret and not like the rest of a sentence.
 fn secret(line: &str, after: usize, mark: &str) -> Option<Range<usize>> {
   let span = |from: usize, accepted: fn(char) -> bool| {
     from + line[from..].find(|next: char| !accepted(next)).unwrap_or(line.len() - from)
@@ -145,13 +145,13 @@ fn secret(line: &str, after: usize, mark: &str) -> Option<Range<usize>> {
   let (between, value) = (&line[after..start], &line[start..end]);
   let least = match mark {
     "bearer" | "basic" => 16,
-    // `code: 'ERR_HTTP_HEADERS_SENT'` explique une panne ; un vrai code mêle minuscules et chiffres.
+    // `code: 'ERR_HTTP_HEADERS_SENT'` explains a failure; a real code mixes small letters and digits.
     "code" | "state" | "signature" => {
       let mixed = value.bytes().any(|byte| byte.is_ascii_lowercase()) && value.bytes().any(|byte| byte.is_ascii_digit());
       if mixed { 16 } else { usize::MAX }
     }
     _ if between.contains(['=', '"', '\'']) => 1,
-    // « token expired » : après un simple espace, seule la longueur trahit un secret.
+    // "token expired": after a plain space, only the length gives a secret away.
     _ => 24,
   };
   (!between.is_empty() && value.len() >= least).then_some(start..end)
@@ -170,19 +170,19 @@ pub fn timestamp() -> String {
   )
 }
 
-/// Place en gigaoctets, comme la montre Windows : `4,8 Go`.
+/// Space in gigabytes, as Windows shows it: `4.8 GB`.
 pub fn gigabytes(megabytes: u64) -> String {
   let text = format!("{:.1}", megabytes as f64 / 1024.0);
   say!("{} Go", "{} GB", if crate::language::current() == Language::Fr { text.replace('.', ",") } else { text })
 }
 
-/// Vrai si `text` a la forme de `model`, où un zéro vaut n'importe quel chiffre.
+/// True if `text` has the shape of `model`, where a zero stands for any digit.
 pub fn has_shape(text: &str, model: &[u8]) -> bool {
   text.len() == model.len() && text.bytes().zip(model).all(|(byte, model)| if *model == b'0' { byte.is_ascii_digit() } else { byte == *model })
 }
 
-/// Minutes écoulées depuis une date fixe pour un horodatage `AAAA-MM-JJ HH:MM:SS`, afin de comparer deux dates. Rien pour une
-/// date qui n'existe pas, ou écrite autrement : son ordre alphabétique ne serait pas celui du temps.
+/// Minutes since a fixed date for a `YYYY-MM-DD HH:MM:SS` timestamp, to compare two dates. Nothing for a date that does
+/// not exist, or written otherwise: its alphabetical order would not be that of time.
 pub fn minutes(timestamp: &str) -> Option<i64> {
   if !has_shape(timestamp, b"0000-00-00 00:00:00") {
     return None;
@@ -199,7 +199,7 @@ pub fn minutes(timestamp: &str) -> Option<i64> {
   if !(1..=12).contains(&month) || !(1..=length).contains(&day) || hour > 23 || minute > 59 || second > 59 {
     return None;
   }
-  // Année commençant en mars : le jour bissextile tombe à la fin.
+  // Year starting in March: the leap day falls at the end.
   let (year, month) = if month > 2 { (year, month - 3) } else { (year - 1, month + 9) };
   let days = 365 * year + year / 4 - year / 100 + year / 400 + (153 * month + 2) / 5 + day;
   Some(days * 1440 + hour * 60 + minute)
@@ -226,7 +226,7 @@ mod tests {
     assert_eq!(redact(back), "GET /?state=[masqué]&code=[masqué] HTTP/1.1");
     assert_eq!(redact("Authorization: Bearer abcdefghijklmnopqrstuvwxyz"), "Authorization: Bearer [masqué]");
     assert_eq!(redact("Password: 'x' puis Basic dml0cmluZTphYmM="), "Password: '[masqué]' puis Basic [masqué]");
-    // Ce qui explique une panne reste lisible.
+    // What explains a failure stays readable.
     for useful in [
       "couldn't fetch token: invalid_grant: maybe token expired? - try refreshing",
       "code: 'ERR_HTTP_HEADERS_SENT', state: 'running'",

@@ -1,8 +1,8 @@
-//! Emplacement du programme et des données.
+//! Location of the program and the data.
 //!
 //! ```text
-//! <programme>\  ImmichWindowsEdition.exe  install.json  versions\4.0.1.1\{node,server,build,postgres,…}
-//! <données>\    config\ db\ queue\ media\ logs\ backups\ tmp\
+//! <program>\  ImmichWindowsEdition.exe  install.json  versions\4.0.1.1\{node,server,build,postgres,…}
+//! <data>\     config\ db\ queue\ media\ logs\ backups\ tmp\
 //! ```
 
 use crate::language::pick;
@@ -14,18 +14,18 @@ use std::path::{Path, PathBuf};
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Install {
-  /// Version active, nom d'un sous-dossier de `versions`.
+  /// Active version, name of a subfolder of `versions`.
   pub current: String,
-  /// Version précédente, gardée au cas où.
+  /// Previous version, kept just in case.
   #[serde(skip_serializing_if = "Option::is_none")]
   pub previous: Option<String>,
-  /// Version posée par l'installateur, à essayer au prochain lancement.
+  /// Version placed by the installer, to try at the next start.
   #[serde(skip_serializing_if = "Option::is_none")]
   pub pending: Option<String>,
-  /// La version active est à l'essai : sans confirmation, la précédente revient.
+  /// The active version is on trial: without confirmation, the previous one comes back.
   #[serde(skip_serializing_if = "std::ops::Not::not")]
   pub trial: bool,
-  /// Dossier de données choisi à l'installation.
+  /// Data folder chosen at installation.
   #[serde(skip_serializing_if = "Option::is_none")]
   pub data: Option<PathBuf>,
 }
@@ -57,7 +57,7 @@ impl Layout {
     Ok(Self { root, data, version: install.current })
   }
 
-  /// Dossier d'un composant de la version active.
+  /// Folder of a component of the active version.
   pub fn part(&self, name: &str) -> PathBuf {
     self.root.join("versions").join(&self.version).join(name)
   }
@@ -74,7 +74,7 @@ impl Layout {
     self.dir("config").join("secrets.json")
   }
 
-  /// Chaque dossier est privé, même quand celui des données existait déjà et que d'autres comptes le lisent.
+  /// Each folder is private, even when the data folder already existed and other accounts can read it.
   pub fn create_dirs(&self) -> io::Result<()> {
     access::private_dir(&self.data)?;
     for name in ["config", "queue", "media", "logs", "backups", "tmp"] {
@@ -83,14 +83,14 @@ impl Layout {
     Ok(())
   }
 
-  /// Identifiant court et stable d'une installation : deux dossiers de données ne se gênent jamais.
+  /// Short and stable identifier of an installation: two data folders never get in each other's way.
   pub fn instance(&self) -> String {
     let text = self.data.to_string_lossy().to_lowercase().replace('/', "\\");
     format!("{}-{:016x}", product::ID, digest::of(text.trim_end_matches('\\').as_bytes()))
   }
 }
 
-/// Chemin au format attendu par Immich, PostgreSQL et Valkey.
+/// Path in the form Immich, PostgreSQL and Valkey expect.
 pub fn slashed(path: &Path) -> String {
   path.to_string_lossy().replace('\\', "/")
 }

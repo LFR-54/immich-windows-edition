@@ -1,4 +1,4 @@
-//! Ligne de commande : les mêmes ordres que l'icône et le panneau, pour les scripts et les essais.
+//! Command line: the same commands as the icon and the panel, for scripts and tests.
 
 use crate::language::pick;
 use crate::layout::Layout;
@@ -80,7 +80,7 @@ pub fn help() -> &'static str {
   )
 }
 
-/// Rattache la sortie au terminal qui a lancé le programme ; une sortie déjà redirigée est respectée.
+/// Attaches the output to the terminal that started the program; an output already redirected is respected.
 pub fn attach_console() {
   // SAFETY: plain console calls without pointers.
   unsafe {
@@ -121,7 +121,7 @@ pub fn run(layout: &Layout, command: &str, args: &[String]) -> io::Result<()> {
       ask(json!({ "cmd": "pause", "minutes": minutes }))?;
     }
     "resume" => drop(ask(json!({ "cmd": command }))?),
-    // Au retour, plus aucun fichier du programme n'est utilisé : l'installateur peut les remplacer.
+    // On return, no file of the program is in use any more: the installer can replace them.
     "quit" => {
       if !pipe::quit(&instance, Duration::from_secs(180))? {
         println!("{}", say!("{} n'était pas lancé", "{} was not running", product::NAME));
@@ -198,7 +198,7 @@ pub fn run(layout: &Layout, command: &str, args: &[String]) -> io::Result<()> {
     }
     "firewall" => {
       firewall::open(layout, Settings::load(layout)?.web.port)?;
-      // L'interface, si elle attendait cette règle, s'ouvre maintenant.
+      // The web interface, if it was waiting for this rule, opens now.
       let _ = ask(json!({ "cmd": "save", "settings": {} }));
     }
     "cleanup" => {
@@ -212,7 +212,7 @@ pub fn run(layout: &Layout, command: &str, args: &[String]) -> io::Result<()> {
       }
       alias::remove(layout)?;
       if let Err(error) = firewall::close(layout) {
-        // Sans programme derrière elle, cette règle n'ouvre rien : son maintien n'empêche pas la désinstallation.
+        // With no program behind it, this rule opens nothing: keeping it does not prevent the uninstall.
         println!("{}", say!("règle du pare-feu conservée : {error}", "firewall rule kept: {error}"));
       }
     }
@@ -221,15 +221,15 @@ pub fn run(layout: &Layout, command: &str, args: &[String]) -> io::Result<()> {
   Ok(())
 }
 
-/// Secret passé par l'environnement : sur la ligne de commande, tout programme de la session pourrait le lire.
+/// Secret passed through the environment: on the command line, any program of the session could read it.
 fn secret(name: &str) -> io::Result<String> {
   std::env::var(name).map_err(|_| io::Error::other(say!("la variable {name} est vide", "the variable {name} is empty")))
 }
 
-/// Lance un travail que l'état montre « en cours », attend sa fin et rend ce qu'il en dit.
+/// Starts a job that the status shows as "running", waits for its end and returns what it says.
 fn finished(ask: &impl Fn(Value) -> io::Result<Value>, order: Value, work: &str) -> io::Result<Value> {
   ask(order)?;
-  // L'état passe à « en cours » dès que l'ordre est pris en compte.
+  // The status becomes "running" as soon as the command is accepted.
   std::thread::sleep(Duration::from_millis(300));
   loop {
     let state = ask(json!({ "cmd": "status" }))?[work].take();
@@ -240,7 +240,7 @@ fn finished(ask: &impl Fn(Value) -> io::Result<Value>, order: Value, work: &str)
   }
 }
 
-/// Donne un ordre long et attend son compte rendu : l'hôte en rend toujours un, bon ou mauvais.
+/// Gives a long command and waits for its report: the host always sends one, good or bad.
 fn outcome(ask: &impl Fn(Value) -> io::Result<Value>, order: Value) -> io::Result<String> {
   let notice = || ask(json!({ "cmd": "status" })).map(|mut status| status["notice"].take());
   let before = notice()?;
@@ -257,7 +257,7 @@ fn outcome(ask: &impl Fn(Value) -> io::Result<Value>, order: Value) -> io::Resul
 
 fn wait(ask: &impl Fn(Value) -> io::Result<Value>, expected: &str) -> io::Result<()> {
   let start = Instant::now();
-  // Laisse à l'ordre le temps d'être pris en compte avant de lire l'état.
+  // Leaves the command time to be accepted before reading the status.
   std::thread::sleep(Duration::from_millis(300));
   loop {
     let status = ask(json!({ "cmd": "status" }))?;

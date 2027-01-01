@@ -1,10 +1,10 @@
-# L'hôte : `ImmichWindowsEdition.exe`
+# The host: `ImmichWindowsEdition.exe`
 
-Un seul programme Rust, trois dépendances (`serde`, `serde_json`, `windows`). Il affiche l'icône, démarre et surveille PostgreSQL, Valkey, les deux rôles d'Immich et l'IA, applique les limites, sauvegarde, met à jour. Au repos il occupe 2,4 Mio.
+A single Rust program with three dependencies (`serde`, `serde_json`, `windows`). It shows the tray icon, starts and watches PostgreSQL, Valkey, the two roles of Immich and the AI, applies the limits, backs up and updates. It uses 2.4 MiB when idle.
 
-## Construire et vérifier
+## Building and checking
 
-Chaîne : MSYS2 CLANG64 et Rust 1.101, cible `x86_64-pc-windows-gnullvm`. Aucun Visual Studio.
+Toolchain: MSYS2 CLANG64 and Rust 1.101, target `x86_64-pc-windows-gnullvm`. No Visual Studio.
 
 ```powershell
 $env:PATH = 'C:\iwe\msys64\clang64\bin;' + $env:PATH
@@ -13,115 +13,115 @@ cargo test
 cargo build --release --target-dir C:\iwe\build\target-host
 ```
 
-`ImmichWindowsEdition.exe --help` donne toutes les commandes. `--root` et `--data` désignent un autre programme ou d'autres données : deux dossiers de données sont deux installations, qui ne se gênent pas.
+`ImmichWindowsEdition.exe --help` lists every command. `--root` and `--data` point to another program or other data: two data folders are two installations, which do not disturb each other.
 
-## Où trouver quoi
+## Where to find what
 
-| Fichier | Rôle |
+| File | Role |
 |---|---|
-| `main.rs`, `cli.rs`, `tray.rs`, `panel.rs` | Entrées : ligne de commande, icône et menu, ouverture du panneau |
-| `stack.rs`, `stack/upkeep.rs`, `stack/errands.rs` | Superviseur, sur un seul fil : ordre de démarrage, santé, reprises, pauses, alertes ; sauvegardes, restaurations, mises à jour ; ce qui part seul une fois par jour |
-| `process.rs`, `job.rs` | Lancement d'un processus, groupes Windows et leurs plafonds |
-| `machine.rs`, `drives.rs`, `firewall.rs`, `autostart.rs` | Ce que dit Windows : mémoire, processeur, place libre, disques, pare-feu, démarrage |
-| `postgres.rs`, `valkey.rs`, `immich.rs`, `ml.rs` | Un fichier par service : réglages, environnement, signes de vie |
-| `pipe.rs`, `status.rs`, `settings.rs` | Canal nommé, état publié, réglages |
-| `language.rs` | Français ou anglais |
-| `backup.rs`, `crypto.rs`, `update.rs` | Sauvegarde, export chiffré, passage d'une version à l'autre |
-| `copies.rs`, `swap.rs` | Copie des photos et des sauvegardes vers un autre dossier ; remplacement d'un fichier sans jamais perdre l'ancien |
-| `secrets.rs`, `access.rs`, `logs.rs` | Mots de passe internes, droits des dossiers, journaux sans secret |
-| `layout.rs`, `alias.rs`, `files.rs`, `json.rs`, `http.rs`, `digest.rs`, `product.rs` | Emplacements, chemins sans accent pour PostgreSQL, petits outils |
+| `main.rs`, `cli.rs`, `tray.rs`, `panel.rs` | Entry points: command line, icon and menu, opening the panel |
+| `stack.rs`, `stack/upkeep.rs`, `stack/errands.rs` | Supervisor, on a single thread: startup order, health, restarts, pauses, alerts; backups, restores, updates; what runs on its own once a day |
+| `process.rs`, `job.rs` | Starting a process, Windows jobs and their limits |
+| `machine.rs`, `drives.rs`, `firewall.rs`, `autostart.rs` | What Windows reports: memory, processor, free space, drives, firewall, startup |
+| `postgres.rs`, `valkey.rs`, `immich.rs`, `ml.rs` | One file per service: settings, environment, signs of life |
+| `pipe.rs`, `status.rs`, `settings.rs` | Named pipe, published status, settings |
+| `language.rs` | French or English |
+| `backup.rs`, `crypto.rs`, `update.rs` | Backup, encrypted export, moving from one version to the next |
+| `copies.rs`, `swap.rs` | Copy of the photos and backups to another folder; replacing a file without ever losing the old one |
+| `secrets.rs`, `access.rs`, `logs.rs` | Internal passwords, folder permissions, logs without secrets |
+| `layout.rs`, `alias.rs`, `files.rs`, `json.rs`, `http.rs`, `digest.rs`, `product.rs` | Locations, accent-free paths for PostgreSQL, small tools |
 
-Un programme se lance toujours par `process.rs`, jamais par `std::process::Command` : celui-ci transmet au nouveau venu tout ce que l'hôte tient ouvert à cet instant, et un tube dont une copie reste chez un autre ne se ferme plus. La 4.0.1.4 ne démarrait pas pour cette raison.
+Always start a program through `process.rs`, never through `std::process::Command`: the latter hands the newcomer everything the host holds open at that moment, and a pipe with a copy left in another process never closes. This is why 4.0.1.4 did not start.
 
-## Le canal
+## The channel
 
-Une ligne JSON par demande, une par réponse, sur `\\.\pipe\vitrine-<empreinte du dossier de données>`, réservé au compte Windows de l'utilisateur.
+One JSON line per request, one per answer, on `\\.\pipe\vitrine-<digest of the data folder>`, reserved for the user's Windows account.
 
-« vitrine » est le premier nom du projet. Il reste dans ce canal, dans le rôle PostgreSQL, dans `config\vitrine.json`, dans les variables `VITRINE_…` et dans les événements `@vitrine` du serveur : les données et les versions déjà installées en dépendent. `src/product.rs` sépare ce nom interne de celui que l'on voit.
+"vitrine" is the first name of the project. It remains in this channel, in the PostgreSQL role, in `config\vitrine.json`, in the `VITRINE_…` variables and in the `@vitrine` events of the server: existing data and installed versions depend on it. `src/product.rs` separates this internal name from the one people see.
 
 ```json
 {"cmd":"save","settings":{"limits":{"cpuPercent":40}}}
 {"ok":true,"data":null}
 ```
 
-L'icône, le panneau, la ligne de commande et les essais passent tous par là. Les commandes sont dans `execute` (`pipe.rs`), l'état dans `status.rs`, les réglages dans `settings.rs`. Le panneau en reprend les noms : `panel/Status.cs` et `panel/Settings.cs`.
+The icon, the panel, the command line and the tests all go through it. The commands are in `execute` (`pipe.rs`), the status in `status.rs`, the settings in `settings.rs`. The panel uses the same names: `panel/Status.cs` and `panel/Settings.cs`.
 
-L'échange avec le serveur Immich est décrit dans [server/README.md](../server/README.md).
+The exchange with the Immich server is described in [server/README.md](../server/README.md).
 
-## La copie des photos
+## Copying the photos
 
-`copy.folder` reçoit chaque jour, après la sauvegarde, les photos envoyées à Immich et les sauvegardes. Vignettes et vidéos converties n'y vont pas : Immich les refait.
+Every day, after the backup, `copy.folder` receives the photos sent to Immich and the backups. Thumbnails and converted videos are left out: Immich makes them again.
 
-- **Un processus à part.** L'hôte relance son propre programme avec `copy-files`. Un cloud qui ne répond plus ne bloque que lui, et l'hôte l'arrête après deux heures de silence. Il travaille en priorité basse.
-- **Une photo supprimée dans Immich reste là-bas.** Seules s'effacent les anciennes sauvegardes automatiques, une fois par semaine, et seulement quand toute la copie a réussi.
-- **La liste `config\copie.liste`** retient ce qui a été copié : chaque jour, seules les nouveautés touchent au cloud. Une fois par semaine, et à la demande, tout le dossier est relu et ce qui manque revient. Un fichier refusé y est marqué et retenté chaque jour. Une relecture interrompue, ou une ligne abîmée, fait tout relire. Une liste illisible arrête la copie et se signale : la deviner vide ferait tout renvoyer.
-- **Un fichier déjà là n'est jamais ouvert en écriture** (`swap.rs`). Son remplaçant s'écrit à côté, sous un nom tiré au hasard et noté dans `config\copie.encours`, puis prend sa place. Après une coupure, la copie suivante efface ce provisoire ou remet l'ancien ; si elle n'y arrive pas, elle n'écrit rien à cette place et le signale. Un journal illisible arrête tout : lui seul sait où l'ancien fichier est à l'abri. Un fichier en lecture seule n'est pas remplacé, et se signale.
-- **Un fichier coupé** garde une taille plus petite que l'original : il est repris la fois suivante.
-- **Un fichier qui change pendant sa copie** est repris à la fin, pendant cinq minutes. S'il change encore, la copie est dite incomplète.
-- **Une sauvegarde arrive dans un dossier neuf.** Elle est vérifiée par son empreinte avant de partir, et son bordereau arrive en dernier, d'un bloc. Un dossier de ce nom déjà là n'est jamais rempli : il se signale, sauf s'il est vide. Interrompue, elle est effacée puis refaite, à condition que le fichier de preuve au nom tiré au hasard, posé à sa création, y soit encore : un dossier créé par quelqu'un d'autre sous le même nom n'est pas touché. À la fin, toutes celles d'ici doivent être là-bas, entières.
-- **Avant d'en effacer une ancienne**, toutes celles à garder sont relues en entier, ici comme là-bas. Une abîmée ne compte pas et se signale. Relire sept sauvegardes sur un cloud demande de les télécharger : cela n'arrive donc qu'une fois par semaine, et il s'en accumule jusque-là. Celles qui sont encore ici n'y sont pas effacées. Ce qui peut être réparé l'est d'abord ; une seule réparation manquée suspend l'effacement. Le bordereau part en dernier, pour qu'un effacement interrompu se termine la fois suivante.
-- **Une seule copie à la fois**, par `config\copie.verrou`.
-- **Une photo qui ne passe pas ne retient pas les sauvegardes** : mieux vaut une base loin d'ici, à laquelle manque une photo, que pas de base. La copie est dite incomplète et aucune ancienne sauvegarde ne s'efface.
-- **Là-bas, une photo se vérifie par sa présence et sa taille**, pas par son contenu : relire toute la photothèque reviendrait à la télécharger. La date, elle, sert à voir ce qui a changé ici. Une photo abîmée là-bas sans changer de taille passe inaperçue.
-- **Les liens et les jonctions ne sont pas suivis**, ni à l'aller, ni là-bas. Ils sont signalés, et un dossier de copie qui mène aux données ou aux sauvegardes est refusé. Le contrôle se répète avant chaque fichier écrit. Seul `media`, ici, peut être une jonction : c'est ainsi qu'on déplace ses photos sur un autre disque.
-- **Un dossier absent n'est jamais créé**, même s'il disparaît en pleine copie : une lettre de lecteur qui manque ne remplit pas le disque de Windows.
-- **Un disque presque plein fait attendre**, une heure au plus : un cloud garde sur place ce qu'il n'a pas encore envoyé.
+- **A separate process.** The host starts its own program again with `copy-files`. A cloud that stops answering only blocks that process, and the host stops it after two hours of silence. It runs at low priority.
+- **A photo deleted in Immich stays over there.** Only old automatic backups are erased, once a week, and only when the whole copy succeeded.
+- **The list `config\copie.liste`** remembers what has been copied: each day, only new files touch the cloud. Once a week, and on request, the whole folder is read again and whatever is missing comes back. A refused file is marked there and tried again every day. An interrupted check, or a damaged line, causes everything to be read again. An unreadable list stops the copy and is reported: treating it as empty would send everything again.
+- **An existing file is never opened for writing** (`swap.rs`). Its replacement is written beside it, under a random name noted in `config\copie.encours`, then takes its place. After an interruption, the next copy erases this temporary file or puts the old one back; if it cannot, it writes nothing there and reports it. An unreadable journal stops everything: it alone knows where the old file is kept safe. A read-only file is not replaced, and is reported.
+- **A truncated file** is smaller than the original: it is copied again next time.
+- **A file that changes while being copied** is tried again at the end, for five minutes. If it still changes, the copy is reported as incomplete.
+- **A backup arrives in a new folder.** It is checked against its digest before leaving, and its manifest arrives last, in one piece. An existing folder of that name is never filled: it is reported, unless it is empty. If interrupted, it is erased and made again, provided the randomly named proof file created with it is still there: a folder created by someone else under the same name is left alone. At the end, every backup from here must be over there, complete.
+- **Before erasing an old one**, all those to be kept are read in full, here and over there. A damaged one does not count and is reported. Reading seven backups on a cloud means downloading them, so this only happens once a week, and they pile up until then. Those still present here are not erased there. Whatever can be repaired is repaired first; a single failed repair suspends the erasing. The manifest goes last, so that an interrupted deletion finishes next time.
+- **Only one copy at a time**, through `config\copie.verrou`.
+- **A photo that cannot be copied does not hold back the backups**: a database stored elsewhere with one photo missing is better than no database. The copy is reported as incomplete and no old backup is erased.
+- **Over there, a photo is checked by its presence and size**, not by its content: reading the whole library again would mean downloading it. The date is used to see what changed here. A photo damaged over there without a change in size goes unnoticed.
+- **Links and junctions are not followed**, neither here nor over there. They are reported, and a copy folder leading to the data or the backups is refused. The check is repeated before each file is written. Only `media`, here, may be a junction: that is how photos are moved to another drive.
+- **A missing folder is never created**, even if it disappears during a copy: a missing drive letter does not fill the Windows drive.
+- **A nearly full drive makes it wait**, one hour at most: a cloud keeps on the drive what it has not sent yet.
 
-## La recherche d'une nouvelle version
+## Looking for a new version
 
-Une fois par jour, l'hôte lance `panel\ImmichWindowsEditionPanel.exe --latest`. Le panneau vérifie la signature et répond par un numéro ; l'hôte l'annonce une seule fois et le garde dans `config\recherche.json`. L'adresse est `Product.Feed`, dans `panel/Place.cs`.
+Once a day, the host runs `panel\ImmichWindowsEditionPanel.exe --latest`. The panel checks the signature and answers with a number; the host announces it once and keeps it in `config\recherche.json`. The address is `Product.Feed`, in `panel/Place.cs`.
 
-Sauvegarde, copie et recherche attendent dix minutes après l'ouverture : au démarrage de Windows, la machine a déjà assez à faire.
+Backup, copy and search wait ten minutes after opening: when Windows starts, the computer is already busy enough.
 
-## Les deux langues
+## Both languages
 
-Chaque texte s'écrit dans les deux langues à l'endroit où il sert : `pick("Arrêté", "Stopped")`, ou `say!("port {port} occupé", "port {port} in use")` quand il contient des valeurs. Aucun fichier de traduction à tenir à côté. Le réglage `language` vaut `fr` ou `en` ; sans lui, l'hôte prend la langue d'affichage de Windows, et l'anglais si ce n'est pas le français. Le changement est immédiat et ne redémarre rien ; une panne ou une annonce déjà affichée garde sa langue. Une restauration suit la langue de la sauvegarde, et garde l'actuelle si elle n'en contient pas. L'interface web d'Immich a son propre réglage.
+Each text is written in both languages where it is used: `pick("Arrêté", "Stopped")`, or `say!("port {port} occupé", "port {port} in use")` when it contains values. There is no separate translation file to maintain. The `language` setting is `fr` or `en`; without it, the host uses the display language of Windows, and English if that is not French. The change is immediate and restarts nothing; a failure or an announcement already shown keeps its language. A restore follows the language of the backup, and keeps the current one if it has none. Immich's web interface has its own setting.
 
-## Réglages sans page dans le panneau
+## Settings without a page in the panel
 
-Ils se changent dans `config\vitrine.json`, ou par `ImmichWindowsEdition.exe set chemin=valeur` pendant que l'hôte tourne.
+They are changed in `config\vitrine.json`, or with `ImmichWindowsEdition.exe set path=value` while the host is running.
 
-| Réglage | Défaut | Effet |
+| Setting | Default | Effect |
 |---|---:|---|
-| `limits.minCommitMb` | 2048 | Pause des traitements sous cette mémoire encore engageable |
-| `limits.minDiskMb` | 5120 | Même pause sous cette place libre, sur le disque des données ou celui de Windows, avec une alerte |
-| `ports.postgres`, `ports.valkey`, `ports.ml` | 22832 à 22834 | Ports internes, toujours sur `127.0.0.1` |
-| `update.feed` | vide | Autre endroit où chercher les versions, adresse `https` ou dossier. Sert aux essais |
+| `limits.minCommitMb` | 2048 | Jobs are paused below this amount of memory still available to commit |
+| `limits.minDiskMb` | 5120 | Same pause below this free space, on the data drive or the Windows drive, with an alert |
+| `ports.postgres`, `ports.valkey`, `ports.ml` | 22832 to 22834 | Internal ports, always on `127.0.0.1` |
+| `update.feed` | empty | Another place to look for versions, an `https` address or a folder. Used by the tests |
 
-`config\immich.json`, s'il existe, fige la configuration d'Immich comme le fait `IMMICH_CONFIG_FILE`.
+`config\immich.json`, if it exists, freezes the configuration of Immich as `IMMICH_CONFIG_FILE` does.
 
-## Les icônes
+## Icons
 
-`assets/immich-logo.svg` est le logo officiel, copié tel quel depuis `design/` dans les sources d'Immich. `assets/make-icons.mjs` en tire les cinq `.ico` du programme et les deux images de l'installateur. Une couleur ou une pastille se change dans ce script, jamais dans une image.
+`assets/immich-logo.svg` is the official logo, copied as is from `design/` in the sources of Immich. `assets/make-icons.mjs` makes the five `.ico` files of the program and the two images of the installer from it. Change a color or a badge in this script, never in an image.
 
 ```powershell
 $env:PATH = 'C:\iwe\msys64\clang64\bin;' + $env:PATH
-node host\assets\make-icons.mjs C:\iwe\msys64\clang64\bin\rsvg-convert.exe C:\iwe\build\icones
+node host\assets\make-icons.mjs C:\iwe\msys64\clang64\bin\rsvg-convert.exe C:\iwe\build\icons
 ```
 
-## Essais
+## Tests
 
-`cargo test` couvre les règles. Les bancs de `tests/hote` lancent la vraie pile dans un dossier neuf, sur `127.0.0.1` et des ports libres, et mesurent processus et mémoire d'après Windows, pas d'après l'hôte.
+`cargo test` covers the rules. The benches in `tests/host` run the real stack in a new folder, on `127.0.0.1` and free ports, and measure processes and memory as Windows reports them, not as the host does.
 
 ```powershell
-node tests\hote\arret.mjs C:\iwe\build\stage-dev C:\iwe\essai-arret
+node tests\host\stop.mjs C:\iwe\build\stage-dev C:\iwe\test-stop
 ```
 
-| Banc | Ce qu'il prouve |
+| Bench | What it proves |
 |---|---|
-| `arret` | Arrêt propre à chaque étape, aucun processus oublié, mot de passe oublié, secrets perdus |
-| `limites` | Plafonds de processeur et pauses pendant une vraie conversion 4K |
-| `pannes` | Chaque processus tué : retour seul, aucune photo perdue |
-| `sauvegardes`, `transport` | Sauvegarder, restaurer, exporter vers une autre machine, refuser un fichier abîmé |
-| `copie` | Copie identique à l'octet près, arrêtée, coupée, reprise, cloud débranché ; puis tout perdu, et tout retrouvé |
-| `alertes` | Disque presque plein : une seule alerte par épisode, copie en attente |
-| `quotidien` | Sauvegarde, copie et recherche partent seules, dans cet ordre, une seule fois. Douze minutes |
-| `maj` | Nouvelle version saine adoptée, mauvaise version refusée, retour à la précédente |
-| `ouverture` | Icône et panneau ouverts ensemble pendant qu'une mise à jour attend, comme juste après l'installateur |
-| `chemins` | Programme et données sous des noms accentués |
-| `reseau` | Fermé sans administrateur ou sans règle de pare-feu |
-| `icone`, `langue` | L'icône et chaque entrée de son menu ; passage au français ou à l'anglais en pleine marche |
-| `ia`, `ia-chutes` | IA à la demande, arrêt après inactivité, reprise après une panne |
-| `distant` | Un petit dossier d'un vrai lecteur distant : durées, place prise par son cache, originaux intacts |
+| `stop` | Clean stop at every stage, no process left behind, forgotten password, lost secrets |
+| `limits` | Processor limits and pauses during a real 4K conversion |
+| `failures` | Each process killed: it comes back on its own, no photo lost |
+| `backups`, `transfer` | Back up, restore, export to another computer, refuse a damaged file |
+| `copy` | Copy identical to the byte, stopped, cut, resumed, cloud unplugged; then everything lost, and everything recovered |
+| `alerts` | Drive nearly full: one alert per episode, copy waiting |
+| `daily` | Backup, copy and search start on their own, in this order, only once. Twelve minutes |
+| `update` | Healthy new version adopted, bad version refused, return to the previous one |
+| `opening` | Icon and panel opened together while an update is waiting, as right after the installer |
+| `paths` | Program and data under accented names |
+| `network` | Closed without an administrator or without a firewall rule |
+| `icon`, `language` | The icon and every entry of its menu; switching between French and English while running |
+| `ai`, `ai-crashes` | AI on demand, stopped when idle, recovery after a failure |
+| `remote` | A small folder on a real remote drive: times, space used by its cache, originals untouched |
 
-Le premier commentaire de chaque fichier donne ses arguments.
+The first comment of each file gives its arguments.

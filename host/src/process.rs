@@ -1,4 +1,4 @@
-//! Lancement d'un programme sans fenêtre, directement dans ses groupes, avec ses flux et rien d'autre en héritage.
+//! Starts a program without a window, directly in its groups, inheriting its streams and nothing else.
 
 use crate::job::Job;
 use std::collections::BTreeMap;
@@ -17,11 +17,11 @@ use windows::Win32::System::Pipes::{CreatePipe, PeekNamedPipe};
 use windows::Win32::System::Threading::*;
 use windows::core::{PCWSTR, PWSTR};
 
-/// Premier lancement d'un programme : l'antivirus peut l'examiner pendant plusieurs minutes avant de le laisser partir.
+/// First start of a program: the antivirus can examine it for several minutes before letting it go.
 pub const FIRST_RUN: Duration = Duration::from_secs(900);
-/// Pauses entre deux lectures de ce qu'écrit un programme : courte tant qu'il parle, puis de plus en plus longue.
+/// Pauses between two reads of what a program writes: short while it talks, then longer and longer.
 const GLANCES: (Duration, Duration) = (Duration::from_millis(5), Duration::from_millis(100));
-/// Ce qu'un tube retient avant de faire attendre celui qui écrit.
+/// What a pipe holds before making the writer wait.
 const PIPE: u32 = 64 << 10;
 
 pub type Environment = BTreeMap<OsString, OsString>;
@@ -31,9 +31,9 @@ pub struct Launch<'a> {
   pub args: Vec<OsString>,
   pub folder: &'a Path,
   pub env: Environment,
-  /// Groupes, du plus large au plus précis.
+  /// Groups, from the widest to the most precise.
   pub jobs: &'a [&'a Job],
-  /// Priorité inférieure à la normale, héritée par les enfants.
+  /// Priority below normal, inherited by the children.
   pub low_priority: bool,
 }
 
@@ -44,7 +44,7 @@ pub struct Process {
 
 pub struct Streams {
   pub input: File,
-  /// Sortie standard et sortie d'erreur réunies.
+  /// Standard output and error output together.
   pub output: File,
 }
 
@@ -122,24 +122,24 @@ impl Launch<'_> {
     }
   }
 
-  /// Exécute une commande courte et rend tout ce qu'elle a écrit.
+  /// Runs a short command and returns everything it wrote.
   pub fn run(self, timeout: Duration) -> io::Result<String> {
     self.run_with(b"", timeout)
   }
 
-  /// La même chose, en lui donnant `text` à lire. Il doit tenir dans le tube : rien n'est lu tant qu'il n'est pas transmis.
+  /// The same thing, giving it `text` to read. It must fit in the pipe: nothing is read until it has been passed on.
   pub fn run_with(self, text: &[u8], timeout: Duration) -> io::Result<String> {
     debug_assert!(text.len() < PIPE as usize);
     let name = self.program.file_name().unwrap_or_default().to_string_lossy().into_owned();
     let (process, streams) = self.spawn()?;
     let Streams { mut input, output } = streams;
-    // Un programme qui s'arrête sans tout lire est jugé sur son code de sortie.
+    // A program that stops without reading everything is judged on its exit code.
     let _ = io::Write::write_all(&mut input, text);
     drop(input);
     let (start, mut pause, mut bytes) = (Instant::now(), GLANCES.0, Vec::new());
-    // Attendre la fermeture du tube, ce serait attendre tous ceux qui en ont une copie, et un programme lancé au même
-    // instant par un autre fil peut en avoir reçu une. Mais ce qu'un programme a écrit avant de partir est déjà dans le
-    // tube : une dernière lecture, une fois sa fin constatée, rend tout.
+    // Waiting for the pipe to close would mean waiting for all those who have a copy of it, and a program started at the
+    // same moment by another thread may have received one. But what a program wrote before leaving is already in the
+    // pipe: a last read, once its end is known, returns everything.
     let code = loop {
       let code = process.wait(pause);
       let count = read_available(&output, &mut bytes)?;
@@ -165,8 +165,8 @@ impl Launch<'_> {
   }
 }
 
-/// Ouvre un programme indépendant, sans rien lui transmettre de ce que l'hôte tient ouvert. `std::process::Command` lui
-/// donnerait aussi les tubes qu'un autre fil prépare à cet instant pour un service, et ils resteraient ouverts avec lui.
+/// Opens an independent program, without passing on anything the host keeps open. `std::process::Command` would also give
+/// it the pipes another thread is preparing at that moment for a service, and they would stay open with it.
 pub fn detach(program: &Path, args: &[OsString]) -> io::Result<()> {
   let mut command = wide(OsStr::new(&command_line(program.as_os_str(), args)));
   let startup = STARTUPINFOW { cb: size_of::<STARTUPINFOW>() as u32, ..Default::default() };
@@ -182,7 +182,7 @@ pub fn detach(program: &Path, args: &[OsString]) -> io::Result<()> {
 }
 
 impl Process {
-  /// Code de sortie, ou rien si le processus tourne encore après `timeout`.
+  /// Exit code, or nothing if the process is still running after `timeout`.
   pub fn wait(&self, timeout: Duration) -> Option<u32> {
     let handle = HANDLE(self.handle.as_raw_handle());
     // SAFETY: the handle is valid for the lifetime of `self`.
@@ -207,8 +207,8 @@ impl Process {
   }
 }
 
-/// Environnement minimal : aucune variable de l'utilisateur (`NODE_OPTIONS`, `PGHOST`…) ne change le comportement.
-/// Dossier des bibliothèques de Windows.
+/// Minimal environment: no variable of the user (`NODE_OPTIONS`, `PGHOST`…) changes the behavior.
+/// Folder of the Windows libraries.
 pub fn system() -> PathBuf {
   PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into())).join("System32")
 }
@@ -238,13 +238,13 @@ pub fn environment(temporary: &Path, folders: &[PathBuf]) -> Environment {
   env
 }
 
-/// Lit ce que le tube contient à cet instant, sans attendre la suite. Rend le nombre d'octets lus.
+/// Reads what the pipe holds at this moment, without waiting for more. Returns the number of bytes read.
 fn read_available(output: &File, bytes: &mut Vec<u8>) -> io::Result<usize> {
   let mut count = 0;
   // SAFETY: the handle is valid for the call, and the counter outlives it.
   let seen = unsafe { PeekNamedPipe(HANDLE(output.as_raw_handle()), None, 0, None, Some(&mut count), None) };
   match seen {
-    // Vide, et plus personne ne peut y écrire.
+    // Empty, and nobody can write to it any more.
     Err(error) if error == ERROR_BROKEN_PIPE.into() => Ok(0),
     Err(error) => Err(error.into()),
     Ok(()) => io::Read::read_to_end(&mut io::Read::take(output, count.into()), bytes),
@@ -266,7 +266,7 @@ fn wide(text: &OsStr) -> Vec<u16> {
 }
 
 fn environment_block(env: &Environment) -> Vec<u16> {
-  // Windows attend des noms triés sans tenir compte de la casse.
+  // Windows expects names sorted regardless of case.
   let mut entries: Vec<_> = env.iter().collect();
   entries.sort_by_key(|(name, _)| name.to_ascii_uppercase());
   let mut block: Vec<u16> = Vec::new();
@@ -277,7 +277,7 @@ fn environment_block(env: &Environment) -> Vec<u16> {
   block
 }
 
-/// Assemble une ligne de commande que le programme redécoupera à l'identique.
+/// Builds a command line that the program will split back into the same arguments.
 fn command_line(program: &OsStr, args: &[OsString]) -> String {
   let mut line = format!("\"{}\"", program.to_string_lossy());
   for arg in args {
@@ -333,7 +333,7 @@ mod tests {
   fn cmd(script: &str, jobs: &[&Job]) -> io::Result<String> {
     let temporary = std::env::temp_dir();
     let mut env = environment(&temporary, &[]);
-    env.insert("ESSAI".into(), "été 1".into());
+    env.insert("TEST".into(), "été 1".into());
     Launch {
       program: PathBuf::from(std::env::var_os("ComSpec").unwrap()),
       args: vec!["/d".into(), "/c".into(), script.into()],
@@ -351,7 +351,7 @@ mod tests {
     assert_eq!(cmd("if defined CARGO_HOME (echo oui) else (echo non)", &[&job]).unwrap().trim(), "non");
     assert!(cmd("exit 3", &[&job]).unwrap_err().to_string().contains("code 3"));
     cmd("for /l %i in (1,1,100000) do @rem", &[&job]).unwrap();
-    // La console cachée disparaît un instant après la commande.
+    // The hidden console disappears a moment after the command.
     let start = std::time::Instant::now();
     while job.usage().processes > 0 && start.elapsed() < Duration::from_secs(5) {
       std::thread::sleep(Duration::from_millis(10));
@@ -363,11 +363,11 @@ mod tests {
   #[test]
   fn an_answer_never_waits_for_someone_else_to_leave() {
     let job = Job::new().unwrap();
-    // « ping » garde le tube ouvert neuf secondes de plus que le programme interrogé, en silence puis en y écrivant.
+    // "ping" keeps the pipe open nine seconds longer than the program being asked, in silence and then writing to it.
     for silent in [" >nul", ""] {
       let start = Instant::now();
-      let answer = cmd(&format!("echo pret& start /b ping -n 10 127.0.0.1{silent}"), &[&job]).unwrap();
-      assert!(answer.starts_with("pret"), "{answer}");
+      let answer = cmd(&format!("echo ready& start /b ping -n 10 127.0.0.1{silent}"), &[&job]).unwrap();
+      assert!(answer.starts_with("ready"), "{answer}");
       assert!(start.elapsed() < Duration::from_secs(6), "{:?}", start.elapsed());
     }
   }

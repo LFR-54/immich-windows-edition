@@ -1,11 +1,11 @@
-//! Identité du produit : tout ce qu'il faut changer pour le renommer.
+//! Identity of the product: everything that has to change to rename it.
 
 pub const NAME: &str = "Immich Windows Edition";
-/// Nom du fichier, sans l'extension : sans espace, il s'écrit facilement dans un terminal.
+/// Name of the file, without the extension: with no space, it is easy to type in a terminal.
 pub const PROGRAM: &str = "ImmichWindowsEdition";
-/// Nom interne, hérité du premier nom du projet. Il désigne le canal de commande, le rôle de la base, le fichier des
-/// réglages et les échanges avec le serveur : le changer couperait l'hôte des données et des versions déjà installées.
+/// Internal name, inherited from the first name of the project. It names the command pipe, the database role, the settings
+/// file and the exchanges with the server: changing it would cut the host off from data and versions already installed.
 pub const ID: &str = "vitrine";
-/// Journal de l'hôte : `logs\app.log`.
+/// Log of the host: `logs\app.log`.
 pub const LOG: &str = "app";
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

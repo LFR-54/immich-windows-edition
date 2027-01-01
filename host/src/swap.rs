@@ -1,9 +1,9 @@
-//! Ce qui s'écrit sur un lecteur qui n'est peut-être pas un disque, sans jamais perdre ce qui y était.
+//! Writing on a drive that may not be a disk, without ever losing what was there.
 //!
-//! Un fichier de remplacement s'écrit à côté de l'ancien, sous un nom tiré au hasard, puis prend sa place. Un dossier se crée
-//! neuf, ou pas du tout. Les deux sont notés dans `config\copie.encours` avant de commencer : après un arrêt brutal, la
-//! copie suivante remet l'ancien fichier, ou efface le dossier inachevé. Un nom tiré au hasard prouve qu'ils sont à nous ; rien
-//! d'autre n'est effacé.
+//! A replacement file is written next to the old one, under a name drawn at random, then takes its place. A folder is created
+//! new, or not at all. Both are noted in `config\copie.encours` before starting: after a sudden stop, the
+//! next copy puts the old file back, or erases the unfinished folder. A name drawn at random proves that they are ours;
+//! nothing else is erased.
 
 use crate::backup::{self, MANIFEST};
 use crate::files::{patiently, remove_if_empty, rename, same_path, within};
@@ -21,7 +21,7 @@ pub struct Swaps {
   notes: Notes,
 }
 
-/// Le dernier de chaque liste est peut-être en cours. Les autres attendent qu'un cloud déconnecté revienne.
+/// The last one of each list may be under way. The others wait for a disconnected cloud to come back.
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
 struct Notes {
@@ -33,21 +33,21 @@ struct Notes {
 struct Swap {
   to: PathBuf,
   new: PathBuf,
-  /// Abri de l'ancien fichier, sur les clouds qui ne remplacent pas en un geste.
+  /// Shelter of the old file, on clouds that do not replace in a single step.
   old: PathBuf,
 }
 
-/// Dossier d'une sauvegarde, à effacer s'il reste sans bordereau.
+/// Folder of a backup, to be erased if it is left without a manifest.
 #[derive(Serialize, Deserialize)]
 struct Made {
   path: PathBuf,
-  /// Fichier au nom tiré au hasard, posé dans le dossier tant qu'il n'est pas complet : un autre dossier ne l'aurait pas.
+  /// File with a name drawn at random, placed in the folder until it is complete: another folder would not have it.
   proof: PathBuf,
 }
 
 impl Swaps {
-  /// Termine d'abord ce qu'un arrêt brutal a laissé. Une note illisible n'est pas une note absente : elle dit peut-être où se
-  /// trouve la seule copie d'une photo.
+  /// First finishes what a sudden stop left behind. An unreadable note is not an absent one: it may say where the
+  /// only copy of a photo is.
   pub fn open(layout: &Layout) -> io::Result<Self> {
     let path = layout.dir("config").join("copie.encours");
     let notes = patiently(|| json::load(&path))
@@ -67,20 +67,20 @@ impl Swaps {
     json::save(&self.path, &self.notes)
   }
 
-  // ----- Fichiers -----
+  // ----- Files -----
 
-  /// Refuse d'écrire à une place où un remplacement attend encore : la seule copie entière est peut-être à l'abri, à côté.
+  /// Refuses to write in a place where a replacement is still waiting: the only whole copy may be sheltered next to it.
   pub fn check(&self, to: &Path) -> io::Result<()> {
     if self.notes.files.iter().any(|swap| same_path(&swap.to, to)) { Err(pending()) } else { Ok(()) }
   }
 
-  /// Anciens fichiers de ce dossier encore à l'abri : eux seuls comptent, un provisoire oublié n'est que de la place perdue.
+  /// Old files of this folder that are still sheltered: only they matter, a forgotten temporary file is just lost space.
   pub fn sheltered(&self, folder: &Path) -> Vec<PathBuf> {
     let waiting = self.notes.files.iter().filter(|swap| within(&swap.to, folder) && !matches!(swap.old.try_exists(), Ok(false)));
     waiting.map(|swap| swap.old.clone()).collect()
   }
 
-  /// Fichier provisoire qui remplacera `to`. À conclure par `publish`, puis `tidy` dans tous les cas.
+  /// Temporary file that will replace `to`. To be concluded with `publish`, then `tidy` in every case.
   pub fn begin(&mut self, to: &Path) -> io::Result<File> {
     self.check(to)?;
     let name = unique()?;
@@ -91,12 +91,12 @@ impl Swaps {
     File::create_new(new)
   }
 
-  /// Donne au provisoire, complet et refermé, le nom du fichier à remplacer.
+  /// Gives the temporary file, complete and closed, the name of the file to replace.
   pub fn publish(&self) -> io::Result<()> {
     self.notes.files.last().map_or(Ok(()), Swap::publish)
   }
 
-  /// Conclut le dernier remplacement. S'il ne peut pas l'être, il attend la prochaine copie.
+  /// Concludes the last replacement. If this is not possible, it waits for the next copy.
   pub fn tidy(&mut self) {
     if self.notes.files.last().is_some_and(|swap| swap.settle().is_ok()) {
       self.notes.files.pop();
@@ -104,17 +104,17 @@ impl Swaps {
     }
   }
 
-  // ----- Dossiers -----
+  // ----- Folders -----
 
-  /// Crée le dossier d'une sauvegarde, à conclure par `close_folder`. Une erreur s'il existe déjà, à qui qu'il soit. Vide, il
-  /// n'est à personne : une coupure l'a laissé, et il bloquerait cette sauvegarde pour toujours.
+  /// Creates the folder of a backup, to be concluded with `close_folder`. An error if it already exists, whoever it belongs
+  /// to. Empty, it is nobody's: a cut left it behind, and it would block this backup forever.
   pub fn make_folder(&mut self, path: &Path) -> io::Result<()> {
     let _ = remove_if_empty(path);
     let made = Made { path: path.to_owned(), proof: path.join(format!("{}.encours", unique()?)) };
     let proof = made.proof.clone();
     self.notes.folders.push(made);
     let result = self.write().and_then(|()| fs::create_dir(path)).and_then(|()| {
-      // Jamais vide : certains clouds n'envoient pas un fichier sans contenu.
+      // Never empty: some clouds do not upload a file without content.
       File::create_new(&proof).and_then(|mut file| file.write_all(b"Copie en cours. Copy in progress.\n")).inspect_err(|_| {
         let _ = fs::remove_file(&proof);
         let _ = fs::remove_dir(path);
@@ -127,7 +127,7 @@ impl Swaps {
     result
   }
 
-  /// Complet, il ne garde que la sauvegarde ; inachevé, il s'efface. Ce qui n'a pas pu l'être attend la prochaine copie.
+  /// Complete, it keeps only the backup; unfinished, it is erased. What could not be waits for the next copy.
   pub fn close_folder(&mut self) {
     if self.notes.folders.last().is_some_and(|made| made.settle().is_ok()) {
       self.notes.folders.pop();
@@ -142,21 +142,21 @@ impl Swap {
       if !self.to.try_exists()? {
         return Err(error);
       }
-      // L'ancien attend à côté : si le nouveau ne passe toujours pas, `settle` le remet.
+      // The old one waits next to it: if the new one still does not go through, `settle` puts it back.
       rename(&self.to, &self.old)?;
       rename(&self.new, &self.to)
     })
   }
 
-  /// Ne laisse que le fichier voulu, l'ancien ou le nouveau. Une erreur : il faudra y revenir.
-  /// Un cloud qui ne répond pas n'est pas un fichier absent, d'où `try_exists`.
+  /// Leaves only the wanted file, the old one or the new one. An error: this will have to be taken up again.
+  /// A cloud that does not answer is not an absent file, hence `try_exists`.
   fn settle(&self) -> io::Result<()> {
     answers(&self.to)?;
     let remove = |path: &Path| patiently(|| fs::remove_file(path));
     match (self.to.try_exists()?, self.old.try_exists()?, self.new.try_exists()?) {
-      // Quelqu'un d'autre a pris la place pendant que l'ancien était à l'abri. Rien ne dit lequel garder.
+      // Someone else took the place while the old one was sheltered. Nothing says which one to keep.
       (true, true, true) => return Err(io::ErrorKind::AlreadyExists.into()),
-      // Le nouveau est en place.
+      // The new one is in place.
       (true, true, false) => remove(&self.old)?,
       (false, true, _) => rename(&self.old, &self.to)?,
       _ => {}
@@ -169,35 +169,35 @@ impl Made {
   fn settle(&self) -> io::Result<()> {
     answers(&self.path)?;
     if self.proof.try_exists()? {
-      // Le bordereau arrive en dernier : avec lui, la sauvegarde est entière.
+      // The manifest arrives last: with it, the backup is whole.
       if !self.path.join(MANIFEST).try_exists()? {
         backup::erase(&self.path)?;
       }
       patiently(|| fs::remove_file(&self.proof))?;
     }
-    // Créé juste avant l'arrêt, ou vidé à l'instant, il s'efface. Sinon il est complet, ou à quelqu'un d'autre.
+    // Created just before the stop, or emptied just now, it is erased. Otherwise it is complete, or someone else's.
     remove_if_empty(&self.path)
   }
 }
 
-/// Nom que personne d'autre ne peut avoir choisi.
+/// Name that nobody else can have chosen.
 fn unique() -> io::Result<String> {
   let mut random = [0; 12];
   secrets::fill(&mut random)?;
   Ok(format!(".iwe-{}", secrets::hex(&random)))
 }
 
-/// Une erreur si le dossier où se trouve `path` ne répond pas.
+/// An error if the folder that holds `path` does not answer.
 fn answers(path: &Path) -> io::Result<()> {
   path.parent().map_or(Ok(()), |folder| fs::read_dir(folder).map(drop))
 }
 
-/// Ce qui empêche d'écrire là où `Swaps::check` refuse.
+/// What prevents writing where `Swaps::check` refuses.
 pub fn pending() -> io::Error {
   io::Error::other(pick("un remplacement interrompu attend encore", "an interrupted replacement is still pending"))
 }
 
-/// Ce qui empêche une sauvegarde d'arriver quand son dossier est déjà pris.
+/// What prevents a backup from arriving when its folder is already taken.
 pub fn taken() -> io::Error {
   io::Error::other(pick(
     "un dossier de ce nom est déjà là, sans bordereau lisible",
@@ -234,7 +234,7 @@ mod tests {
       swaps
     }
 
-    /// Ce que montre le dossier : le contenu de la photo, et le nombre de fichiers.
+    /// What the folder shows: the content of the photo, and the number of files.
     fn seen(&self) -> (String, usize) {
       (fs::read_to_string(&self.photo).unwrap_or_default(), fs::read_dir(self.root.join("cloud")).unwrap().count())
     }
@@ -262,15 +262,15 @@ mod tests {
 
   #[test]
   fn a_new_file_that_cannot_be_moved_leaves_the_old_one() {
-    let bench = Bench::new("refus");
+    let bench = Bench::new("refusal");
     let mut swaps = bench.begin();
     let new = swaps.notes.files[0].new.clone();
-    // Un cloud qui accepte d'écrire et refuse de déplacer.
+    // A cloud that accepts writing and refuses moving.
     let held = fs::OpenOptions::new().read(true).share_mode(3).open(&new).unwrap();
     assert!(swaps.publish().is_err());
     swaps.tidy();
     assert_eq!(bench.seen().0, "ancienne");
-    assert!(bench.noted(), "le provisoire reste à retirer");
+    assert!(bench.noted(), "the temporary file is still to be removed");
     drop(held);
     Swaps::open(&bench.layout).unwrap();
     assert_eq!((bench.seen(), bench.noted()), (("ancienne".into(), 1), false));
@@ -278,21 +278,21 @@ mod tests {
 
   #[test]
   fn what_a_power_cut_leaves_is_put_in_order() {
-    let bench = Bench::new("coupure");
-    // Coupé pendant l'écriture.
+    let bench = Bench::new("cut");
+    // Cut while writing.
     drop(bench.begin());
     assert_eq!(bench.seen(), ("ancienne".into(), 2));
     Swaps::open(&bench.layout).unwrap();
     assert_eq!((bench.seen(), bench.noted()), (("ancienne".into(), 1), false));
-    // Coupé entre les deux déplacements d'un cloud qui ne remplace pas en un geste.
+    // Cut between the two moves of a cloud that does not replace in a single step.
     let swaps = bench.begin();
     fs::rename(&bench.photo, &swaps.notes.files[0].old).unwrap();
     drop(swaps);
     Swaps::open(&bench.layout).unwrap();
     assert_eq!((bench.seen(), bench.noted()), (("ancienne".into(), 1), false));
-    // Le cloud est déconnecté au retour : il sera remis en ordre quand il reviendra.
+    // The cloud is disconnected on return: it will be put in order when it comes back.
     drop(bench.begin());
-    let (cloud, away) = (bench.root.join("cloud"), bench.root.join("ailleurs"));
+    let (cloud, away) = (bench.root.join("cloud"), bench.root.join("elsewhere"));
     fs::rename(&cloud, &away).unwrap();
     Swaps::open(&bench.layout).unwrap();
     assert!(bench.noted());
@@ -303,22 +303,22 @@ mod tests {
 
   #[test]
   fn nothing_is_written_where_the_old_file_is_still_sheltered() {
-    let bench = Bench::new("abri");
+    let bench = Bench::new("shelter");
     let swaps = bench.begin();
     let old = swaps.notes.files[0].old.clone();
     fs::rename(&bench.photo, &old).unwrap();
     drop(swaps);
-    // À la reprise, l'ancien est tenu : il ne peut pas revenir à sa place.
+    // When taken up again, the old one is held: it cannot go back to its place.
     let held = fs::OpenOptions::new().read(true).share_mode(3).open(&old).unwrap();
     let mut swaps = Swaps::open(&bench.layout).unwrap();
     assert!(swaps.check(&bench.photo).is_err() && swaps.begin(&bench.photo).is_err() && bench.noted());
-    assert!(swaps.check(&bench.root.join("CLOUD/Photo.JPG")).is_err(), "le même fichier pour Windows");
+    assert!(swaps.check(&bench.root.join("CLOUD/Photo.JPG")).is_err(), "the same file for Windows");
     swaps.tidy();
     drop((swaps, held));
-    // Une autre main pose un fichier à cette place : aucun des trois ne se perd.
-    fs::write(&bench.photo, "d'un autre").unwrap();
+    // Another hand puts a file in this place: none of the three is lost.
+    fs::write(&bench.photo, "another's").unwrap();
     assert!(Swaps::open(&bench.layout).unwrap().check(&bench.photo).is_err());
-    assert_eq!((bench.seen(), fs::read_to_string(&old).unwrap()), (("d'un autre".into(), 3), "ancienne".into()));
+    assert_eq!((bench.seen(), fs::read_to_string(&old).unwrap()), (("another's".into(), 3), "ancienne".into()));
     fs::remove_file(&bench.photo).unwrap();
     assert!(Swaps::open(&bench.layout).unwrap().check(&bench.photo).is_ok());
     assert_eq!((bench.seen(), bench.noted()), (("ancienne".into(), 1), false));
@@ -346,32 +346,32 @@ mod tests {
 
   #[test]
   fn only_a_folder_we_made_is_erased() {
-    let bench = Bench::new("dossier");
+    let bench = Bench::new("folder");
     let path = bench.root.join("cloud/sauvegarde");
     let started = || {
       let mut swaps = Swaps::open(&bench.layout).unwrap();
       swaps.make_folder(&path).unwrap();
       fs::write(path.join(backup::DUMP), "début").unwrap();
-      assert!(swaps.make_folder(&path).is_err(), "il existe déjà");
-      assert!(fs::metadata(&swaps.notes.folders[0].proof).unwrap().len() > 0, "un cloud peut ignorer un fichier vide");
+      assert!(swaps.make_folder(&path).is_err(), "it already exists");
+      assert!(fs::metadata(&swaps.notes.folders[0].proof).unwrap().len() > 0, "a cloud can ignore an empty file");
       swaps
     };
     let count = || fs::read_dir(&path).map_or(0, Iterator::count);
-    // Coupé en route, puis conclu sans bordereau.
+    // Cut on the way, then concluded without a manifest.
     drop(started());
     Swaps::open(&bench.layout).unwrap();
     assert!(!path.exists() && !bench.noted());
     started().close_folder();
     assert!(!path.exists() && !bench.noted());
-    // Un autre dossier a pris sa place : il n'a pas la preuve, donc il reste.
+    // Another folder has taken its place: it does not have the proof, so it stays.
     drop(started());
     fs::remove_dir_all(&path).unwrap();
     fs::create_dir(&path).unwrap();
-    fs::write(path.join(backup::DUMP), "à quelqu'un d'autre").unwrap();
+    fs::write(path.join(backup::DUMP), "someone else's").unwrap();
     Swaps::open(&bench.layout).unwrap();
     assert_eq!((count(), bench.noted()), (1, false));
     fs::remove_dir_all(&path).unwrap();
-    // Un fichier tenu : l'effacement se reprend la fois suivante, et laisse ce qu'une autre main a posé.
+    // A held file: the removal is taken up the next time, and leaves what another hand has put there.
     drop(started());
     fs::write(path.join("desktop.ini"), "").unwrap();
     let held = fs::OpenOptions::new().read(true).share_mode(1).open(path.join(backup::DUMP)).unwrap();
@@ -381,7 +381,7 @@ mod tests {
     Swaps::open(&bench.layout).unwrap();
     assert!(count() == 1 && path.join("desktop.ini").exists() && !bench.noted());
     fs::remove_dir_all(&path).unwrap();
-    // Le dossier lui-même est tenu, ou celui des réglages : vidé, il attend, puis s'efface.
+    // The folder itself is held, or that of the settings: emptied, it waits, then is erased.
     for (folder, left) in [(path.clone(), 0), (path.join("config"), 2)] {
       drop(started());
       fs::create_dir(path.join("config")).unwrap();
@@ -392,11 +392,11 @@ mod tests {
       Swaps::open(&bench.layout).unwrap();
       assert!(!path.exists() && !bench.noted());
     }
-    // Un dossier vide laissé là, dont plus rien ne parle, ne bloque personne.
+    // An empty folder left there, which nothing mentions any more, blocks nobody.
     fs::create_dir(&path).unwrap();
     started().close_folder();
     assert!(!path.exists() && !bench.noted());
-    // Arrivée entière, mais l'arrêt est venu avant de le noter.
+    // Arrived whole, but the stop came before it was noted.
     drop(started());
     fs::write(path.join(MANIFEST), "{}").unwrap();
     Swaps::open(&bench.layout).unwrap();

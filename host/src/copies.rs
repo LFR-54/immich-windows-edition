@@ -1,13 +1,13 @@
-//! Copie des photos et des sauvegardes dans un dossier choisi, par exemple un cloud monté par RaiDrive.
+//! Copy of the photos and backups to a chosen folder, for example a cloud mounted by RaiDrive.
 //!
-//! Elle ajoute et met à jour. Une photo supprimée dans Immich reste là-bas ; seules les anciennes sauvegardes automatiques
-//! s'y effacent. Le travail se fait dans un processus à part, lancé par l'hôte : un lecteur distant qui ne répond plus ne
-//! retient que lui.
+//! It adds and updates. A photo deleted in Immich stays in the copy; only the old automatic backups
+//! are erased there. The work is done in a separate process, started by the host: a remote drive that stops answering
+//! holds back nothing else.
 //!
-//! Un fichier déjà copié ne s'ouvre jamais en écriture : son remplaçant s'écrit à côté, puis prend sa place (`swap.rs`).
-//! Rien ne s'écrit au travers d'un lien. Un fichier qui change pendant sa copie est refait, et l'ancien reste en attendant.
-//! La copie compare les tailles et les dates, pas les contenus, sans quoi il faudrait reprendre toute la photothèque au
-//! cloud.
+//! A file already copied is never opened for writing: its replacement is written next to it, then takes its place
+//! (`swap.rs`). Nothing is written through a link. A file that changes while being copied is done again, and the old one
+//! stays meanwhile. The copy compares sizes and dates, not contents, otherwise it would have to fetch the whole library
+//! back from the cloud.
 
 use crate::backup::Listed;
 use crate::json::{self, write_line};
@@ -25,44 +25,44 @@ use std::os::windows::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
-/// Commande interne par laquelle l'hôte lance ce travail.
+/// Internal command with which the host starts this work.
 pub const COMMAND: &str = "copy-files";
-/// Relit tout le dossier de la copie, au lieu de se fier à ce qui y a déjà été écrit.
+/// Reads the whole copy folder again, instead of trusting what was already written there.
 pub const COMPLETE: &str = "--complete";
-/// Dossier de la copie, tel que l'hôte l'a retenu en la lançant : les réglages peuvent changer entre-temps.
+/// Folder of the copy, as the host noted it when starting it: the settings can change in the meantime.
 pub const TARGET: &str = "--to";
 
 const MEDIA: &str = "media";
 const BACKUPS: &str = "backups";
-/// Ce qu'Immich refait seul, et ses propres exports de la base, que nos sauvegardes remplacent.
+/// What Immich makes again by itself, and its own database dumps, which our backups replace.
 const LEFT_OUT: [&str; 3] = ["thumbs", "encoded-video", "backups"];
 
-/// Un cloud perdu entre deux copies se remarque au plus tard après ce délai.
+/// A cloud lost between two copies is noticed after this delay at the latest.
 const CHECK_EVERY: i64 = 7 * 1440;
-/// Après autant d'échecs à la suite, c'est le dossier entier qui ne répond plus.
+/// After this many failures in a row, the whole folder has stopped answering.
 const MAX_ROW: u32 = 10;
-/// Écart accepté entre deux dates : certains systèmes de fichiers les arrondissent à deux secondes.
+/// Accepted gap between two dates: some file systems round them to two seconds.
 const ROUNDING: i64 = 2000;
 const BLOCK: usize = 1 << 20;
-/// Octets copiés entre deux regards à la place libre.
+/// Bytes copied between two looks at the free space.
 const GLANCE: u64 = 64 << 20;
-/// Temps laissé au cloud pour envoyer ce qu'il garde sur le disque, quand la place manque.
+/// Time left for the cloud to send what it keeps on the drive, when space runs short.
 const ROOM: Duration = Duration::from_secs(3600);
-/// Temps laissé, à la fin, aux fichiers qui changeaient pendant leur copie : souvent un envoi depuis un téléphone.
+/// Time left, at the end, for files that were changing while being copied: often an upload from a phone.
 const CALM: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 300 });
 const CALM_STEP: Duration = Duration::from_millis(if cfg!(test) { 100 } else { 10_000 });
 const TELL_EVERY: Duration = Duration::from_secs(2);
 
-/// Dernière copie réussie, gardée dans `config\copie.json`.
+/// Last successful copy, kept in `config\copie.json`.
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct State {
   pub folder: PathBuf,
   pub finished: Option<String>,
-  /// Fichiers et octets ajoutés par cette copie.
+  /// Files and bytes added by this copy.
   pub files: u64,
   pub bytes: u64,
-  /// Dernière relecture complète du dossier.
+  /// Last complete reading of the folder.
   pub checked: Option<String>,
 }
 
@@ -71,7 +71,7 @@ impl State {
     layout.dir("config").join("copie.json")
   }
 
-  /// Un état illisible ne coûte qu'une relecture complète.
+  /// An unreadable state only costs a complete reading.
   pub fn load(layout: &Layout) -> Self {
     json::load(&Self::file(layout)).ok().flatten().unwrap_or_default()
   }
@@ -80,28 +80,28 @@ impl State {
     json::save(&Self::file(layout), self)
   }
 
-  /// Vrai si la prochaine copie doit relire tout le dossier.
+  /// True if the next copy must read the whole folder again.
   pub fn stale(&self, folder: &Path, now: &str) -> bool {
     let age = logs::minutes(now).zip(self.checked.as_deref().and_then(logs::minutes)).map(|(now, then)| now - then);
-    // Une date dans l'avenir vient d'une horloge fausse.
+    // A date in the future comes from a wrong clock.
     self.folder != folder || age.is_none_or(|age| !(-1440..CHECK_EVERY).contains(&age))
   }
 }
 
-/// Ce que le processus dit à l'hôte, une ligne à la fois.
+/// What the process tells the host, one line at a time.
 #[derive(Clone, Default, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Report {
   pub files: u64,
   pub bytes: u64,
-  /// Fichiers qui n'ont pas pu être copiés.
+  /// Files that could not be copied.
   pub failed: u64,
   pub error: Option<String>,
-  /// Dernière ligne : le travail est fini, bien ou mal.
+  /// Last line: the work is over, well or badly.
   pub done: bool,
 }
 
-/// Refuse un dossier où la copie se copierait elle-même.
+/// Refuses a folder where the copy would copy itself.
 pub fn suitable(layout: &Layout, settings: &Settings) -> Result<(), String> {
   let Some(folder) = &settings.copy.folder else { return Ok(()) };
   if !folder.is_absolute() {
@@ -126,8 +126,8 @@ fn overlap(a: &Path, b: &Path) -> bool {
   files::within(a, b) || files::within(b, a)
 }
 
-/// Les mêmes refus, liens suivis : une jonction vers les données se lirait comme un autre dossier. Laissés à la copie, car
-/// un lecteur distant peut tarder à répondre. Rend l'endroit où mène vraiment `target`, tel qu'il vient d'être contrôlé.
+/// The same refusals, with links followed: a junction to the data would read like another folder. Left to the copy,
+/// because a remote drive can be slow to answer. Returns where `target` really leads, as it was just checked.
 fn check_links(layout: &Layout, settings: &Settings, target: &Path) -> io::Result<PathBuf> {
   let root = real(target);
   let sources = [layout.data.clone(), layout.dir(MEDIA), backup::folder(layout, settings)].map(|folder| real(&folder));
@@ -144,7 +144,7 @@ fn check_links(layout: &Layout, settings: &Settings, target: &Path) -> io::Resul
   Ok(root)
 }
 
-/// Chemin sans lien. Certains lecteurs distants ne savent pas le donner : il reste alors tel qu'il est écrit.
+/// Path without links. Some remote drives cannot give it: it then stays as it is written.
 fn real(path: &Path) -> PathBuf {
   let found = fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
   let text = found.to_string_lossy();
@@ -154,7 +154,7 @@ fn real(path: &Path) -> PathBuf {
   }
 }
 
-/// Taille et date d'un fichier, en millisecondes depuis 1970.
+/// Size and date of a file, in milliseconds since 1970.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 struct Mark {
   size: u64,
@@ -162,7 +162,7 @@ struct Mark {
 }
 
 impl Mark {
-  /// Aucun fichier n'a cette date : celui qui la porte dans la liste est à refaire.
+  /// No file has this date: the one that carries it in the list must be done again.
   const NEVER: Self = Self { size: 0, modified: i64::MIN };
 
   fn of(data: &fs::Metadata) -> Self {
@@ -174,35 +174,35 @@ impl Mark {
   }
 }
 
-/// Vrai si le fichier manque là-bas ou a changé. `known` : ce qu'il était quand nous l'avons copié.
+/// True if the file is missing from the copy or has changed. `known`: what it was when we copied it.
 fn needed(source: Mark, known: Option<Mark>, there: Option<Mark>) -> bool {
   let Some(there) = there.filter(|there| there.size == source.size) else { return true };
   known.map_or(there.modified + ROUNDING < source.modified, |known| known != source)
 }
 
-/// Fichiers déjà copiés dans un dossier. Sur un cloud, redemander chaque nuit la liste de milliers de dossiers prendrait
-/// des heures : une copie ordinaire se fie à cette liste.
+/// Files already copied to a folder. On a cloud, asking every night for the list of thousands of folders would take
+/// hours: an ordinary copy trusts this list.
 struct Ledger {
   path: PathBuf,
   header: String,
   known: HashMap<String, Mark>,
-  /// Ceux que cette copie a retrouvés : les autres ont quitté la photothèque.
+  /// Those this copy has found again: the others have left the library.
   seen: HashMap<String, Mark>,
-  /// Complétée au fur et à mesure : une copie interrompue reprend où elle en était.
+  /// Completed along the way: an interrupted copy resumes where it was.
   file: File,
-  /// Une relecture complète a commencé et n'est pas allée au bout : les lignes de cette liste ne prouvent plus rien.
+  /// A complete reading has started and did not reach the end: the lines of this list no longer prove anything.
   unfinished: bool,
 }
 
-/// Ligne de la liste pendant une relecture complète. Toute autre ligne qui n'est pas celle d'un fichier a le même effet : la
-/// liste est abîmée, et ce qui manque ne se devine pas.
+/// Line of the list during a complete reading. Any other line that is not a file has the same effect: the
+/// list is damaged, and what is missing cannot be guessed.
 const REREADING: &str = "relecture";
 
 impl Ledger {
   fn open(layout: &Layout, folder: &Path) -> io::Result<Self> {
     let path = layout.dir("config").join("copie.liste");
     let header = format!("1 {}", folder.display());
-    // Illisible n'est pas absente : elle dit peut-être ce qui reste à refaire.
+    // Unreadable is not absent: it may say what is left to do again.
     let text = match files::patiently(|| fs::read(&path)) {
       Err(error) if error.kind() == io::ErrorKind::NotFound => String::new(),
       other => String::from_utf8_lossy(&other?).into_owned(),
@@ -215,14 +215,14 @@ impl Ledger {
       fs::write(&path, format!("{header}\n"))?;
     }
     let mut file = File::options().append(true).open(&path)?;
-    // Coupée au milieu d'une ligne, elle avalerait la prochaine.
+    // Cut in the middle of a line, it would swallow the next one.
     if ours && !text.ends_with('\n') {
       file.write_all(b"\n")?;
     }
     Ok(Self { path, header, known, seen: HashMap::new(), file, unfinished })
   }
 
-  /// `taille date chemin`. Une ligne coupée par un arrêt brutal est ignorée, et le fichier revu.
+  /// `size date path`. A line cut by a sudden stop is ignored, and the file looked at again.
   fn parse(line: &str) -> Option<(String, Mark)> {
     let (size, rest) = line.split_once(' ')?;
     let (modified, name) = rest.split_once(' ')?;
@@ -243,18 +243,18 @@ impl Ledger {
     self.keep(name, mark);
   }
 
-  /// À refaire la fois suivante, quoi que disent alors sa taille et sa date.
+  /// To be done again next time, whatever its size and date say then.
   fn doubt(&mut self, name: String) {
     self.add(name, Mark::NEVER);
   }
 
-  /// Jusqu'à la fin de la relecture, la liste dit qu'elle est en cours : coupée, elle recommencera.
+  /// Until the reading ends, the list says that it is under way: if cut, it will start over.
   fn reread(&mut self) -> io::Result<()> {
     self.file.write_all(format!("{REREADING}\n").as_bytes())
   }
 
-  /// Réécrit la liste, sans les fichiers qui ont quitté la photothèque. Après un échec, rien ne dit lesquels l'ont quittée : les
-  /// anciennes lignes restent. `unfinished` : des dossiers entiers n'ont pas pu être relus.
+  /// Writes the list again, without the files that have left the library. After a failure, nothing says which ones have left:
+  /// the old lines stay. `unfinished`: whole folders could not be read again.
   fn close(self, failed: bool, unfinished: bool) -> io::Result<()> {
     drop(self.file);
     let mut text = format!("{}\n", self.header);
@@ -268,10 +268,10 @@ impl Ledger {
   }
 }
 
-/// Ce qu'est devenu un fichier à copier.
+/// What became of a file to copy.
 enum Sent {
   Whole(Mark),
-  /// Il a changé pendant sa copie, qui ne vaut donc rien. Là-bas, rien n'a bougé.
+  /// It changed while being copied, so this copy is worth nothing. In the copy folder, nothing has moved.
   Changed,
   Gone,
 }
@@ -280,41 +280,41 @@ struct Work<'a> {
   layout: &'a Layout,
   settings: &'a Settings,
   target: &'a Path,
-  /// Où mène vraiment `target`, au début de la copie.
+  /// Where `target` really leads, when the copy starts.
   real: PathBuf,
   complete: bool,
-  /// Un dossier au moins n'a pas pu être vu.
+  /// At least one folder could not be seen.
   blind_spot: bool,
   ledger: Ledger,
   swaps: Swaps,
   report: Report,
-  /// Échecs à la suite.
+  /// Failures in a row.
   row: u32,
-  /// Fichiers qui changeaient pendant leur copie, à reprendre à la fin : d'où, vers où, et leur nom dans la liste.
+  /// Files that were changing while being copied, to take up at the end: from where, to where, and their name in the list.
   later: Vec<(PathBuf, PathBuf, String)>,
   buffer: Vec<u8>,
-  /// Octets copiés depuis le dernier regard à la place libre.
+  /// Bytes copied since the last look at the free space.
   blind: u64,
-  /// Le dossier de la copie est sur un disque de cette machine.
+  /// The copy folder is on a drive of this computer.
   local: bool,
   tell: &'a mut dyn FnMut(&Report),
   told: Instant,
 }
 
-/// Point d'entrée du processus : copie, puis rend compte sur la sortie standard.
+/// Entry point of the process: copies, then reports on the standard output.
 pub fn run(layout: &Layout, target: Option<PathBuf>, complete: bool) -> io::Result<()> {
   let mut settings = Settings::load(layout)?;
   settings.copy.folder = target.or(settings.copy.folder);
   stay_behind();
   let report = copy(layout, &settings, complete, &mut |report| {
-    // Plus personne n'écoute : l'hôte s'est fermé, et ce processus avec lui.
+    // Nobody is listening any more: the host has closed, and this process with it.
     let _ = write_line(io::stdout(), &serde_json::json!(report));
   });
   write_line(io::stdout(), &serde_json::json!(Report { done: true, ..report }))
 }
 
-/// Une seule copie à la fois : celle qu'on vient d'arrêter attend peut-être encore son cloud. Windows referme ce fichier avec
-/// le processus, quelle que soit sa fin.
+/// Only one copy at a time: the one just stopped may still be waiting for its cloud. Windows closes this file with
+/// the process, however it ends.
 fn alone(layout: &Layout) -> io::Result<File> {
   let path = layout.dir("config").join("copie.verrou");
   files::patiently(|| File::options().write(true).create(true).truncate(false).share_mode(0).open(&path)).map_err(|error| {
@@ -322,7 +322,7 @@ fn alone(layout: &Layout) -> io::Result<File> {
   })
 }
 
-/// Copie tout ce qui manque et rend le compte final.
+/// Copies everything that is missing and returns the final count.
 fn copy(layout: &Layout, settings: &Settings, complete: bool, tell: &mut dyn FnMut(&Report)) -> Report {
   let mut report = Report::default();
   let result = (|| {
@@ -331,12 +331,12 @@ fn copy(layout: &Layout, settings: &Settings, complete: bool, tell: &mut dyn FnM
     };
     suitable(layout, settings).map_err(io::Error::other)?;
     let _alone = alone(layout)?;
-    // Jamais créé ici : un cloud débranché laisserait ses photos sur le disque de Windows.
+    // Never created here: an unplugged cloud would leave its photos on the Windows drive.
     if !target.is_dir() {
       return Err(io::Error::other(say!("{} est introuvable", "{} cannot be found", target.display())));
     }
     let real = check_links(layout, settings, target)?;
-    // Choisies d'avance : une sauvegarde faite pendant la copie parlerait de photos qui n'y sont pas encore.
+    // Chosen beforehand: a backup made during the copy would speak of photos that are not there yet.
     let backups = backup::read(&backup::folder(layout, settings));
     let mut ledger = Ledger::open(layout, target)?;
     let emptied = !ledger.known.is_empty() && !target.join(MEDIA).is_dir();
@@ -362,8 +362,8 @@ fn copy(layout: &Layout, settings: &Settings, complete: bool, tell: &mut dyn FnM
       tell,
       told: Instant::now(),
     };
-    // Les sauvegardes en dernier : là-bas, chacune trouve les photos dont elle parle. Une photo qui ne passe pas ne les
-    // retient pas : mieux vaut une base loin d'ici, à laquelle manque une photo, que pas de base du tout.
+    // Backups last: in the copy, each one finds the photos it speaks of. A photo that does not go through does not hold
+    // them back: better a database far from here with one photo missing than no database at all.
     let waiting = work.swaps.sheltered(target);
     let told = waiting.iter().try_for_each(|old| work.missed(old, pending()));
     let photos = told.and_then(|()| work.folder(&layout.dir(MEDIA), &target.join(MEDIA), "")).and_then(|()| work.catch_up());
@@ -384,19 +384,19 @@ fn copy(layout: &Layout, settings: &Settings, complete: bool, tell: &mut dyn FnM
 }
 
 impl Work<'_> {
-  /// Copie un dossier et ceux qu'il contient. Une erreur rendue arrête tout ; les autres se comptent.
+  /// Copies a folder and those inside it. A returned error stops everything; the others are counted.
   fn folder(&mut self, from: &Path, to: &Path, below: &str) -> io::Result<()> {
-    // Rien ne dit où mène un lien : ce qu'on y verrait ne serait peut-être pas une copie.
+    // Nothing says where a link leads: what would be seen there might not be a copy.
     if self.complete && files::is_link(to) {
       return self.unseen(to, files::a_link());
     }
     let entries = match fs::read_dir(from) {
       Ok(entries) => entries,
-      // Un album rangé ailleurs pendant la copie. Le dossier des photos, lui, est toujours là.
+      // An album filed elsewhere during the copy. The photo folder itself is always there.
       Err(error) if error.kind() == io::ErrorKind::NotFound && !below.is_empty() => return Ok(()),
       Err(error) => return self.unseen(from, error),
     };
-    // Ce que contient déjà le dossier de la copie, demandé seulement s'il y a une question à lui poser.
+    // What the copy folder already holds, asked for only if there is a question for it.
     let mut there: Option<HashMap<String, Mark>> = None;
     for entry in entries {
       let (entry, data) = match entry.and_then(|entry| entry.metadata().map(|data| (entry, data))) {
@@ -456,13 +456,13 @@ impl Work<'_> {
     Ok(())
   }
 
-  /// Un dossier entier échappe à cette copie : sa relecture reste à faire.
+  /// A whole folder escapes this copy: its reading is still to be done.
   fn unseen(&mut self, path: &Path, error: io::Error) -> io::Result<()> {
     self.blind_spot = true;
     self.missed(path, error)
   }
 
-  /// Reprend les fichiers qui changeaient pendant leur copie. Ceux qui changent encore manquent, et se disent.
+  /// Takes up the files that were changing while being copied. Those still changing are missing, and this is said.
   fn catch_up(&mut self) -> io::Result<()> {
     let end = Instant::now() + CALM;
     while !self.later.is_empty() {
@@ -484,7 +484,7 @@ impl Work<'_> {
     Ok(())
   }
 
-  /// Sauvegardes qui n'y sont pas encore, ou pas en entier. La plus récente d'abord.
+  /// Backups that are not there yet, or not in full. Most recent first.
   fn backups(&mut self, backups: &[Listed]) -> io::Result<()> {
     let (from, to) = (backup::folder(self.layout, self.settings), self.target.join(BACKUPS));
     if let Err((path, error)) = self.check_way(&to) {
@@ -497,12 +497,12 @@ impl Work<'_> {
       Ok(found) => found,
       Err(error) => return self.missed(&to, error),
     };
-    // Nos bordereaux arrivent entiers, et ce qu'une coupure a laissé vient d'être effacé : celles-là se sont abîmées, ou ne
-    // sont pas à nous.
+    // Our manifests arrive whole, and what a cut left behind has just been erased: these got damaged, or are
+    // not ours.
     for name in &unreadable {
       self.missed(&to.join(name), no_manifest())?;
     }
-    // La dernière arrivée est celle qui servirait : elle doit être entière et, une fois par semaine, se relire jusqu'au bout.
+    // The last one to arrive is the one that would be used: it must be whole and, once a week, be read to the end.
     let damaged = backup::newest(&there).and_then(|known| {
       let read = self.complete || !known.is_whole(&to);
       Some((&known.name, read.then(|| backup::examine(&to, &known.name, &mut || self.progress(false)).err())??))
@@ -529,11 +529,11 @@ impl Work<'_> {
         self.backup(&from, &target, backup, false, true)?;
       }
     }
-    // Abîmée, et plus ici pour être refaite.
+    // Damaged, and no longer here to be made again.
     if let Some((name, error)) = damaged && !backups.iter().any(|backup| files::same_name(&backup.name, name)) {
       self.missed(&to.join(name), error)?;
     }
-    // Ce qui est parti est-il arrivé, et encore là ? Sans certitude, rien ne s'efface et la copie est incomplète.
+    // Has what was sent arrived, and is it still there? Without certainty, nothing is erased and the copy is incomplete.
     if self.report.failed > 0 || backups.is_empty() {
       return Ok(());
     }
@@ -547,8 +547,8 @@ impl Work<'_> {
         self.missed(&to.join(&backup.name), io::Error::other(pick("incomplète à l'arrivée", "incomplete on arrival")))?;
       }
     }
-    // Relire là-bas toutes celles qui comptent coûte cher sur un cloud : les anciennes ne s'effacent qu'une fois par semaine.
-    // Celles qui sont encore ici y restent.
+    // Reading again all those that count is expensive on a cloud: the old ones are erased only once a week.
+    // Those that are still here stay there.
     if self.report.failed > 0 || !self.complete {
       return Ok(());
     }
@@ -560,25 +560,25 @@ impl Work<'_> {
         None => self.missed(&to.join(name), error)?,
       }
     }
-    // Une réparation manquée : les anciennes peuvent encore servir.
+    // A failed repair: the old ones may still be needed.
     if self.report.failed == 0 {
       for name in old {
         if let Err((path, error)) = self.check_way(&to) {
           return self.missed(&path, error);
         }
-        // Tenue ou protégée, elle attendra la semaine suivante.
+        // Held or protected, it will wait for the next week.
         let _ = backup::erase(&to.join(name));
       }
     }
     Ok(())
   }
 
-  /// Une sauvegarde à faire parvenir là-bas dans un dossier neuf, ou à y réparer. `due` : sa disparition d'ici est un échec.
+  /// A backup to send there in a new folder, or to repair there. `due`: its disappearance from here is a failure.
   fn backup(&mut self, from: &Path, target: &Path, backup: &Listed, new: bool, due: bool) -> io::Result<()> {
     let source = from.join(&backup.name);
     match self.send(from, target, backup, new) {
-      // La rotation d'ici retire les plus anciennes, même pendant une longue copie. La dernière devait arriver, et une abîmée
-      // se réparer.
+      // The rotation here removes the oldest ones, even during a long copy. The last one had to arrive, and a damaged one
+      // had to be repaired.
       Ok(false) if due => self.missed(&source, io::Error::other(pick("effacée pendant la copie", "deleted during the copy"))),
       Ok(_) => Ok(()),
       Err(error) if error.kind() == io::ErrorKind::AlreadyExists => self.missed(target, taken()),
@@ -586,10 +586,10 @@ impl Work<'_> {
     }
   }
 
-  /// Faux si la sauvegarde a disparu d'ici.
+  /// False if the backup has disappeared from here.
   fn send(&mut self, from: &Path, target: &Path, backup: &Listed, new: bool) -> io::Result<bool> {
     let source = from.join(&backup.name);
-    // Abîmée ici, elle ne doit pas passer pour saine là-bas.
+    // Damaged here, it must not pass for a healthy one there.
     if let Err(error) = backup::verify(from, &backup.name) {
       return if source.exists() { Err(error) } else { Ok(false) };
     }
@@ -602,7 +602,7 @@ impl Work<'_> {
     result
   }
 
-  /// Le bordereau part en dernier, et d'un bloc : sans lui, une sauvegarde ne compte pas.
+  /// The manifest goes last, and in one go: without it, a backup does not count.
   fn parts(&mut self, source: &Path, target: &Path, backup: &Listed) -> io::Result<bool> {
     for (name, size) in backup.parts() {
       match self.transfer(&source.join(&name), &target.join(&name), size.is_none())? {
@@ -614,10 +614,10 @@ impl Work<'_> {
     Ok(true)
   }
 
-  /// Un lien placé dans la copie mène ailleurs, peut-être aux originaux : rien ne se lit ni ne s'écrit au travers. À demander
-  /// chaque fois : la copie dure des heures, et le dossier est à portée de tous. Le dossier choisi peut être un lien, mais il
-  /// mène toujours au même endroit. Débranché, il ne se recrée pas : la suite irait sur le disque de Windows. Rend l'endroit
-  /// qui ne va pas, et pourquoi.
+  /// A link placed in the copy leads elsewhere, perhaps to the originals: nothing is read or written through it. To be asked
+  /// every time: the copy lasts for hours, and the folder is within everyone's reach. The chosen folder can be a link, but it
+  /// always leads to the same place. Unplugged, it is not created again: the rest would go to the Windows drive. Returns the
+  /// place that is wrong, and why.
   fn check_way(&self, folder: &Path) -> Result<(), (PathBuf, io::Error)> {
     let mut path = self.target.to_owned();
     if let Err(error) = fs::metadata(&path) {
@@ -635,7 +635,7 @@ impl Work<'_> {
     Ok(())
   }
 
-  /// Copie un fichier. `at_once` : même neuf, il n'apparaît que complet.
+  /// Copies a file. `at_once`: even new, it only appears when complete.
   fn transfer(&mut self, from: &Path, to: &Path, at_once: bool) -> io::Result<Sent> {
     let mut source = match File::open(from) {
       Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Sent::Gone),
@@ -653,7 +653,7 @@ impl Work<'_> {
         let whole = self.fill(&mut source, &data, &mut target);
         drop(target);
         if !matches!(whole, Ok(true)) {
-          // Créé à l'instant : il est à nous.
+          // Created just now: it is ours.
           let _ = files::patiently(|| fs::remove_file(to));
         }
         whole
@@ -669,7 +669,7 @@ impl Work<'_> {
     Ok(Sent::Whole(Mark::of(&data)))
   }
 
-  /// Celui qui est déjà là reste entier jusqu'à ce que le nouveau le soit aussi. Faux si la source a changé.
+  /// The one already there stays whole until the new one is whole too. False if the source has changed.
   fn replace(&mut self, source: &mut File, data: &fs::Metadata, to: &Path) -> io::Result<bool> {
     if files::is_read_only(to) {
       return Err(files::read_only(to));
@@ -686,23 +686,23 @@ impl Work<'_> {
     result
   }
 
-  /// Verse tout le fichier. Faux si la source n'est plus, à la fin, ce qu'elle était au début.
+  /// Pours the whole file. False if the source is no longer, at the end, what it was at the start.
   fn fill(&mut self, source: &mut File, data: &fs::Metadata, target: &mut File) -> io::Result<bool> {
     let size = self.pour(source, target)?;
     if size != data.len() || Mark::of(&source.metadata()?) != Mark::of(data) {
       return Ok(false);
     }
-    // Tous les clouds ne gardent pas la date d'un fichier.
+    // Not every cloud keeps the date of a file.
     let _ = data.modified().and_then(|date| target.set_modified(date));
-    // Après une coupure de courant, un fichier peut avoir la bonne taille et un contenu vide. Un cloud, lui, a déjà le
-    // sien : lui demander d'attendre la fin de l'envoi ferait croire qu'il ne répond plus.
+    // After a power cut, a file can have the right size and an empty content. A cloud already has its own
+    // copy: asking it to wait for the end of the upload would make it look as if it no longer answered.
     if self.local {
       target.sync_all()?;
     }
     Ok(true)
   }
 
-  /// Sans réserver d'avance la taille finale : une copie coupée se reconnaît à la sienne.
+  /// Without reserving the final size beforehand: an interrupted copy is recognized by its size.
   fn pour(&mut self, source: &mut File, target: &mut File) -> io::Result<u64> {
     let mut size = 0;
     loop {
@@ -719,7 +719,7 @@ impl Work<'_> {
     }
   }
 
-  /// Un cloud garde sur le disque ce qu'il n'a pas encore envoyé : s'il le remplit, la copie attend.
+  /// A cloud keeps on the drive what it has not sent yet: if it fills it, the copy waits.
   fn wait_for_room(&mut self) -> io::Result<()> {
     if self.blind < GLANCE {
       return Ok(());
@@ -739,7 +739,7 @@ impl Work<'_> {
     Ok(())
   }
 
-  /// Compte un échec. Rend une erreur quand il est inutile de continuer.
+  /// Counts a failure. Returns an error when there is no point in going on.
   fn missed(&mut self, path: &Path, error: io::Error) -> io::Result<()> {
     self.report.failed += 1;
     self.row += 1;
@@ -752,7 +752,7 @@ impl Work<'_> {
     Ok(())
   }
 
-  /// Dit à l'hôte où en est la copie, de temps en temps : son silence voudrait dire que le dossier ne répond plus.
+  /// Tells the host where the copy is, now and then: silence would mean that the folder no longer answers.
   fn progress(&mut self, now: bool) {
     if now || self.told.elapsed() >= TELL_EVERY {
       self.told = Instant::now();
@@ -769,8 +769,8 @@ fn no_manifest() -> io::Error {
   io::Error::other(pick("bordereau absent ou illisible", "missing or unreadable manifest"))
 }
 
-/// Fichiers d'un dossier de la copie, par nom. Les majuscules non accentuées sont égales aux minuscules, comme pour
-/// Windows ; au-delà, deux noms proches peuvent désigner deux fichiers. Un dossier absent est vide.
+/// Files of a folder of the copy, by name. Unaccented capitals equal small letters, as they do for
+/// Windows; beyond that, two close names may mean two files. An absent folder is empty.
 fn listing(folder: &Path) -> io::Result<HashMap<String, Mark>> {
   let entries = match fs::read_dir(folder) {
     Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(HashMap::new()),
@@ -801,17 +801,17 @@ mod tests {
       let layout = Layout { root: root.clone(), data: root.join("données"), version: "4.0.1.1".into() };
       layout.create_dirs().unwrap();
       let mut settings = Settings::default();
-      // La machine qui essaie a peut-être un disque presque plein.
+      // The computer running the test may have an almost full drive.
       settings.limits.min_disk_mb = 0;
       settings.copy.folder = Some(root.join("cloud"));
       fs::create_dir(root.join("cloud")).unwrap();
       let bench = Self { root, layout, settings };
-      bench.photo("upload/camille/ab/été.rw2", "photo brute");
+      bench.photo("upload/camille/ab/été.rw2", "raw photo");
       bench.photo("upload/camille/ab/plage.jpg", "photo");
       bench.photo("library/camille/2026/vidéo.mp4", "vidéo");
       bench.photo("thumbs/camille/ab/plage.webp", "vignette");
-      bench.photo("encoded-video/camille/ab/vidéo.mp4", "vidéo convertie");
-      bench.photo("backups/immich-db.sql.gz", "export d'Immich");
+      bench.photo("encoded-video/camille/ab/vidéo.mp4", "converted video");
+      bench.photo("backups/immich-db.sql.gz", "Immich dump");
       bench
     }
 
@@ -825,7 +825,7 @@ mod tests {
       self.root.join("cloud").join(MEDIA).join(name)
     }
 
-    /// Dossiers des sauvegardes, ici et là-bas.
+    /// Backup folders, here and in the copy.
     fn backups(&self) -> (PathBuf, PathBuf) {
       (self.layout.dir("backups"), self.root.join("cloud").join(BACKUPS))
     }
@@ -844,9 +844,9 @@ mod tests {
 
   #[test]
   fn only_what_cannot_be_rebuilt_is_copied_and_only_once() {
-    let bench = Bench::new("une-fois");
+    let bench = Bench::new("once");
     assert_eq!(bench.copy(false), (3, 0, None));
-    assert_eq!(fs::read_to_string(bench.there("upload/camille/ab/été.rw2")).unwrap(), "photo brute");
+    assert_eq!(fs::read_to_string(bench.there("upload/camille/ab/été.rw2")).unwrap(), "raw photo");
     for left_out in LEFT_OUT {
       assert!(!bench.there(left_out).exists(), "{left_out}");
     }
@@ -856,7 +856,7 @@ mod tests {
 
   #[test]
   fn additions_and_changes_follow_and_nothing_is_ever_removed() {
-    let bench = Bench::new("suite");
+    let bench = Bench::new("next");
     bench.copy(false);
     bench.photo("upload/camille/cd/neuve.dng", "neuve");
     bench.photo("upload/camille/ab/plage.jpg", "PHOTO");
@@ -871,25 +871,25 @@ mod tests {
 
   #[test]
   fn what_went_missing_there_comes_back_with_a_complete_check() {
-    let bench = Bench::new("perte");
+    let bench = Bench::new("loss");
     bench.copy(false);
     fs::remove_file(bench.there("upload/camille/ab/plage.jpg")).unwrap();
     fs::write(bench.there("library/camille/2026/vidéo.mp4"), "vid").unwrap();
-    assert_eq!(bench.copy(false), (0, 0, None), "une copie ordinaire se fie à sa liste");
+    assert_eq!(bench.copy(false), (0, 0, None), "an ordinary copy trusts its list");
     assert_eq!(bench.copy(true), (2, 0, None));
-    // Tout le dossier a disparu : une copie ordinaire le voit aussi.
+    // The whole folder has disappeared: an ordinary copy sees it too.
     fs::remove_dir_all(bench.root.join("cloud").join(MEDIA)).unwrap();
     assert_eq!(bench.copy(false), (3, 0, None));
   }
 
   #[test]
   fn files_already_there_are_recognised_without_the_list() {
-    let bench = Bench::new("liste");
+    let bench = Bench::new("list");
     bench.copy(false);
     let list = bench.layout.dir("config").join("copie.liste");
     fs::remove_file(&list).unwrap();
     assert_eq!(bench.copy(false), (0, 0, None));
-    // Coupée en plein milieu d'une ligne : seul ce fichier est revu, et il est déjà là.
+    // Cut in the middle of a line: only this file is looked at again, and it is already there.
     let text = fs::read_to_string(&list).unwrap();
     fs::write(&list, &text[..text.len() - 20]).unwrap();
     assert_eq!(bench.copy(false), (0, 0, None));
@@ -898,7 +898,7 @@ mod tests {
 
   #[test]
   fn a_file_that_resists_does_not_stop_the_others() {
-    let bench = Bench::new("tenu");
+    let bench = Bench::new("held");
     let held = fs::OpenOptions::new().read(true).share_mode(0).open(bench.layout.dir(MEDIA).join("upload/camille/ab/plage.jpg")).unwrap();
     let (files, failed, error) = bench.copy(false);
     assert_eq!((files, failed), (2, 1));
@@ -909,10 +909,10 @@ mod tests {
 
   #[test]
   fn a_missing_or_unsuitable_folder_is_refused() {
-    let mut bench = Bench::new("dossier");
+    let mut bench = Bench::new("folder");
     fs::remove_dir(bench.root.join("cloud")).unwrap();
     assert!(bench.copy(false).2.unwrap().contains("introuvable"));
-    assert!(!bench.root.join("cloud").exists(), "un cloud débranché ne se recrée pas sur le disque");
+    assert!(!bench.root.join("cloud").exists(), "an unplugged cloud is not created again on the drive");
     for folder in ["données", "DONNÉES\\media", "données\\sous\\dossier", "."] {
       bench.settings.copy.folder = Some(bench.root.join(folder));
       assert!(suitable(&bench.layout, &bench.settings).is_err(), "{folder}");
@@ -921,13 +921,13 @@ mod tests {
     assert!(suitable(&bench.layout, &bench.settings).is_err());
     bench.settings.copy.folder = Some(bench.root.join("données bis"));
     assert_eq!(suitable(&bench.layout, &bench.settings), Ok(()));
-    // Les sauvegardes sur un autre disque, et la copie au même endroit : il n'y aurait qu'un exemplaire.
+    // Backups on another drive, and the copy in the same place: there would be only one copy.
     for (backups, copy) in [("disque", "disque"), ("disque\\backups", "disque"), ("disque", "disque\\copie")] {
       bench.settings.backup.folder = Some(bench.root.join(backups));
       bench.settings.copy.folder = Some(bench.root.join(copy));
       assert!(suitable(&bench.layout, &bench.settings).unwrap_err().contains("séparés"), "{backups} {copy}");
     }
-    // La même chose par un lien.
+    // The same thing through a link.
     fs::create_dir_all(bench.root.join("disque")).unwrap();
     fs::create_dir_all(bench.root.join("cloud")).unwrap();
     bench.settings.backup.folder = Some(bench.root.join("disque"));
@@ -941,7 +941,7 @@ mod tests {
     let mark = |size, modified| Mark { size, modified };
     let source = mark(10, 1_000_000);
     assert!(needed(source, None, None) && needed(source, Some(source), None) && needed(source, Some(source), Some(mark(9, 2_000_000))));
-    assert!(!needed(source, Some(source), Some(mark(10, 0))), "un cloud qui perd les dates ne fait pas tout recopier");
+    assert!(!needed(source, Some(source), Some(mark(10, 0))), "a cloud that loses dates does not cause everything to be copied again");
     assert!(needed(source, Some(mark(10, 999_000)), Some(mark(10, 2_000_000))));
     assert!(!needed(source, None, Some(mark(10, 998_500))) && needed(source, None, Some(mark(10, 990_000))));
   }
@@ -952,11 +952,11 @@ mod tests {
     assert!(!state.stale(Path::new(r"W:\Immich"), "2027-01-07 03:31:00"));
     assert!(state.stale(Path::new(r"W:\Immich"), "2027-01-08 03:30:00") && state.stale(Path::new(r"X:\Immich"), "2027-01-02 03:30:00"));
     assert!(State::default().stale(Path::new(""), "2027-01-02 03:30:00"));
-    // L'horloge avançait de plusieurs années, puis a été remise à l'heure.
+    // The clock was several years ahead, then was set right.
     assert!(state.stale(Path::new(r"W:\Immich"), "2025-06-01 03:30:00"));
   }
 
-  /// Une sauvegarde telle que le programme les écrit, datée du jour donné.
+  /// A backup as the program writes them, dated on the given day.
   fn backup_of(folder: &Path, day: u32, dump: &str) -> String {
     let name = format!("2026-01-{day:02}_033000_quotidienne");
     let path = folder.join(&name);
@@ -973,12 +973,12 @@ mod tests {
 
   #[test]
   fn a_link_to_the_data_is_refused_and_the_original_survives() {
-    let bench = Bench::new("jonction");
+    let bench = Bench::new("junction");
     let (media, cloud) = (bench.layout.dir(MEDIA), bench.root.join("cloud"));
     link(&cloud.join(MEDIA), &media);
     assert!(bench.copy(true).2.unwrap().contains("mène au dossier des données"));
     fs::remove_dir(cloud.join(MEDIA)).unwrap();
-    // Plus bas, ou par un lien physique : la copie n'écrit jamais par-dessus.
+    // Further down, or through a hard link: the copy never writes over it.
     fs::create_dir_all(cloud.join("media/upload")).unwrap();
     link(&cloud.join("media/upload/camille"), &media.join("upload/camille"));
     fs::create_dir_all(cloud.join("media/library/camille/2026")).unwrap();
@@ -987,54 +987,54 @@ mod tests {
     assert!(failed > 0 && error.unwrap().contains("lien vers un autre endroit"));
     fs::write(bench.layout.dir("config").join("copie.liste"), format!("1 {}\n1 1 library/camille/2026/vidéo.mp4\n", cloud.display())).unwrap();
     bench.copy(true);
-    assert_eq!(fs::read_to_string(media.join("upload/camille/ab/été.rw2")).unwrap(), "photo brute");
+    assert_eq!(fs::read_to_string(media.join("upload/camille/ab/été.rw2")).unwrap(), "raw photo");
     assert_eq!(fs::read_to_string(media.join("library/camille/2026/vidéo.mp4")).unwrap(), "vidéo");
   }
 
   #[test]
   fn nothing_is_written_through_a_link_even_by_an_ordinary_copy() {
-    let bench = Bench::new("jonction-album");
-    bench.photo("library/a/p.jpg", "celle de A");
-    bench.photo("library/b/p.jpg", "celle de B, à garder");
+    let bench = Bench::new("junction-album");
+    bench.photo("library/a/p.jpg", "A's");
+    bench.photo("library/b/p.jpg", "B's, to keep");
     bench.copy(true);
-    // L'album A de la copie mène maintenant à l'album B d'ici, puis celui de B à un dossier étranger.
-    let strange = bench.root.join("ailleurs");
+    // Album A of the copy now leads to album B from here, then B's to a foreign folder.
+    let strange = bench.root.join("elsewhere");
     fs::create_dir(&strange).unwrap();
-    fs::write(strange.join("p.jpg"), "à quelqu'un d'autre").unwrap();
+    fs::write(strange.join("p.jpg"), "someone else's").unwrap();
     for (album, goal) in [("library/a", bench.layout.dir(MEDIA).join("library/b")), ("library/b", strange.clone())] {
       fs::remove_dir_all(bench.there(album)).unwrap();
       link(&bench.there(album), &goal);
     }
-    bench.photo("library/a/p.jpg", "celle de A, retouchée");
+    bench.photo("library/a/p.jpg", "A's, edited");
     bench.photo("library/a/neuve.jpg", "neuve");
     for complete in [false, true, false] {
       let (_, failed, error) = bench.copy(complete);
       assert!(failed > 0 && error.unwrap().contains("lien vers un autre endroit"), "{complete}");
     }
-    assert_eq!(fs::read_to_string(bench.layout.dir(MEDIA).join("library/b/p.jpg")).unwrap(), "celle de B, à garder");
+    assert_eq!(fs::read_to_string(bench.layout.dir(MEDIA).join("library/b/p.jpg")).unwrap(), "B's, to keep");
     assert!(!bench.layout.dir(MEDIA).join("library/b/neuve.jpg").exists());
-    assert_eq!(fs::read_to_string(strange.join("p.jpg")).unwrap(), "à quelqu'un d'autre");
+    assert_eq!(fs::read_to_string(strange.join("p.jpg")).unwrap(), "someone else's");
   }
 
   #[test]
   fn no_name_of_a_file_makes_it_ours() {
-    let bench = Bench::new("noms-proches");
+    let bench = Bench::new("close-names");
     let photo = "upload/camille/ab/plage.jpg";
-    // Des noms qui ressemblent à ceux de nos provisoires, ici et là-bas.
-    bench.photo("upload/camille/ab/.iwe-copie", "une vraie photo");
-    bench.photo("upload/camille/ab/.iwe-00.nouveau", "une autre");
+    // Names that look like those of our temporary files, here and in the copy.
+    bench.photo("upload/camille/ab/.iwe-copie", "a real photo");
+    bench.photo("upload/camille/ab/.iwe-00.nouveau", "another");
     bench.copy(false);
     fs::hard_link(bench.layout.dir(MEDIA).join(photo), bench.there("upload/camille/ab/.iwe-01.nouveau")).unwrap();
-    bench.photo("upload/camille/ab/été.rw2", "retouchée");
+    bench.photo("upload/camille/ab/été.rw2", "edited");
     assert_eq!(bench.copy(false), (1, 0, None));
-    assert_eq!(fs::read_to_string(bench.there("upload/camille/ab/.iwe-copie")).unwrap(), "une vraie photo");
-    assert_eq!(fs::read_to_string(bench.there("upload/camille/ab/.iwe-00.nouveau")).unwrap(), "une autre");
+    assert_eq!(fs::read_to_string(bench.there("upload/camille/ab/.iwe-copie")).unwrap(), "a real photo");
+    assert_eq!(fs::read_to_string(bench.there("upload/camille/ab/.iwe-00.nouveau")).unwrap(), "another");
     assert_eq!(fs::read_to_string(bench.layout.dir(MEDIA).join(photo)).unwrap(), "photo");
   }
 
   #[test]
   fn a_read_only_copy_is_respected_and_told() {
-    let bench = Bench::new("lecture-seule");
+    let bench = Bench::new("read-only");
     bench.copy(false);
     let (photo, there) = ("upload/camille/ab/plage.jpg", bench.there("upload/camille/ab/plage.jpg"));
     let protect = |on| {
@@ -1043,16 +1043,16 @@ mod tests {
       fs::set_permissions(&there, permissions).unwrap();
     };
     protect(true);
-    bench.photo(photo, "photo retouchée");
+    bench.photo(photo, "photo edited");
     assert!(bench.copy(false).2.unwrap().contains("lecture seule"));
     assert_eq!(fs::read_to_string(&there).unwrap(), "photo");
     protect(false);
     assert_eq!(bench.copy(false), (1, 0, None));
-    // À taille égale et à une seconde près, seule la liste sait que la photo a changé : un refus ne l'efface pas.
+    // With the same size and within a second, only the list knows that the photo changed: a refusal does not erase it.
     let here = bench.layout.dir(MEDIA).join(photo);
     let date = fs::metadata(&here).unwrap().modified().unwrap() + Duration::from_secs(1);
-    fs::write(&here, "PHOTO RETOUCHÉE").unwrap();
-    fs::write(&here, "PHOTO retouchée").unwrap();
+    fs::write(&here, "PHOTO EDITED").unwrap();
+    fs::write(&here, "PHOTO edited").unwrap();
     File::options().write(true).open(&here).unwrap().set_modified(date).unwrap();
     protect(true);
     for complete in [false, true] {
@@ -1060,17 +1060,17 @@ mod tests {
     }
     protect(false);
     assert_eq!(bench.copy(false), (1, 0, None));
-    assert_eq!(fs::read_to_string(&there).unwrap(), "PHOTO retouchée");
+    assert_eq!(fs::read_to_string(&there).unwrap(), "PHOTO edited");
   }
 
-  /// Le contenu d'un petit fichier, ou la taille d'un gros.
+  /// The content of a small file, or the size of a large one.
   fn text(path: &Path) -> String {
     let size = fs::metadata(path).unwrap().len();
     if size > 1000 { format!("{size} octets") } else { fs::read_to_string(path).unwrap() }
   }
 
-  /// Fait `change` dès que le fichier commence à s'écrire là-bas. La liste d'un dossier montre vide un fichier encore ouvert :
-  /// chacun est interrogé.
+  /// Makes `change` as soon as the file starts being written there. The list of a folder shows a file still open as empty:
+  /// each one is asked.
   fn during(folder: PathBuf, change: impl FnOnce() + Send + 'static) -> std::thread::JoinHandle<()> {
     let count = move || fs::read_dir(&folder).map_or(0, |entries| entries.flatten().filter(|entry| fs::metadata(entry.path()).is_ok_and(|data| data.len() > 0)).count());
     let before = count();
@@ -1084,27 +1084,27 @@ mod tests {
 
   #[test]
   fn a_file_that_changes_during_its_copy_is_done_again() {
-    let bench = Bench::new("mouvant");
+    let bench = Bench::new("moving");
     let (video, big) = ("library/camille/2026/vidéo.mp4", 256_u64 << 20);
     let here = bench.layout.dir(MEDIA).join(video);
     bench.copy(false);
     let resize = |size| File::options().write(true).open(&here).unwrap().set_len(size).unwrap();
     resize(big);
-    // Réduit pendant sa copie : l'ancien reste, et le fichier est repris à la fin.
+    // Shrunk while being copied: the old one stays, and the file is taken up at the end.
     let path = here.clone();
     let hand = during(bench.there("library/camille/2026"), move || fs::write(path, "courte").unwrap());
     let report = copy(&bench.layout, &bench.settings, false, &mut |_| {});
     hand.join().unwrap();
-    assert!(report.bytes > 6, "le premier essai n'a pas été interrompu");
+    assert!(report.bytes > 6, "the first try was not interrupted");
     assert_eq!((report.files, report.failed, report.error), (1, 0, None));
     assert_eq!(text(&bench.there(video)), "courte");
     assert_eq!(fs::read_dir(bench.there("library/camille/2026")).unwrap().count(), 1);
     assert_eq!(bench.copy(false), (0, 0, None));
 
-    // Il change sans cesse : il manque, et l'utilisateur le sait.
+    // It keeps changing: it is missing, and the user knows it.
     let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     resize(big);
-    // Ouvert une fois pour toutes : à chaque fermeture, l'antivirus relirait le fichier entier.
+    // Opened once and for all: at each closing, the antivirus would read the whole file again.
     let (growing, over) = (File::options().write(true).open(&here).unwrap(), stop.clone());
     let hand = std::thread::spawn(move || {
       for size in big.. {
@@ -1112,7 +1112,7 @@ mod tests {
           break;
         }
         growing.set_len(size).unwrap();
-        // La lecture du même fichier doit pouvoir avancer.
+        // Reading the same file must be able to go on.
         std::thread::sleep(Duration::from_millis(2));
       }
     });
@@ -1125,15 +1125,15 @@ mod tests {
 
   #[test]
   fn a_link_that_appears_while_the_copy_waits_is_seen() {
-    let bench = Bench::new("jonction-reprise");
+    let bench = Bench::new("junction-resume");
     bench.photo("library/a/p.jpg", "");
-    bench.photo("library/b/p.jpg", "celle de B, à garder");
+    bench.photo("library/b/p.jpg", "B's, to keep");
     let media = bench.layout.dir(MEDIA);
     let here = media.join("library/a/p.jpg");
     File::options().write(true).open(&here).unwrap().set_len(256 << 20).unwrap();
     let path = here.clone();
     let hand = during(bench.there("library/a"), move || fs::write(path, "courte").unwrap());
-    // La photo a changé : elle attend d'être reprise. Son dossier, là-bas, devient alors un lien vers l'album B d'ici.
+    // The photo has changed: it waits to be taken up. Its folder, in the copy, then becomes a link to album B from here.
     let (album, goal, mut linked) = (bench.there("library/a"), media.join("library/b"), false);
     let report = copy(&bench.layout, &bench.settings, false, &mut |_| {
       if !linked && fs::metadata(&here).is_ok_and(|data| data.len() < 10) && fs::remove_dir(&album).is_ok() {
@@ -1143,58 +1143,58 @@ mod tests {
     });
     hand.join().unwrap();
     assert!(linked && report.failed == 1 && report.error.unwrap().contains("lien vers un autre endroit"));
-    assert_eq!(fs::read_to_string(media.join("library/b/p.jpg")).unwrap(), "celle de B, à garder");
+    assert_eq!(fs::read_to_string(media.join("library/b/p.jpg")).unwrap(), "B's, to keep");
   }
 
   #[test]
   fn two_cuts_in_a_row_lose_no_version() {
-    let bench = Bench::new("deux-coupures");
+    let bench = Bench::new("two-cuts");
     bench.copy(false);
     let photo = "upload/camille/ab/plage.jpg";
     let old = bench.there("upload/camille/ab/.iwe-000000000000000000000000.ancien");
-    // Première coupure : l'ancienne est à l'abri, et la nouvelle pas encore en place.
+    // First cut: the old one is safe, and the new one not yet in place.
     fs::rename(bench.there(photo), &old).unwrap();
     let note = serde_json::json!({ "files": [{ "to": bench.there(photo), "new": old.with_extension("nouveau"), "old": old }] });
     json::save(&bench.layout.dir("config").join("copie.encours"), &note).unwrap();
-    bench.photo(photo, "photo retouchée");
+    bench.photo(photo, "photo edited");
     let held = fs::OpenOptions::new().read(true).share_mode(3).open(&old).unwrap();
     assert!(bench.copy(true).2.unwrap().contains("attend encore"));
     assert!(!bench.there(photo).exists() && fs::read_to_string(&old).unwrap() == "photo");
-    // La photo a quitté Immich entre-temps : ce qui attend se dit quand même.
+    // The photo has left Immich in the meantime: what is waiting is still said.
     let here = bench.layout.dir(MEDIA).join(photo);
     fs::remove_file(&here).unwrap();
     assert!(bench.copy(false).2.unwrap().contains(".ancien"));
-    bench.photo(photo, "photo retouchée");
+    bench.photo(photo, "photo edited");
     drop(held);
     assert_eq!(bench.copy(false), (1, 0, None));
-    assert_eq!((fs::read_to_string(bench.there(photo)).unwrap().as_str(), old.exists()), ("photo retouchée", false));
+    assert_eq!((fs::read_to_string(bench.there(photo)).unwrap().as_str(), old.exists()), ("photo edited", false));
   }
 
   #[test]
   fn an_interrupted_replacement_leaves_the_previous_copy() {
-    let mut bench = Bench::new("coupure");
+    let mut bench = Bench::new("cut");
     bench.copy(false);
     let photo = "upload/camille/ab/plage.jpg";
-    bench.photo(photo, "photo retouchée");
-    // Le disque est déclaré plein : la copie attend, et l'hôte peut l'arrêter à cet instant.
+    bench.photo(photo, "photo edited");
+    // The drive is declared full: the copy waits, and the host can stop it at that moment.
     bench.settings.limits.min_disk_mb = u64::MAX;
     let seen = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-      copy(&bench.layout, &bench.settings, false, &mut |_| panic!("arrêt"));
+      copy(&bench.layout, &bench.settings, false, &mut |_| panic!("stop"));
     }));
     assert!(seen.is_err());
     assert_eq!(fs::read_to_string(bench.there(photo)).unwrap(), "photo");
     bench.settings.limits.min_disk_mb = 0;
     assert_eq!(bench.copy(false), (1, 0, None));
-    assert_eq!(fs::read_to_string(bench.there(photo)).unwrap(), "photo retouchée");
+    assert_eq!(fs::read_to_string(bench.there(photo)).unwrap(), "photo edited");
     assert_eq!(fs::read_dir(bench.there("upload/camille/ab")).unwrap().count(), 2);
   }
 
   #[test]
   fn a_replacement_that_fails_leaves_the_previous_copy() {
-    let bench = Bench::new("refus");
+    let bench = Bench::new("refusal");
     bench.copy(false);
     let photo = "upload/camille/ab/plage.jpg";
-    bench.photo(photo, "photo retouchée");
+    bench.photo(photo, "photo edited");
     let held = fs::OpenOptions::new().read(true).share_mode(1).open(bench.there(photo)).unwrap();
     assert_eq!(bench.copy(false).1, 1);
     drop(held);
@@ -1205,19 +1205,19 @@ mod tests {
 
   #[test]
   fn a_backup_arrives_whole_or_drives_nothing_away() {
-    let mut bench = Bench::new("sauvegardes");
+    let mut bench = Bench::new("backups");
     bench.settings.backup.keep = 1;
     let (here, there) = bench.backups();
-    let old = backup_of(&there, 1, "ancienne et saine");
+    let old = backup_of(&there, 1, "old and healthy");
     let new = backup_of(&here, 2, "nouvelle");
     let sound = |name: &str| backup::verify(&there, name).is_ok();
 
-    // Abîmée ici : elle ne part pas, et l'ancienne reste.
+    // Damaged here: it does not leave, and the old one stays.
     fs::write(here.join(&new).join("base.dump"), "nouv").unwrap();
     assert!(bench.copy(false).2.unwrap().contains("abîmée"));
     assert!(sound(&old) && !there.join(&new).exists());
 
-    // Incomplète là-bas : elle est refaite. L'ancienne part la semaine venue, une fois la nouvelle relue.
+    // Incomplete there: it is made again. The old one goes the next week, once the new one has been read.
     fs::write(here.join(&new).join("base.dump"), "nouvelle").unwrap();
     backup_of(&there, 2, "nouvelle");
     fs::write(there.join(&new).join("base.dump"), "nouv").unwrap();
@@ -1226,7 +1226,7 @@ mod tests {
     assert_eq!(bench.copy(true).2, None);
     assert!(sound(&new) && !there.join(&old).exists());
 
-    // Même taille, autre contenu : vu à la relecture complète.
+    // Same size, other content: seen at the complete reading.
     fs::write(there.join(&new).join("base.dump"), "NOUVELLE").unwrap();
     assert_eq!(bench.copy(false), (0, 0, None));
     assert!(!sound(&new));
@@ -1236,30 +1236,30 @@ mod tests {
 
   #[test]
   fn the_last_sound_backup_there_outlives_damaged_ones() {
-    let mut bench = Bench::new("derniere-saine");
+    let mut bench = Bench::new("last-healthy");
     bench.settings.backup.keep = 1;
     let (here, there) = bench.backups();
-    let names = [(1, "saine"), (5, "abîmée")].map(|(day, dump)| backup_of(&there, day, dump));
-    fs::write(there.join(&names[1]).join("base.dump"), "ABîMéE").unwrap();
+    let names = [(1, "healthy"), (5, "damaged")].map(|(day, dump)| backup_of(&there, day, dump));
+    fs::write(there.join(&names[1]).join("base.dump"), "DAMAGED").unwrap();
     let sound = |name: &str| backup::verify(&there, name).is_ok();
-    // Rien ici pour prendre la relève : rien ne s'efface là-bas, et l'abîmée est signalée.
+    // Nothing here to take over: nothing is erased there, and the damaged one is reported.
     let (files, failed, error) = bench.copy(true);
     assert!((files, failed) == (3, 1) && error.unwrap().contains("abîmée"));
     assert!(sound(&names[0]) && there.join(&names[1]).exists());
-    // La nôtre est plus ancienne que l'abîmée : elle arrive, reste, et l'abîmée est signalée.
-    let ours = backup_of(&here, 3, "la nôtre");
+    // Ours is older than the damaged one: it arrives, stays, and the damaged one is reported.
+    let ours = backup_of(&here, 3, "ours one");
     let (_, failed, error) = bench.copy(true);
     assert!(failed == 1 && error.unwrap().contains("abîmée"));
     assert!(sound(&ours) && there.join(&names[1]).exists());
-    // Celle qui s'abîme là-bas alors qu'elle est encore ici est refaite.
+    // The one that gets damaged there while still here is made again.
     fs::remove_dir_all(there.join(&names[1])).unwrap();
     backup_of(&there, 2, "ancienne");
-    fs::write(there.join(&ours).join("base.dump"), "LA NôTRE").unwrap();
+    fs::write(there.join(&ours).join("base.dump"), "OURS ONE").unwrap();
     assert_eq!(bench.copy(true).2, None);
     assert!(sound(&ours));
   }
 
-  /// Une grosse sauvegarde vide, dont la copie dure plus longtemps qu'un autre fil ne met à réagir.
+  /// A large empty backup, whose copy lasts longer than another thread takes to react.
   fn big_backup_of(folder: &Path, day: u32) -> String {
     let name = backup_of(folder, day, "");
     let (dump, bill) = (folder.join(&name).join(backup::DUMP), folder.join(&name).join(backup::MANIFEST));
@@ -1275,12 +1275,12 @@ mod tests {
   #[test]
   fn what_is_damaged_after_it_arrived_is_told_and_drives_nothing_away() {
     for cut in [true, false] {
-      let mut bench = Bench::new(if cut { "arrivee-coupee" } else { "arrivee-sans-bordereau" });
+      let mut bench = Bench::new(if cut { "arrival-cut" } else { "arrival-no-manifest" });
       bench.settings.backup.keep = 1;
       let (here, there) = bench.backups();
-      let old = backup_of(&there, 1, "ancienne et saine");
-      let (second, newest) = (big_backup_of(&here, 2), backup_of(&here, 3, "la dernière"));
-      // La dernière est déjà arrivée quand la suivante part : elle s'abîme à cet instant.
+      let old = backup_of(&there, 1, "old and healthy");
+      let (second, newest) = (big_backup_of(&here, 2), backup_of(&here, 3, "the last one"));
+      // The last one has already arrived when the next one leaves: it gets damaged at that moment.
       let arrived = there.join(&newest);
       let hand = during(there.join(&second), move || {
         if cut { fs::write(arrived.join("base.dump"), "x").unwrap() } else { fs::remove_file(arrived.join(backup::MANIFEST)).unwrap() }
@@ -1294,23 +1294,23 @@ mod tests {
 
   #[test]
   fn a_folder_already_there_is_never_filled() {
-    let bench = Bench::new("dossier-pris");
+    let bench = Bench::new("folder-taken");
     let (here, there) = bench.backups();
-    let name = backup_of(&here, 1, "la nôtre");
-    // Le même nom pour Windows, une autre sauvegarde.
-    let other = backup_of(&there, 1, "à une autre machine");
+    let name = backup_of(&here, 1, "ours one");
+    // The same name for Windows, another backup.
+    let other = backup_of(&there, 1, "another computer's");
     let shouting = there.join(name.to_uppercase());
     fs::rename(there.join(&other), &shouting).unwrap();
     assert!(bench.copy(true).2.unwrap().contains("porte déjà ce nom"));
-    assert_eq!(fs::read_to_string(shouting.join("base.dump")).unwrap(), "à une autre machine");
-    // Sans bordereau, rien ne dit à qui elle est.
+    assert_eq!(fs::read_to_string(shouting.join("base.dump")).unwrap(), "another computer's");
+    // Without a manifest, nothing says whose it is.
     fs::remove_file(shouting.join(backup::MANIFEST)).unwrap();
     for complete in [false, true] {
       let (_, failed, error) = bench.copy(complete);
       assert!(failed == 1 && error.unwrap().contains("bordereau absent"));
     }
-    assert_eq!(fs::read_to_string(shouting.join("base.dump")).unwrap(), "à une autre machine");
-    // La nôtre, renommée en majuscules : c'est toujours elle.
+    assert_eq!(fs::read_to_string(shouting.join("base.dump")).unwrap(), "another computer's");
+    // Ours, renamed in capitals: it is still the same one.
     fs::remove_dir_all(&shouting).unwrap();
     assert_eq!(bench.copy(false).2, None);
     fs::rename(there.join(&name), &shouting).unwrap();
@@ -1319,15 +1319,15 @@ mod tests {
 
   #[test]
   fn a_backup_cut_on_its_way_starts_again() {
-    let mut bench = Bench::new("sauvegarde-coupee");
+    let mut bench = Bench::new("backup-cut");
     let (here, there) = bench.backups();
     let name = big_backup_of(&here, 1);
     bench.copy(false);
     fs::remove_dir_all(there.join(&name)).unwrap();
-    // Le disque est déclaré plein : la copie attend, et l'hôte l'arrête à cet instant.
+    // The drive is declared full: the copy waits, and the host stops it at that moment.
     bench.settings.limits.min_disk_mb = u64::MAX;
     let seen = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-      copy(&bench.layout, &bench.settings, false, &mut |_| panic!("arrêt"));
+      copy(&bench.layout, &bench.settings, false, &mut |_| panic!("stop"));
     }));
     assert!(seen.is_err() && there.join(&name).exists());
     bench.settings.limits.min_disk_mb = 0;
@@ -1337,22 +1337,22 @@ mod tests {
 
   #[test]
   fn the_newest_backup_is_read_again_even_behind_one_of_the_future() {
-    let bench = Bench::new("avenir");
+    let bench = Bench::new("future");
     let (here, there) = bench.backups();
-    let [name, future] = [1, 2].map(|day| backup_of(&here, day, "la nôtre"));
+    let [name, future] = [1, 2].map(|day| backup_of(&here, day, "ours one"));
     let bill = here.join(&future).join(backup::MANIFEST);
     let mut manifest: serde_json::Value = json::load(&bill).unwrap().unwrap();
     manifest["created"] = "2099-01-01 03:30:00".into();
     json::save(&bill, &manifest).unwrap();
     bench.copy(false);
-    fs::write(there.join(&name).join("base.dump"), "LA NôTRE").unwrap();
+    fs::write(there.join(&name).join("base.dump"), "OURS ONE").unwrap();
     assert_eq!(bench.copy(true).2, None);
     assert!(backup::verify(&there, &name).is_ok());
   }
 
   #[test]
   fn nothing_is_erased_before_every_repair_has_succeeded() {
-    let mut bench = Bench::new("reparation");
+    let mut bench = Bench::new("repair");
     bench.settings.backup.keep = 2;
     let (here, there) = bench.backups();
     for day in 1..=4 {
@@ -1361,12 +1361,12 @@ mod tests {
     let [damaged, _] = [3, 4].map(|day| backup_of(&here, day, "saine"));
     let (old, dump) = (there.join("2026-01-01_033000_quotidienne"), there.join(&damaged).join(backup::DUMP));
     fs::write(&dump, "ABIME").unwrap();
-    // Le fichier à réparer est tenu : rien ne part.
+    // The file to repair is held: nothing leaves.
     let held = fs::OpenOptions::new().read(true).share_mode(1).open(&dump).unwrap();
     assert_eq!(bench.copy(true).1, 1);
     assert!(old.join(backup::DUMP).exists());
     drop(held);
-    // Sa source disparaît d'ici pendant la copie des photos : elle ne sera pas réparée, et cela se dit.
+    // Its source disappears from here while the photos are copied: it will not be repaired, and this is said.
     let big = bench.layout.dir(MEDIA).join("library/camille/2026/vidéo.mp4");
     File::options().write(true).open(&big).unwrap().set_len(256 << 20).unwrap();
     let source = here.join(&damaged);
@@ -1375,7 +1375,7 @@ mod tests {
     hand.join().unwrap();
     assert!(failed == 1 && error.as_ref().is_some_and(|error| error.contains("effacée pendant la copie")), "{failed} {error:?}");
     assert!(old.join(backup::DUMP).exists());
-    // Réparée, elle compte de nouveau : les deux plus anciennes partent.
+    // Repaired, it counts again: the two oldest ones go.
     backup_of(&here, 3, "saine");
     assert_eq!(bench.copy(true).2, None);
     bench.copy(true);
@@ -1385,10 +1385,10 @@ mod tests {
 
   #[test]
   fn the_last_backup_there_must_be_whole_even_if_it_is_no_longer_here() {
-    let bench = Bench::new("derniere-la-bas");
+    let bench = Bench::new("last-there");
     let (here, there) = bench.backups();
-    let last = there.join(backup_of(&there, 5, "la dernière")).join(backup::DUMP);
-    backup_of(&here, 2, "la nôtre");
+    let last = there.join(backup_of(&there, 5, "the last one")).join(backup::DUMP);
+    backup_of(&here, 2, "ours one");
     for cut in [true, false] {
       if cut { fs::write(&last, "x").unwrap() } else { fs::remove_file(&last).unwrap() }
       for complete in [false, true] {
@@ -1400,13 +1400,13 @@ mod tests {
 
   #[test]
   fn a_rebuilding_cut_short_starts_again() {
-    let mut bench = Bench::new("reconstruction");
+    let mut bench = Bench::new("rebuild");
     bench.copy(false);
     fs::remove_dir_all(bench.there("")).unwrap();
-    // Le dossier a disparu de là-bas. Sa reconstruction est coupée avant la fin.
+    // The folder has disappeared from the copy. Its rebuilding is cut before the end.
     bench.settings.limits.min_disk_mb = u64::MAX;
     let seen = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-      copy(&bench.layout, &bench.settings, false, &mut |_| panic!("arrêt"));
+      copy(&bench.layout, &bench.settings, false, &mut |_| panic!("stop"));
     }));
     assert!(seen.is_err());
     bench.settings.limits.min_disk_mb = 0;
@@ -1417,7 +1417,7 @@ mod tests {
 
   #[test]
   fn what_could_not_be_repaired_is_tried_again_the_next_day() {
-    let bench = Bench::new("reprise");
+    let bench = Bench::new("resume");
     bench.copy(false);
     let photo = bench.there("upload/camille/ab/plage.jpg");
     fs::write(&photo, "ph").unwrap();
@@ -1427,10 +1427,10 @@ mod tests {
     drop(held);
     assert_eq!(bench.copy(false), (1, 0, None));
     assert_eq!(fs::read_to_string(&photo).unwrap(), "photo");
-    // Un dossier entier n'a pas pu être relu : la relecture reste à faire.
-    let (album, aside) = (bench.there("upload/camille/ab"), bench.root.join("à côté"));
+    // A whole folder could not be read again: the reading is still to be done.
+    let (album, aside) = (bench.there("upload/camille/ab"), bench.root.join("aside"));
     fs::rename(&album, &aside).unwrap();
-    fs::write(&album, "un fichier à la place du dossier").unwrap();
+    fs::write(&album, "a file in place of the folder").unwrap();
     assert_eq!(bench.copy(true).1, 1);
     fs::remove_file(&album).unwrap();
     assert_eq!(bench.copy(false), (2, 0, None));
@@ -1438,21 +1438,21 @@ mod tests {
 
   #[test]
   fn a_line_cut_short_does_not_swallow_the_next_one() {
-    let bench = Bench::new("ligne-coupee");
+    let bench = Bench::new("line-cut");
     bench.copy(false);
     let (list, cloud) = (bench.layout.dir("config").join("copie.liste"), bench.root.join("cloud"));
     let text = fs::read_to_string(&list).unwrap();
     fs::write(&list, &text[..text.len() - 5]).unwrap();
     Ledger::open(&bench.layout, &cloud).unwrap().reread().unwrap();
     assert!(Ledger::open(&bench.layout, &cloud).unwrap().unfinished);
-    // Une coupure de courant peut aussi laisser des zéros.
+    // A power cut can also leave zeros.
     fs::write(&list, format!("{text}\0\0\0\0")).unwrap();
     assert!(Ledger::open(&bench.layout, &cloud).unwrap().unfinished);
   }
 
   #[test]
   fn an_unreadable_list_is_not_an_empty_one() {
-    let bench = Bench::new("liste-tenue");
+    let bench = Bench::new("list-held");
     bench.copy(false);
     let list = bench.layout.dir("config").join("copie.liste");
     let before = fs::read_to_string(&list).unwrap();
@@ -1464,15 +1464,15 @@ mod tests {
 
   #[test]
   fn the_chosen_folder_leads_to_the_same_place_until_the_end() {
-    let bench = Bench::new("racine");
+    let bench = Bench::new("root");
     let (media, cloud) = (bench.layout.dir(MEDIA), bench.root.join("cloud"));
     bench.photo("z/p.jpg", "");
-    bench.photo("album/media/z/p.jpg", "un original, à garder");
+    bench.photo("album/media/z/p.jpg", "an original, to keep");
     let here = media.join("z/p.jpg");
     File::options().write(true).open(&here).unwrap().set_len(256 << 20).unwrap();
     let path = here.clone();
     let hand = during(bench.there("z"), move || fs::write(path, "courte").unwrap());
-    // La photo attend d'être reprise. Le dossier de la copie devient alors un lien vers un album d'ici.
+    // The photo waits to be taken up. The copy folder then becomes a link to an album from here.
     let mut linked = false;
     let report = copy(&bench.layout, &bench.settings, false, &mut |_| {
       if !linked && fs::metadata(&here).is_ok_and(|data| data.len() < 10) && fs::rename(&cloud, bench.root.join("ancien")).is_ok() {
@@ -1482,16 +1482,16 @@ mod tests {
     });
     hand.join().unwrap();
     assert!(linked && report.failed > 0);
-    assert_eq!(fs::read_to_string(media.join("album/media/z/p.jpg")).unwrap(), "un original, à garder");
+    assert_eq!(fs::read_to_string(media.join("album/media/z/p.jpg")).unwrap(), "an original, to keep");
   }
 
   #[test]
   fn the_folder_checked_first_is_the_one_used_even_after_a_wait() {
-    let bench = Bench::new("racine-attente");
+    let bench = Bench::new("root-wait");
     let (media, cloud) = (bench.layout.dir(MEDIA), bench.root.join("cloud"));
     bench.photo("z/p.jpg", "remplacement");
-    bench.photo("album/media/z/p.jpg", "un original, à garder");
-    // La liste est tenue : la copie l'attend. Le dossier devient alors un lien vers un album d'ici.
+    bench.photo("album/media/z/p.jpg", "an original, to keep");
+    // The list is held: the copy waits for it. The folder then becomes a link to an album from here.
     let list = bench.layout.dir("config").join("copie.liste");
     fs::write(&list, format!("1 {}\n", cloud.display())).unwrap();
     let held = fs::OpenOptions::new().read(true).share_mode(0).open(&list).unwrap();
@@ -1508,12 +1508,12 @@ mod tests {
     let (files, failed, error) = bench.copy(true);
     hand.join().unwrap();
     assert!(files == 0 && failed > 0 && error.as_ref().is_some_and(|error| error.contains("lien vers un autre endroit")), "{files} {error:?}");
-    assert_eq!(fs::read_to_string(media.join("album/media/z/p.jpg")).unwrap(), "un original, à garder");
+    assert_eq!(fs::read_to_string(media.join("album/media/z/p.jpg")).unwrap(), "an original, to keep");
   }
 
   #[test]
   fn a_cloud_unplugged_during_the_copy_is_said_to_be_missing() {
-    let bench = Bench::new("debranche");
+    let bench = Bench::new("unplugged");
     bench.photo("z/p.jpg", "");
     let here = bench.layout.dir(MEDIA).join("z/p.jpg");
     File::options().write(true).open(&here).unwrap().set_len(256 << 20).unwrap();
@@ -1526,12 +1526,12 @@ mod tests {
     hand.join().unwrap();
     let error = report.error.unwrap();
     assert!(away && report.failed > 0 && !error.contains(&files::a_link().to_string()), "{error}");
-    assert!(!cloud.exists(), "il ne se recrée pas sur le disque");
+    assert!(!cloud.exists(), "it is not created again on the drive");
   }
 
   #[test]
   fn only_one_copy_runs_at_a_time() {
-    let bench = Bench::new("seule");
+    let bench = Bench::new("alone");
     let first = alone(&bench.layout).unwrap();
     assert!(bench.copy(false).2.unwrap().contains("se termine encore"));
     drop(first);
@@ -1540,28 +1540,28 @@ mod tests {
 
   #[test]
   fn a_backup_linked_elsewhere_is_neither_written_nor_erased() {
-    let mut bench = Bench::new("sauvegarde-liee");
+    let mut bench = Bench::new("backup-linked");
     bench.settings.backup.keep = 1;
     let (here, there) = bench.backups();
-    let [old, new] = [1, 2].map(|day| backup_of(&here, day, "la nôtre"));
+    let [old, new] = [1, 2].map(|day| backup_of(&here, day, "ours one"));
     fs::create_dir_all(&there).unwrap();
-    // Là-bas, l'ancienne mène à celle d'ici, et la nouvelle à un dossier étranger.
-    let strange = bench.root.join("ailleurs");
+    // There, the old one leads to the one from here, and the new one to a foreign folder.
+    let strange = bench.root.join("elsewhere");
     fs::create_dir(&strange).unwrap();
-    fs::write(strange.join("base.dump"), "à quelqu'un d'autre").unwrap();
+    fs::write(strange.join("base.dump"), "someone else's").unwrap();
     link(&there.join(&old), &here.join(&old));
     link(&there.join(&new), &strange);
     for complete in [false, true] {
       assert_eq!(bench.copy(complete).1, 2);
     }
     assert!(backup::verify(&here, &old).is_ok() && backup::verify(&here, &new).is_ok());
-    assert_eq!(fs::read_to_string(strange.join("base.dump")).unwrap(), "à quelqu'un d'autre");
+    assert_eq!(fs::read_to_string(strange.join("base.dump")).unwrap(), "someone else's");
     assert_eq!(fs::read_dir(&strange).unwrap().count(), 1);
   }
 
   #[test]
   fn a_backup_that_vanishes_during_the_copy_is_told_and_leaves_nothing() {
-    let bench = Bench::new("sauvegarde-effacee");
+    let bench = Bench::new("backup-erased");
     let (here, there) = bench.backups();
     let name = big_backup_of(&here, 1);
     let gone = here.join(&name);
@@ -1574,16 +1574,16 @@ mod tests {
 
   #[test]
   fn an_unreadable_manifest_is_told_and_its_backup_left_alone() {
-    let bench = Bench::new("bordereau");
+    let bench = Bench::new("manifest");
     let (here, there) = bench.backups();
-    let [one, two] = [1, 2].map(|day| backup_of(&here, day, "la nôtre"));
+    let [one, two] = [1, 2].map(|day| backup_of(&here, day, "ours one"));
     backup_of(&there, 1, "autre chose");
     fs::write(there.join(&one).join(backup::MANIFEST), "{").unwrap();
     let (_, failed, error) = bench.copy(false);
     assert!(failed == 1 && error.unwrap().contains("illisible"));
     assert_eq!(fs::read_to_string(there.join(&one).join("base.dump")).unwrap(), "autre chose");
     assert!(backup::verify(&there, &two).is_ok());
-    // Sans bordereau du tout, et en lecture seule.
+    // Without any manifest, and read-only.
     let dump = there.join(&one).join("base.dump");
     fs::remove_file(there.join(&one).join(backup::MANIFEST)).unwrap();
     let mut permissions = fs::metadata(&dump).unwrap().permissions();
@@ -1595,7 +1595,7 @@ mod tests {
     #[allow(clippy::permissions_set_readonly_false)]
     permissions.set_readonly(false);
     fs::set_permissions(&dump, permissions).unwrap();
-    // Ici aussi.
+    // Here too.
     fs::remove_dir_all(there.join(&one)).unwrap();
     fs::write(here.join(&one).join(backup::MANIFEST), "{").unwrap();
     assert!(bench.copy(false).2.unwrap().contains("illisible"));
@@ -1604,20 +1604,20 @@ mod tests {
 
   #[test]
   fn another_backup_of_the_same_name_is_kept_and_told() {
-    let bench = Bench::new("homonyme");
+    let bench = Bench::new("same-name");
     let there = bench.root.join("cloud").join(BACKUPS);
-    let name = backup_of(&there, 1, "celle d'une autre machine");
-    backup_of(&bench.layout.dir("backups"), 1, "la nôtre");
+    let name = backup_of(&there, 1, "another computer's");
+    backup_of(&bench.layout.dir("backups"), 1, "ours one");
     assert!(bench.copy(false).2.unwrap().contains("porte déjà ce nom"));
-    assert_eq!(fs::read_to_string(there.join(name).join("base.dump")).unwrap(), "celle d'une autre machine");
+    assert_eq!(fs::read_to_string(there.join(name).join("base.dump")).unwrap(), "another computer's");
   }
 
   #[test]
   fn what_should_be_there_and_is_not_is_told() {
-    let mut bench = Bench::new("absents");
+    let mut bench = Bench::new("missing");
     bench.settings.backup.folder = Some(bench.root.join("disque débranché"));
     let (files, failed, error) = bench.copy(false);
-    assert_eq!((files, failed), (3, 1), "les photos partent quand même");
+    assert_eq!((files, failed), (3, 1), "the photos go all the same");
     assert!(error.unwrap().contains("disque débranché"));
     bench.settings.backup.folder = None;
     link(&bench.layout.dir(MEDIA).join("library/ailleurs"), &bench.root.join("cloud"));
@@ -1629,8 +1629,8 @@ mod tests {
 
   #[test]
   fn two_names_close_to_each_other_are_two_files() {
-    let bench = Bench::new("noms");
-    // Le second est le signe du kelvin, que la mise en minuscules confond avec la lettre.
+    let bench = Bench::new("names");
+    // The second one is the Kelvin sign, which lower-casing confuses with the letter.
     bench.photo("upload/camille/K.jpg", "lettre");
     bench.photo("upload/camille/\u{212A}.jpg", "kelvin");
     assert_eq!(bench.copy(false), (5, 0, None));

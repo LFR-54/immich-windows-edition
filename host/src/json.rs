@@ -1,4 +1,4 @@
-//! Fichiers JSON écrits sans jamais laisser une version à moitié écrite.
+//! JSON files written without ever leaving a half-written version.
 
 use crate::files::patiently;
 use serde::{Serialize, de::DeserializeOwned};
@@ -33,16 +33,16 @@ pub fn save<T: Serialize>(path: &Path, value: &T) -> io::Result<()> {
   replace(path, &bytes)
 }
 
-/// Envoie une valeur et sa fin de ligne en une fois. Écrite directement dans un canal, elle partirait par bribes, à
-/// raison d'un appel système par nombre et par guillemet.
+/// Sends a value and its line ending in one go. Written directly to a pipe, it would leave in small pieces, with
+/// one system call per number and per quotation mark.
 pub fn write_line(mut target: impl Write, value: &Value) -> io::Result<()> {
   target.write_all(format!("{value}\n").as_bytes())
 }
 
-/// Remplace un fichier d'un seul geste : après une coupure, on trouve l'ancien ou le nouveau, jamais un mélange.
-/// Au retour, le nouveau est sur le disque.
+/// Replaces a file in a single step: after a cut, either the old one or the new one is there, never a mix.
+/// On return, the new one is on the drive.
 pub fn replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
-  // Le fichier provisoire porte toujours le même nom : une écriture à la fois.
+  // The temporary file always has the same name: one write at a time.
   static WRITING: Mutex<()> = Mutex::new(());
   let _writing = WRITING.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
   let temporary = path.with_extension("tmp");
@@ -54,7 +54,7 @@ pub fn replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
   patiently(|| {
     // SAFETY: both names are valid null-terminated strings.
     let moved = unsafe { MoveFileExW(&from, &to, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) };
-    // Le code Win32, seul reconnu par `io::Error`, occupe les seize bits du bas.
+    // The Win32 code, the only one `io::Error` recognizes, takes the sixteen low bits.
     moved.map_err(|error| io::Error::from_raw_os_error(error.code().0 & 0xffff))
   })
 }

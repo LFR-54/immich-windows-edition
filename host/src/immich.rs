@@ -1,4 +1,4 @@
-//! Processus Immich : variables d'environnement, ordres et événements (contrat décrit dans server/README.md).
+//! Immich processes: environment variables, commands and events (contract described in server/README.md).
 
 use crate::layout::{Layout, slashed};
 use crate::postgres::{DATABASE, ROLE};
@@ -10,20 +10,20 @@ use serde::Deserialize;
 use std::ffi::OsString;
 use std::path::PathBuf;
 
-/// Immich demande lui-même son redémarrage (réglages, maintenance).
+/// Immich itself asks to be restarted (settings, maintenance).
 pub const EXIT_RESTART: u32 = 7;
-/// Les traitements s'écartent pendant une maintenance.
+/// Background jobs step aside during maintenance.
 pub const EXIT_MAINTENANCE: u32 = 75;
 
-/// Début des lignes de sortie qui portent un événement.
+/// Start of the output lines that carry an event.
 pub const EVENT_MARK: &str = "@vitrine ";
-/// Archive de nos sources, posée à côté du site. Le second nom est celui des versions jusqu'à 4.0.1.3.
+/// Archive of our sources, placed next to the website. The second name is that of versions up to 4.0.1.3.
 const SOURCES: [&str; 2] = ["immich-windows-edition-sources.zip", "vitrine-sources.zip"];
 
 #[derive(Debug, Deserialize, PartialEq)]
 #[serde(tag = "event", rename_all = "lowercase")]
 pub enum Event {
-  /// Son code est chargé : il ouvre ses connexions. Jusque-là, il n'y a rien à refermer.
+  /// Its code is loaded: it opens its connections. Until then, there is nothing to close.
   Opening,
   Ready {
     #[serde(default)]
@@ -39,23 +39,23 @@ pub enum Event {
   Resume {
     pid: u32,
   },
-  /// Adresse qui ouvre la maintenance : gardée en mémoire, jamais écrite sur le disque.
+  /// Address that opens maintenance: kept in memory, never written to the drive.
   Maintenance {
     url: Option<String>,
   },
-  /// La base change de version : à ne pas interrompre sans raison.
+  /// The database changes version: not to be interrupted without a reason.
   Migration {
     active: bool,
   },
-  /// Quelqu'un regarde une vidéo convertie au vol, ou a fini.
+  /// Someone is watching a video converted on the fly, or has finished.
   Playback {
     active: bool,
   },
-  /// Réponse à la demande de retrouver les tâches perdues.
+  /// Answer to the request to find lost jobs.
   Requeued {
     error: Option<String>,
   },
-  /// Réponse à un changement de mot de passe : le compte concerné, et s'il peut maintenant servir à se connecter.
+  /// Answer to a password change: the account, and whether it can now be used to sign in.
   Password {
     email: Option<String>,
     #[serde(default)]
@@ -71,19 +71,19 @@ pub fn parse_event(line: &str) -> Option<Event> {
 }
 
 pub fn args(role: &str) -> Vec<OsString> {
-  // Relatifs au dossier `server`, qui est le dossier courant du processus.
+  // Relative to the `server` folder, which is the current folder of the process.
   ["--import", "./windows/preload.mjs", "./windows/launch.mjs", role].map(OsString::from).to_vec()
 }
 
-/// Où l'interface écoute.
+/// Where the web interface listens.
 #[derive(Clone, Copy)]
 pub struct Door {
   pub port: u16,
-  /// Ouverte au réseau local : à n'accorder qu'une fois l'administrateur créé.
+  /// Open to the local network: to be granted only once the administrator has been created.
   pub lan: bool,
 }
 
-/// `ml` : notre relais tient bien le port de l'IA ; sinon Immich confierait ses aperçus à un programme inconnu.
+/// `ml`: our relay does hold the AI port; otherwise Immich would hand its previews to an unknown program.
 pub fn env(layout: &Layout, settings: &Settings, secrets: &Secrets, role: &str, door: Door, ml: bool) -> Environment {
   let (postgres, ffmpeg) = (layout.part("postgres"), layout.part("ffmpeg"));
   let postgres = alias::plain(layout, &postgres, "postgres").unwrap_or(postgres).join("bin");
@@ -91,16 +91,16 @@ pub fn env(layout: &Layout, settings: &Settings, secrets: &Secrets, role: &str, 
   let mut env = environment(&layout.dir("tmp"), &folders);
   let api = role == "api";
   let host = if api && door.lan { "0.0.0.0" } else { "127.0.0.1" };
-  // Le tas de l'interface web est borné plus bas : elle ne traite jamais d'image.
+  // The heap of the web interface is bounded further down: it never processes images.
   let heap = if api { 384 } else { 768 };
-  // Code déjà compilé, livré avec la version. Sans lui, Node l'écrit à son premier arrêt, qui prend alors dix secondes.
+  // Code already compiled, shipped with the version. Without it, Node writes it at its first stop, which then takes ten seconds.
   let compiled = Some(layout.part("v8")).filter(|folder| folder.exists()).unwrap_or_else(|| layout.dir("tmp").join("v8"));
   for (name, value) in [
     ("NODE_OPTIONS", format!("--max-old-space-size={heap} --v8-pool-size=2")),
     ("NODE_COMPILE_CACHE", compiled.to_string_lossy().into_owned()),
     ("NODE_COMPILE_CACHE_PORTABLE", "1".into()),
-    // Une lecture sur un lecteur distant occupe un fil le temps du réseau : avec les quatre fils d'origine, quelques
-    // photos ouvertes en même temps feraient attendre toutes les vignettes.
+    // Reading on a remote drive holds a thread for as long as the network takes: with the four original threads, a few
+    // photos opened at the same time would make every thumbnail wait.
     ("UV_THREADPOOL_SIZE", "8".into()),
     ("IMMICH_HOST", host.into()),
     ("IMMICH_PORT", door.port.to_string()),
@@ -111,7 +111,7 @@ pub fn env(layout: &Layout, settings: &Settings, secrets: &Secrets, role: &str, 
     ("DB_USERNAME", ROLE.into()),
     ("DB_PASSWORD", secrets.database.clone()),
     ("DB_DATABASE_NAME", DATABASE.into()),
-    // Une connexion oisive retient environ 24 Mo côté PostgreSQL.
+    // An idle connection holds about 24 MB on the PostgreSQL side.
     ("PGIDLE_TIMEOUT", "30".into()),
     ("REDIS_PORT", settings.ports.valkey.to_string()),
     ("REDIS_PASSWORD", secrets.valkey.clone()),
@@ -120,21 +120,21 @@ pub fn env(layout: &Layout, settings: &Settings, secrets: &Secrets, role: &str, 
     ("FFPROBE_PATH", slashed(&ffmpeg.join("ffprobe.exe"))),
     ("PG_BIN", slashed(&postgres)),
     ("VITRINE_ML", u8::from(ml).to_string()),
-    // Le serveur coupe toute connexion venue d'ailleurs que de ces réseaux ou de cette machine.
+    // The server cuts any connection that comes from elsewhere than these networks or this computer.
     ("VITRINE_NEAR", firewall::near()),
     ("VITRINE_PUBLIC_URL", settings.web.public_url.trim_end_matches('/').into()),
-    // Ailleurs que sur ces lecteurs, le serveur lit au plus juste et ne modifie ni n'efface jamais un original.
+    // Anywhere but on these drives, the server reads as little as it can and never changes or erases an original.
     ("VITRINE_LOCAL_DRIVES", drives::local()),
   ] {
     env.insert(name.into(), value.into());
   }
-  // Facultatif, pour qui préfère figer la configuration d'Immich dans un fichier.
+  // Optional, for those who prefer to fix Immich's configuration in a file.
   let fixed = layout.dir("config").join("immich.json");
   if fixed.exists() {
     env.insert("IMMICH_CONFIG_FILE".into(), slashed(&fixed).into());
   }
-  // Immich est modifié : sa licence demande d'en offrir les sources à chaque visiteur. Sa page d'aide y conduit, et
-  // n'envoie plus aux auteurs d'Immich des pannes qui pourraient venir de nous.
+  // Immich is modified: its license asks to offer its sources to every visitor. Its help page leads there, and
+  // no longer sends Immich's authors failures that could come from us.
   let served = layout.part("build").join("www");
   if let Some(sources) = SOURCES.into_iter().find(|name| served.join(name).exists()) {
     env.insert("IMMICH_THIRD_PARTY_SOURCE_URL".into(), format!("/{sources}").into());
@@ -163,7 +163,7 @@ mod tests {
     let refused = Event::Password { email: None, login: false, error: Some("no-admin".into()) };
     assert_eq!(parse_event(r#"@vitrine {"event":"password","role":"api","error":"no-admin"}"#), Some(refused));
     let Some(Event::Queues { counts }) = parse_event(r#"@vitrine {"event":"queues","active":2,"waiting":5}"#) else {
-      panic!("événement non reconnu")
+      panic!("event not recognized")
     };
     assert_eq!((counts["active"].as_u64(), counts["waiting"].as_u64()), (Some(2), Some(5)));
     let url = Some("http://127.0.0.1:2283/maintenance?token=abc".to_owned());

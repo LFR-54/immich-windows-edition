@@ -1,4 +1,4 @@
-//! Ce que voient l'icône, le panneau et la ligne de commande.
+//! What the icon, the panel and the command line see.
 
 use crate::language::{Language, pick};
 use crate::machine::{Disk, Machine};
@@ -6,7 +6,7 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 use std::collections::VecDeque;
 
-/// Mesures gardées pour les graphiques du panneau : dix minutes, à raison d'une toutes les deux secondes.
+/// Measurements kept for the panel's graphs: ten minutes, one every two seconds.
 const HISTORY: usize = 300;
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug, Serialize)]
@@ -41,9 +41,9 @@ pub enum Reason {
   Schedule,
   Memory,
   Disk,
-  /// Quelqu'un regarde une vidéo convertie au vol.
+  /// Someone is watching a video converted on the fly.
   Playback,
-  /// Une nouvelle version fait ses preuves.
+  /// A new version is proving itself.
   Trial,
 }
 
@@ -71,7 +71,7 @@ impl Reason {
   }
 }
 
-/// Nom montré d'un service.
+/// Displayed name of a service.
 pub fn service(name: &str) -> &'static str {
   match name {
     "api" => "Immich",
@@ -97,51 +97,51 @@ pub struct Component {
 #[serde(rename_all = "camelCase")]
 pub struct Status {
   pub phase: Phase,
-  /// Étape en cours ou cause de la panne, en clair.
+  /// Current step or cause of the failure, in plain words.
   pub message: String,
-  /// Langue choisie, ou celle de Windows : le panneau la suit.
+  /// Chosen language, or that of Windows: the panel follows it.
   pub language: Language,
   pub url: String,
   pub public_url: String,
-  /// Adresses joignables depuis le réseau local, vides si l'accès est réservé à cette machine.
+  /// Addresses that can be reached from the local network, empty if access is reserved to this computer.
   pub addresses: Vec<String>,
-  /// L'ouverture au réseau local est demandée, mais le pare-feu de Windows ne la permet pas encore.
+  /// The opening to the local network is asked for, but Windows Firewall does not allow it yet.
   pub lan_blocked: bool,
   pub version: String,
   pub host_version: String,
   pub started_at: Option<String>,
   pub paused: Option<Reason>,
-  /// Heure de reprise d'une pause limitée dans le temps.
+  /// Time at which a limited pause ends.
   pub paused_until: Option<String>,
-  /// Des réglages enregistrés attendent un redémarrage.
+  /// Saved settings are waiting for a restart.
   pub restart_needed: bool,
-  /// Combien de fois les réglages ont changé : le panneau relit les siens quand ce nombre bouge.
+  /// How many times the settings have changed: the panel reads its own again when this number moves.
   pub settings_changes: u32,
   pub machine: Machine,
-  /// Disque des données et disque de Windows.
+  /// Data drive and Windows drive.
   pub disks: Vec<Disk>,
   pub components: Vec<Component>,
   pub queues: Map<String, Value>,
   pub backup: BackupState,
   pub copy: CopyState,
-  /// Version plus récente, si la recherche quotidienne en a trouvé une.
+  /// More recent version, if the daily search found one.
   pub available: Option<String>,
-  /// Aucun compte n'existe encore : le serveur reste fermé au réseau local.
+  /// No account exists yet: the server stays closed to the local network.
   pub setup_needed: bool,
-  /// Sauvegarde dont la restauration attend un accord : la base actuelle n'a pas pu être copiée avant.
+  /// Backup whose restore is waiting for consent: the current database could not be copied first.
   pub blocked_restore: Option<String>,
-  /// L'IA ne peut pas servir, par exemple parce que son port est pris.
+  /// The AI cannot work, for example because its port is taken.
   pub ml_problem: Option<String>,
-  /// La cause est l'absence de Visual C++ : le panneau propose de le télécharger.
+  /// The cause is the absence of Visual C++: the panel offers to download it.
   pub ml_runtime_missing: bool,
-  /// Dernier événement dont l'utilisateur doit être informé.
+  /// Last event the user must be told about.
   pub notice: Option<Notice>,
 }
 
 #[derive(Clone, Default, Serialize)]
 pub struct BackupState {
   pub running: bool,
-  /// Date de la dernière sauvegarde réussie.
+  /// Date of the last successful backup.
   pub last: Option<String>,
   pub error: Option<String>,
 }
@@ -149,9 +149,9 @@ pub struct BackupState {
 #[derive(Clone, Default, Serialize)]
 pub struct CopyState {
   pub running: bool,
-  /// Date de la dernière copie réussie.
+  /// Date of the last successful copy.
   pub last: Option<String>,
-  /// Fichiers et octets ajoutés par la copie en cours, sinon par la dernière.
+  /// Files and bytes added by the copy under way, otherwise by the last one.
   pub files: u64,
   pub bytes: u64,
   pub error: Option<String>,
@@ -164,7 +164,7 @@ pub struct Notice {
   pub text: String,
 }
 
-/// Part d'Immich et part de toute la machine à un instant donné.
+/// Immich's share and the whole computer's share at a given moment.
 #[derive(Clone, Copy, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Sample {
@@ -176,7 +176,7 @@ pub struct Sample {
   pub free_mb: u64,
 }
 
-/// Dernières mesures, de la plus ancienne à la plus récente.
+/// Last measurements, from the oldest to the most recent.
 #[derive(Default)]
 pub struct History(VecDeque<Sample>);
 
@@ -207,7 +207,7 @@ impl Status {
     Sample { time, cpu, own_cpu: self.cpu_percent(), own_mb: self.private_mb(), free_mb }
   }
 
-  /// Phrase unique pour l'infobulle et la première ligne du menu.
+  /// Single sentence for the tooltip and the first line of the menu.
   pub fn summary(&self) -> String {
     match (self.phase, self.paused) {
       (Phase::Running, Some(reason)) => say!(

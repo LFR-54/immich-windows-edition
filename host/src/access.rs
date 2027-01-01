@@ -1,4 +1,4 @@
-//! Droits d'accès : canal de commande et données réservés au compte qui a lancé l'hôte.
+//! Access rights: the command pipe and the data are reserved to the account that started the host.
 
 use std::io;
 use std::mem::size_of;
@@ -17,15 +17,15 @@ use windows::Win32::Storage::FileSystem::CreateDirectoryW;
 use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 use windows::core::{HSTRING, PWSTR};
 
-/// Descripteur de sécurité alloué par Windows, libéré avec la valeur.
+/// Security descriptor allocated by Windows, freed with the value.
 pub struct Access(PSECURITY_DESCRIPTOR);
 
 impl Access {
-  /// `flags` : drapeaux d'héritage, `rights` : droits accordés, au format SDDL.
+  /// `flags`: inheritance flags, `rights`: granted rights, in SDDL form.
   fn new(flags: &str, rights: &str, administrators: bool) -> io::Result<Self> {
     let user = user_sid()?;
-    // Propriétaire explicite : pour un programme élevé, Windows choisirait le groupe des administrateurs. Le panneau
-    // vérifie ainsi que le canal appartient bien à son utilisateur avant d'y confier un secret.
+    // Explicit owner: for an elevated program, Windows would pick the administrators group. The panel
+    // can then check that the pipe belongs to its own user before trusting it with a secret.
     let mut text = format!("O:{user}D:P(A;{flags};{rights};;;{user})(A;{flags};{rights};;;SY)");
     if administrators {
       text += &format!("(A;{flags};{rights};;;BA)");
@@ -42,7 +42,7 @@ impl Access {
     Self::new("", "GA", false)
   }
 
-  /// À utiliser tant que `self` existe.
+  /// To be used while `self` exists.
   pub fn attributes(&self) -> SECURITY_ATTRIBUTES {
     SECURITY_ATTRIBUTES {
       nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
@@ -59,7 +59,7 @@ impl Drop for Access {
   }
 }
 
-/// Crée un dossier que les autres comptes de la machine ne peuvent pas lire, même hors du profil de l'utilisateur.
+/// Creates a folder that the other accounts of the computer cannot read, even outside the user's profile.
 pub fn create_private_dir(path: &Path) -> io::Result<()> {
   if let Some(parent) = path.parent() {
     std::fs::create_dir_all(parent)?;
@@ -70,12 +70,12 @@ pub fn create_private_dir(path: &Path) -> io::Result<()> {
   Ok(())
 }
 
-/// Crée un dossier privé s'il manque ; un dossier déjà là garde ses droits.
+/// Creates a private folder if it is missing; a folder already there keeps its rights.
 pub fn private_dir(path: &Path) -> io::Result<()> {
   if path.is_dir() { Ok(()) } else { create_private_dir(path) }
 }
 
-/// Vrai si le compte courant est propriétaire de ce fichier ou dossier.
+/// True if the current account owns this file or folder.
 pub fn owned_by_user(path: &Path) -> io::Result<bool> {
   let mut owner = PSID::default();
   let mut descriptor = PSECURITY_DESCRIPTOR::default();
@@ -90,7 +90,7 @@ pub fn owned_by_user(path: &Path) -> io::Result<bool> {
 }
 
 /// # Safety
-/// `sid` doit désigner un identifiant valide.
+/// `sid` must point to a valid identifier.
 unsafe fn sid_text(sid: PSID) -> io::Result<String> {
   unsafe {
     let mut text = PWSTR::null();
@@ -127,7 +127,7 @@ mod tests {
     std::fs::write(path.join("secret"), "x").unwrap();
     let rights = crate::files::tests::quiet("icacls").arg(path.join("secret")).output().unwrap();
     let text = String::from_utf8_lossy(&rights.stdout).into_owned();
-    // Le compte, SYSTEM et les administrateurs, rien d'autre.
+    // The account, SYSTEM and the administrators, nothing else.
     assert_eq!(text.matches(":(I)(F)").count(), 3, "{text}");
     std::fs::remove_dir_all(&path).unwrap();
   }

@@ -1,7 +1,7 @@
-//! Relais vers l'IA : Python ne tourne que lorsqu'Immich lui confie du travail.
+//! Relay to the AI: Python runs only when Immich gives it work.
 //!
-//! Le relais répond lui-même au contrôle de présence. À la première vraie demande il démarre le service, lui
-//! transmet les demandes une connexion à la fois, puis l'arrête après un temps d'inactivité.
+//! The relay itself answers the presence check. At the first real request it starts the service, passes it
+//! the requests one connection at a time, then stops it after a period of inactivity.
 
 use crate::http;
 use crate::job::{Job, Usage};
@@ -22,20 +22,20 @@ use windows::Win32::System::LibraryLoader::{LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, LO
 use windows::core::HSTRING;
 
 const MAX_HEAD: usize = 64 << 10;
-/// Immich n'envoie que quelques demandes à la fois, et Python les traite une par une.
+/// Immich sends only a few requests at a time, and Python processes them one by one.
 const MAX_CLIENTS: usize = 16;
-/// Silence toléré pendant l'envoi d'une demande.
+/// Silence tolerated while a request is being sent.
 const NETWORK_TIMEOUT: Duration = Duration::from_secs(60);
-/// La première demande peut attendre le téléchargement de plus d'un gigaoctet de modèles.
+/// The first request can wait for the download of more than a gigabyte of models.
 const ANSWER_TIMEOUT: Duration = Duration::from_secs(3600);
-/// Repos imposés, en secondes, après chaque arrêt inattendu : presque toujours, la mémoire manque encore.
+/// Rests imposed, in seconds, after each unexpected stop: almost always, memory is still short.
 const RESTS: [u64; 4] = [5, 60, 300, 1800];
-/// Sans nouvel incident pendant ce temps, on oublie les précédents.
+/// Without a new incident during this time, the previous ones are forgotten.
 const STEADY: Duration = Duration::from_secs(600);
-/// Une demande patiente pendant un repos. La refuser tout de suite ferait échouer en quelques secondes l'analyse de
-/// milliers de photos ; au-delà de cinq minutes, Immich n'écouterait plus la réponse.
+/// A request waits during a rest. Refusing it at once would make the analysis of thousands of photos fail in a few
+/// seconds; beyond five minutes, Immich would no longer listen to the answer.
 const HOLD: Duration = Duration::from_secs(240);
-/// Bibliothèques de Visual C++ qu'il faut au moteur d'IA et qu'un Windows neuf n'a pas.
+/// Visual C++ libraries that the AI engine needs and that a new Windows does not have.
 const RUNTIME: [&str; 2] = ["msvcp140.dll", "msvcp140_1.dll"];
 
 pub struct Relay(Arc<State>);
@@ -50,11 +50,11 @@ struct State {
   backend: Mutex<Option<Backend>>,
   falls: Mutex<Falls>,
   clients: AtomicUsize,
-  /// Demandes confiées à Python.
+  /// Requests given to Python.
   active: AtomicUsize,
   last: Mutex<Instant>,
   stopping: AtomicBool,
-  /// Visual C++ a été chargé : plus besoin de l'essayer, jusqu'au prochain arrêt inattendu du service.
+  /// Visual C++ was loaded: no need to try it again, until the next unexpected stop of the service.
   equipped: AtomicBool,
 }
 
@@ -62,15 +62,15 @@ struct Backend {
   process: Process,
   job: Job,
   port: u16,
-  /// Gardée ouverte : sa fermeture demanderait au service de s'arrêter.
+  /// Kept open: closing it would ask the service to stop.
   _input: std::fs::File,
 }
 
-/// Arrêts inattendus rapprochés.
+/// Unexpected stops close to each other.
 #[derive(Default)]
 struct Falls {
   count: usize,
-  /// Fin du repos qui suit le dernier.
+  /// End of the rest that follows the last one.
   rested: Option<Instant>,
 }
 
@@ -85,7 +85,7 @@ impl Falls {
     self.rested.is_some_and(|rested| rested > now)
   }
 
-  /// Un arrêt isolé passe inaperçu ; à partir du deuxième, l'utilisateur peut y faire quelque chose.
+  /// A single stop goes unnoticed; from the second one on, the user can do something about it.
   fn problem(&self, now: Instant) -> Option<String> {
     let recent = self.rested.is_some_and(|rested| now.duration_since(rested) < STEADY);
     (recent && self.count > 1).then(|| {
@@ -106,12 +106,12 @@ pub fn installed(layout: &Layout) -> bool {
   program(layout).exists()
 }
 
-/// Mêmes endroits que `ml/start.py`, qui ne cherche ces bibliothèques nulle part ailleurs.
+/// Same places as `ml/start.py`, which looks for these libraries nowhere else.
 fn equipped(folders: [&Path; 2]) -> bool {
   RUNTIME.iter().all(|name| folders.iter().any(|folder| loads(&folder.join(name))))
 }
 
-/// Chargée puis rendue aussitôt : un fichier abîmé, ou d'une autre architecture, est là et ne sert à rien.
+/// Loaded then released at once: a damaged file, or one for another architecture, is there and is of no use.
 fn loads(library: &Path) -> bool {
   let (name, mut before) = (HSTRING::from(library), THREAD_ERROR_MODE::default());
   // SAFETY: the name is a valid null-terminated string, and a loaded library is released once. The error mode only
@@ -186,10 +186,10 @@ impl Relay {
     Ok(Self(state))
   }
 
-  /// Arrête Python s'il ne sert plus, sans attendre le délai si la mémoire manque. Appelé régulièrement par le superviseur.
+  /// Stops Python if it is no longer needed, without waiting for the delay if memory is short. Called regularly by the supervisor.
   pub fn tick(&self, short: bool) {
     let state = &self.0;
-    // Un démarrage en cours garde le verrou : ne pas bloquer le superviseur.
+    // A start under way holds the lock: do not block the supervisor.
     let Ok(mut backend) = state.backend.try_lock() else { return };
     let ended = backend.as_ref().is_some_and(|backend| backend.process.exited().is_some());
     let unused = state.active.load(Ordering::SeqCst) == 0 && (short || lock(&state.last).elapsed() >= state.idle);
@@ -201,12 +201,12 @@ impl Relay {
     }
   }
 
-  /// Ce qui empêche l'IA de servir en ce moment.
+  /// What keeps the AI from working right now.
   pub fn problem(&self) -> Option<String> {
     if self.equipped() { lock(&self.0.falls).problem(Instant::now()) } else { Some(missing_runtime().into()) }
   }
 
-  /// Visual C++ est installé.
+  /// Visual C++ is installed.
   pub fn equipped(&self) -> bool {
     self.0.equipped()
   }
@@ -220,7 +220,7 @@ impl Relay {
 impl Drop for Relay {
   fn drop(&mut self) {
     self.0.stopping.store(true, Ordering::SeqCst);
-    // Une connexion à soi-même débloque l'attente du prochain client et libère le port.
+    // A connection to ourselves ends the wait for the next client and frees the port.
     let _ = TcpStream::connect_timeout(&self.0.address, Duration::from_secs(1));
     if let Some(backend) = lock(&self.0.backend).take() {
       backend.job.terminate();
@@ -228,7 +228,7 @@ impl Drop for Relay {
   }
 }
 
-/// Compte une demande en cours, même si elle se termine par une erreur.
+/// Counts a request under way, even if it ends with an error.
 struct Busy<'a>(&'a State);
 
 impl<'a> Busy<'a> {
@@ -246,7 +246,7 @@ impl Drop for Busy<'_> {
 }
 
 impl State {
-  /// L'utilisateur l'installe pendant qu'Immich tourne : on cherche jusqu'à le trouver.
+  /// The user installs it while Immich is running: we look until we find it.
   fn equipped(&self) -> bool {
     self.equipped.load(Ordering::SeqCst) || {
       let found = equipped([&self.layout.part("ml").join("python"), &system()]);
@@ -287,7 +287,7 @@ impl State {
     io::copy(&mut server, &mut client).map(drop)
   }
 
-  /// Le service s'est arrêté de lui-même.
+  /// The service stopped by itself.
   fn fell(&self, slot: &mut Option<Backend>) {
     if let Some(backend) = slot.take() {
       backend.job.terminate();
@@ -302,7 +302,7 @@ impl State {
     ));
   }
 
-  /// Rend le port du service, démarré et prêt. Les demandes simultanées attendent le même démarrage.
+  /// Returns the port of the service, started and ready. Simultaneous requests wait for the same start.
   fn ensure_backend(&self) -> io::Result<u16> {
     let asked = Instant::now();
     loop {
@@ -317,7 +317,7 @@ impl State {
       if equipped && !lock(&self.falls).resting(Instant::now()) {
         return self.launch(&mut slot);
       }
-      // Le verrou est rendu : le superviseur ne doit pas attendre avec nous.
+      // The lock is released: the supervisor must not wait with us.
       drop(slot);
       if self.stopping.load(Ordering::SeqCst) || asked.elapsed() > HOLD {
         let resting = pick("le service se repose après des arrêts répétés", "the service is resting after repeated stops");
@@ -376,17 +376,17 @@ impl State {
   }
 }
 
-/// Demande à transmettre. Le service ferme la connexion après sa réponse : une demande, une connexion.
+/// Request to pass on. The service closes the connection after its answer: one request, one connection.
 struct Request<'a> {
   head: Vec<u8>,
-  /// Début du contenu, arrivé avec l'en-tête.
+  /// Start of the content, which came with the header.
   start: &'a [u8],
-  /// Octets du contenu encore attendus.
+  /// Bytes of the content still expected.
   rest: u64,
 }
 
 impl<'a> Request<'a> {
-  /// Rien si la longueur du contenu n'est pas annoncée.
+  /// Nothing if the length of the content is not announced.
   fn parse(received: &'a [u8]) -> Option<Self> {
     let end = received.windows(4).position(|window| window == b"\r\n\r\n")?;
     let mut lines = std::str::from_utf8(&received[..end]).ok()?.split("\r\n");
@@ -448,7 +448,7 @@ mod tests {
       assert_eq!(falls.problem(now).is_some(), falls.count > 1);
       now += Duration::from_secs(rest + 20);
     }
-    // Un long moment sans incident efface l'ardoise.
+    // A long time without an incident wipes the slate clean.
     now += STEADY;
     assert!(falls.problem(now).is_none());
     falls.add(now);
@@ -462,14 +462,14 @@ mod tests {
     for folder in [&program, &windows] {
       std::fs::create_dir_all(folder).unwrap();
     }
-    // N'importe quelle bibliothèque de Windows : seul compte qu'elle se charge.
+    // Any Windows library: all that matters is that it loads.
     let sound = |folder: &Path, name| std::fs::copy(system().join("version.dll"), folder.join(name)).unwrap();
     assert!(!equipped([&program, &windows]));
     sound(&windows, RUNTIME[0]);
     assert!(!equipped([&program, &windows]));
     sound(&program, RUNTIME[1]);
     assert!(equipped([&program, &windows]));
-    // Présente, mais abîmée.
+    // Present, but damaged.
     let whole = std::fs::read(program.join(RUNTIME[1])).unwrap();
     std::fs::write(program.join(RUNTIME[1]), &whole[..whole.len() / 2]).unwrap();
     assert!(!equipped([&program, &windows]));

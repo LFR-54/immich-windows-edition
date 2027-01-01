@@ -1,9 +1,9 @@
-//! Pare-feu de Windows : l'interface ne s'ouvre au réseau local que si une règle le permet déjà.
+//! Windows Firewall: the web interface opens to the local network only if a rule already allows it.
 //!
-//! Sans règle, Windows demanderait lui-même d'autoriser « node.exe », et recommencerait à chaque mise à jour, puisque ce
-//! programme change alors de dossier. La nôtre porte sur le port, et n'accepte que des adresses privées. Le serveur
-//! applique la même liste de son côté : même pare-feu éteint, sur une machine reliée directement à Internet, seuls les
-//! appareils du même réseau entrent.
+//! Without a rule, Windows itself would ask to allow "node.exe", and would ask again at each update, since this program
+//! then changes folder. Ours is about the port, and only accepts private addresses. The server
+//! applies the same list on its side: even with the firewall off, on a computer connected directly to the Internet, only
+//! devices of the same network get in.
 
 use crate::language::pick;
 use crate::layout::Layout;
@@ -20,7 +20,7 @@ use windows::Win32::UI::Shell::{SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELL
 use windows::Win32::UI::WindowsAndMessaging::SW_HIDE;
 use windows::core::{BSTR, HSTRING, Owned, PCWSTR, Result, w};
 
-/// Réseaux privés, et adresses que Tailscale donne à ses appareils : adresse et nombre de bits communs.
+/// Private networks, and the addresses Tailscale gives to its devices: address and number of common bits.
 const NEAR: [(Ipv4Addr, u32); 4] = [
   (Ipv4Addr::new(10, 0, 0, 0), 8),
   (Ipv4Addr::new(172, 16, 0, 0), 12),
@@ -29,25 +29,25 @@ const NEAR: [(Ipv4Addr, u32); 4] = [
 ];
 const PATIENCE: Duration = Duration::from_secs(60);
 
-/// Vrai pour une adresse que la règle laisse entrer.
+/// True for an address that the rule lets in.
 pub fn is_near(address: Ipv4Addr) -> bool {
   NEAR.iter().any(|(network, bits)| (address.to_bits() ^ network.to_bits()) >> (32 - bits) == 0)
 }
 
-/// Les mêmes adresses, telles que les lisent le pare-feu et le serveur : `10.0.0.0/8,…`
+/// The same addresses, as the firewall and the server read them: `10.0.0.0/8,…`
 pub fn near() -> String {
   NEAR.map(|(network, bits)| format!("{network}/{bits}")).join(",")
 }
 
-/// Une règle par installation : en retirer une ne ferme pas la porte d'une autre. La seconde écriture est celle des
-/// versions qui précèdent la 4.0.1.4 : leur règle vaut toujours, et la refaire redemanderait l'accord de l'utilisateur.
+/// One rule per installation: removing one does not close another's door. The second spelling is that of the
+/// versions before 4.0.1.4: their rule is still good, and making it again would ask for the user's consent once more.
 fn names(layout: &Layout) -> [String; 2] {
   [product::NAME, "Vitrine"].map(|name| layout.instance().replacen(product::ID, name, 1))
 }
 
-/// Interroge le pare-feu, ce qui ne demande aucun droit.
+/// Asks the firewall, which needs no right.
 fn ask<T: Send + 'static>(question: impl FnOnce(&INetFwPolicy2) -> Result<T> + Send + 'static) -> Result<T> {
-  // Sur un fil à part : les bibliothèques chargées pour cela repartent avec lui.
+  // On a separate thread: the libraries loaded for this leave with it.
   let thread = std::thread::spawn(move || {
     // SAFETY: the interface is created, used and released on this thread, between both calls.
     unsafe {
@@ -66,7 +66,7 @@ fn exists(name: String) -> bool {
   ask(move |policy| unsafe { Ok(policy.Rules()?.Item(&BSTR::from(name)).is_ok()) }).unwrap_or(false)
 }
 
-/// Vrai si le réseau local peut joindre ce port sans que Windows pose de question. Faux si le pare-feu ne répond pas.
+/// True if the local network can reach this port without a question from Windows. False if the firewall does not answer.
 pub fn allows(layout: &Layout, port: u16) -> bool {
   let names = names(layout);
   let question = move |policy: &INetFwPolicy2| -> Result<bool> {
@@ -94,7 +94,7 @@ pub fn allows(layout: &Layout, port: u16) -> bool {
   ask(question).unwrap_or(false)
 }
 
-/// Demande à l'utilisateur, par l'écran d'autorisation de Windows, de laisser entrer les appareils du même réseau.
+/// Asks the user, through the Windows consent screen, to let in the devices of the same network.
 pub fn open(layout: &Layout, port: u16) -> io::Result<()> {
   if allows(layout, port) {
     return Ok(());
@@ -114,7 +114,7 @@ pub fn open(layout: &Layout, port: u16) -> io::Result<()> {
   Err(io::Error::other(pick("la règle du pare-feu n'a pas été créée", "the firewall rule was not created")))
 }
 
-/// Retire la règle de cette installation, avec l'accord de l'utilisateur ; ne demande rien s'il n'y en a pas.
+/// Removes the rule of this installation, with the user's consent; asks nothing if there is none.
 pub fn close(layout: &Layout) -> io::Result<()> {
   for name in names(layout).into_iter().filter(|name| exists(name.clone())) {
     elevated(&format!("advfirewall firewall delete rule name=\"{name}\""))?;
@@ -122,12 +122,12 @@ pub fn close(layout: &Layout) -> io::Result<()> {
   Ok(())
 }
 
-/// Lance l'outil réseau de Windows avec les droits d'administrateur, que seul l'utilisateur peut accorder.
+/// Starts the Windows network tool with administrator rights, which only the user can grant.
 fn elevated(parameters: &str) -> io::Result<()> {
   let mut system = [0u16; 260];
   // SAFETY: the buffer is valid for its whole length.
   let length = unsafe { GetSystemDirectoryW(Some(&mut system)) } as usize;
-  // Chemin complet, demandé à Windows : un autre « netsh » ne doit pas pouvoir profiter de cet accord.
+  // Full path, asked from Windows: another "netsh" must not be able to benefit from this consent.
   let program = HSTRING::from(format!(r"{}\netsh.exe", String::from_utf16_lossy(&system[..length])));
   let parameters = HSTRING::from(parameters);
   let mut request = SHELLEXECUTEINFOW {

@@ -1,4 +1,4 @@
-//! Mots de passe internes, tirés au hasard et chiffrés pour le compte Windows (DPAPI).
+//! Internal passwords, drawn at random and encrypted for the Windows account (DPAPI).
 
 use crate::{json, layout::Layout};
 use serde::{Deserialize, Serialize};
@@ -10,22 +10,22 @@ use windows::Win32::Security::Cryptography::{
 };
 use windows::core::w;
 
-/// Un secret par service : la fuite de l'un n'ouvre pas les autres.
+/// One secret per service: a leak of one does not open the others.
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Secrets {
-  /// Administrateur de PostgreSQL, réservé à l'hôte.
+  /// Administrator of PostgreSQL, reserved to the host.
   pub postgres: String,
-  /// Compte sans privilège utilisé par Immich.
+  /// Unprivileged account used by Immich.
   pub database: String,
   pub valkey: String,
 }
 
 impl Secrets {
-  /// Rien s'ils manquent ou ne se lisent plus. Windows en perd la clé quand un administrateur réinitialise le mot de passe
-  /// de la session, ou quand les données changent de compte ou de machine.
+  /// Nothing if they are missing or can no longer be read. Windows loses their key when an administrator resets the
+  /// password of the session, or when the data moves to another account or computer.
   pub fn load(layout: &Layout) -> io::Result<Option<Self>> {
     let stored: Option<Self> = match json::load(&layout.secrets_file()) {
-      // Un fichier abîmé ne reviendra pas. Un fichier occupé, si : il ne faut pas le remplacer.
+      // A damaged file will not come back. A busy one will: it must not be replaced.
       Err(error) if error.raw_os_error().is_none() => None,
       stored => stored?,
     };
@@ -43,7 +43,7 @@ impl Secrets {
   }
 }
 
-/// Texte hexadécimal imprévisible.
+/// Unpredictable hexadecimal text.
 fn random(bytes: usize) -> io::Result<String> {
   let mut buffer = vec![0; bytes];
   fill(&mut buffer)?;
@@ -81,7 +81,7 @@ fn blob(bytes: &[u8]) -> CRYPT_INTEGER_BLOB {
 }
 
 /// # Safety
-/// `blob` doit venir d'un appel DPAPI réussi et n'être libéré nulle part ailleurs.
+/// `blob` must come from a successful DPAPI call and be freed nowhere else.
 unsafe fn take(blob: CRYPT_INTEGER_BLOB) -> Vec<u8> {
   unsafe {
     let bytes = std::slice::from_raw_parts(blob.pbData, blob.cbData as usize).to_vec();
@@ -126,7 +126,7 @@ mod tests {
     assert!(Secrets::load(&layout).unwrap().is_none());
     let created = Secrets::create(&layout).unwrap();
     assert_eq!(Secrets::load(&layout).unwrap().unwrap().database, created.database);
-    // Un seul chiffre changé, et Windows refuse : c'est aussi ce que voit un autre compte.
+    // A single digit changed, and Windows refuses: this is also what another account sees.
     let mut stored: Secrets = json::load(&file).unwrap().unwrap();
     let last = if stored.valkey.pop() == Some('0') { '1' } else { '0' };
     stored.valkey.push(last);
@@ -134,7 +134,7 @@ mod tests {
     assert!(Secrets::load(&layout).unwrap().is_none());
     fs::write(&file, "{").unwrap();
     assert!(Secrets::load(&layout).unwrap().is_none());
-    // Un dossier à la place du fichier : Windows refuse de l'ouvrir, comme un fichier occupé.
+    // A folder in place of the file: Windows refuses to open it, like a busy file.
     fs::remove_file(&file).unwrap();
     fs::create_dir(&file).unwrap();
     assert!(Secrets::load(&layout).is_err());

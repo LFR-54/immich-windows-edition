@@ -1,12 +1,12 @@
-//! Lecteurs de la machine. Immich ménage ceux qui se lisent au travers du réseau : partage, cloud monté par RaiDrive…
+//! Drives of the computer. Immich goes easy on those read over the network: shares, clouds mounted by RaiDrive…
 
 use windows::Win32::Storage::FileSystem::QueryDosDeviceW;
 use windows::core::HSTRING;
 
-/// Lettres des disques physiques, à la suite : `AC`. Tout autre lecteur est distant, même s'il n'apparaît que plus tard :
-/// RaiDrive monte souvent les siens après l'ouverture de session.
+/// Letters of the physical drives, in a row: `AC`. Any other drive is remote, even if it only shows up later:
+/// RaiDrive often mounts its own after sign-in.
 ///
-/// Seul le nom que Windows donne à chaque lettre est consulté : rien n'est lu sur les lecteurs.
+/// Only the name Windows gives to each letter is looked up: nothing is read on the drives.
 pub fn local() -> String {
   letters(device)
 }
@@ -15,7 +15,7 @@ fn letters(device: impl Fn(char) -> Option<String>) -> String {
   let physical = |name: Option<String>| name.is_some_and(|name| name.starts_with(r"\Device\HarddiskVolume"));
   let is_local = |letter: &char| {
     let name = device(*letter);
-    // `subst` donne une lettre à un dossier : c'est le disque de ce dossier qui compte.
+    // `subst` gives a letter to a folder: what matters is the drive of that folder.
     let folder = name.as_deref().and_then(|name| name.strip_prefix(r"\??\")?.split_once(r":\"));
     match folder.and_then(|(disk, _)| disk.chars().next()) {
       Some(disk) => physical(device(disk)),
@@ -29,7 +29,7 @@ fn device(letter: char) -> Option<String> {
   let mut names = [0; 1024];
   // SAFETY: the buffer is passed with its length and the name is a valid null-terminated string.
   let length = unsafe { QueryDosDeviceW(&HSTRING::from(format!("{letter}:")), Some(&mut names)) } as usize;
-  // Une suite de noms, chacun fermé par un zéro : le premier est celui en vigueur.
+  // A list of names, each closed by a zero: the first is the one in force.
   let first = names[..length].split(|unit| *unit == 0).next().filter(|name| !name.is_empty())?;
   Some(String::from_utf16_lossy(first))
 }
@@ -45,10 +45,10 @@ mod tests {
         'A' => r"\Device\HarddiskVolume7",
         'C' => r"\Device\HarddiskVolume3",
         'D' => r"\Device\CdRom0",
-        // Partage réseau, lecteur monté par RaiDrive.
+        // Network share, drive mounted by RaiDrive.
         'N' => r"\Device\LanmanRedirector\;N:000000000001234a\nas\photos",
         'W' => r"\Device\Volume{21fe326c-03e3-11f2-be9a-e50c4dd59e1c}",
-        // Dossiers montrés par `subst` : d'un disque, d'un lecteur distant, d'un partage.
+        // Folders shown by `subst`: of a drive, of a remote drive, of a share.
         'R' => r"\??\C:\Photos",
         'S' => r"\??\W:\Photos",
         'T' => r"\??\UNC\nas\photos",

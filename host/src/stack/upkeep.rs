@@ -1,4 +1,4 @@
-//! Entretien : sauvegardes, restaurations et mises à jour.
+//! Upkeep: backups, restores and updates.
 
 use super::{IMPATIENCE, Order, PATIENCE, Shared, Stack, lock};
 use crate::backup::{self, Reason};
@@ -12,18 +12,18 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-/// Les migrations d'une grande photothèque peuvent être longues.
+/// The migrations of a large library can be long.
 const TRIAL: Duration = Duration::from_secs(1800);
-/// Rien de lourd dans les minutes qui suivent l'ouverture de session.
+/// Nothing heavy in the minutes after sign-in.
 pub(super) const SETTLE: Duration = Duration::from_secs(600);
-/// Temps laissé au dossier des sauvegardes pour répondre, quand le serveur attend la suite.
+/// Time left for the backup folder to answer, when the server is waiting for what comes next.
 const ANSWER: Duration = Duration::from_secs(60);
 
 impl Stack {
   // ----- Sauvegardes -----
 
-  /// Demande la date de la dernière sauvegarde. Le dossier est peut-être sur un lecteur qui ne répond plus : l'icône et le
-  /// serveur ne l'attendent pas.
+  /// Asks for the date of the last backup. The folder may be on a drive that no longer answers: the icon and the
+  /// server do not wait for it.
   pub(super) fn ask_backups(&mut self) {
     self.asked = Some(Instant::now());
     let (shared, folder) = (self.shared.clone(), self.backed_to.clone());
@@ -37,12 +37,12 @@ impl Stack {
   pub(super) fn backup_known(&mut self, folder: &Path, last: Option<String>) {
     if folder == self.backed_to {
       self.asked = None;
-      // Une sauvegarde a pu finir entre-temps.
+      // A backup may have finished in the meantime.
       self.shared.update(|status| status.backup.last = status.backup.last.take().or(last));
     }
   }
 
-  /// Après un changement de réglages : ce que l'on savait de l'ancien dossier ne dit rien du nouveau.
+  /// After a change of settings: what we knew of the old folder says nothing about the new one.
   pub(super) fn follow_backups(&mut self) {
     let chosen = backup::folder(&self.layout, &self.shared.settings());
     if self.backed_to != chosen {
@@ -52,24 +52,24 @@ impl Stack {
     }
   }
 
-  /// Vrai tant que la date de la dernière sauvegarde est attendue : ni la suivante ni la copie ne peuvent se décider.
+  /// True while the date of the last backup is awaited: neither the next one nor the copy can be decided.
   pub(super) fn awaits_backups(&self) -> bool {
     self.asked.is_some_and(|asked| asked.elapsed() < ANSWER)
   }
 
-  /// Lance la sauvegarde quotidienne à son heure.
+  /// Starts the daily backup at its time.
   pub(super) fn plan_backup(&mut self) {
     let settings = self.shared.settings().backup;
     let status = self.shared.status();
     let ready = self.settled(&status) && !status.backup.running && !self.awaits_backups();
-    // Après un échec, le prochain essai attend le lendemain ou une demande de l'utilisateur.
+    // After a failure, the next try waits for the next day or for a request from the user.
     let due = |last: Option<&str>| backup::due(&logs::timestamp(), &settings.time, last);
     if settings.daily && ready && due(status.backup.last.as_deref()) && due(self.last_attempt.as_deref()) {
       self.back_up(Reason::Daily);
     }
   }
 
-  /// Exporte la base sans arrêter le serveur, sur un fil à part.
+  /// Exports the database without stopping the server, on a separate thread.
   pub(super) fn back_up(&mut self, reason: Reason) {
     let Some(running) = self.running.as_mut().filter(|running| running.api.is_some()) else {
       self.shared.tell(false, pick(
@@ -106,7 +106,7 @@ impl Stack {
       running.backing_up = false;
     }
     if folder != self.backed_to {
-      // Le dossier a changé pendant la sauvegarde : la suivante se fera dans le nouveau.
+      // The folder changed during the backup: the next one will go to the new folder.
       self.shared.log.note(&say!("sauvegarde faite dans l'ancien dossier, {}", "backup made in the previous folder, {}", folder.display()));
       self.shared.update(|status| status.backup.running = false);
       return;
@@ -145,7 +145,7 @@ impl Stack {
     ));
     let (path, wanted) = match self.usable(name, database, settings) {
       Ok(chosen) => chosen,
-      // Refusée d'avance : le serveur, s'il tourne, continue.
+      // Refused beforehand: the server, if it is running, goes on.
       Err(error) => return failed(error),
     };
     match self.try_restore(name, &path, database, wanted, replace) {
@@ -161,7 +161,7 @@ impl Stack {
     self.start();
   }
 
-  /// Retire les copies de sécurité de trop, sauf `name`, qui vient de servir. Elles se relisent d'abord : le serveur n'attend pas.
+  /// Removes the extra safety copies, except `name`, which has just been used. They are read first: the server does not wait.
   fn tidy_safety(&self, folder: PathBuf, name: &str) {
     let (shared, name) = (self.shared.clone(), name.to_owned());
     let work = move || {
@@ -171,7 +171,7 @@ impl Stack {
     let _ = std::thread::Builder::new().name("rangement".into()).spawn(work);
   }
 
-  /// Dossier d'une sauvegarde intacte et lisible par cette version, et ses réglages s'ils sont demandés.
+  /// Folder of a backup that is intact and readable by this version, and its settings if they are asked for.
   fn usable(&self, name: &str, database: bool, settings: bool) -> io::Result<(PathBuf, Option<Settings>)> {
     let folder = backup::folder(&self.layout, &self.shared.settings());
     backup::check_answer(&folder, ANSWER)?;
@@ -187,9 +187,9 @@ impl Stack {
     Ok((path, wanted.map(|wanted| self.fitted(wanted))))
   }
 
-  /// Réglages d'une sauvegarde, faits peut-être sur une autre machine : un dossier qui ne convient pas ici n'est pas repris.
+  /// Settings of a backup, perhaps made on another computer: a folder that does not suit this one is not taken over.
   fn fitted(&self, mut wanted: Settings) -> Settings {
-    // Une sauvegarde sans langue ne change pas celle qu'on lit.
+    // A backup without a language does not change the one being read.
     wanted.language = wanted.language.or(self.shared.settings().language);
     if backup::suitable(wanted.backup.folder.as_deref()).is_err() {
       wanted.backup.folder = None;
@@ -200,14 +200,14 @@ impl Stack {
     wanted
   }
 
-  /// Rend le compte rendu à montrer. En cas d'erreur, les données sont telles qu'avant.
+  /// Returns the report to show. If something fails, the data is as it was before.
   fn try_restore(&mut self, name: &str, path: &Path, database: bool, wanted: Option<Settings>, replace: bool) -> io::Result<String> {
     self.stop(PATIENCE);
     let mut without_media = false;
     if database {
       let aside = self.protect_base(name, replace)?;
       self.step(Phase::Starting, pick("restauration de la sauvegarde", "restoring the backup"));
-      // Les tâches en attente s'effacent d'abord : l'une d'elles pourrait supprimer un fichier que la sauvegarde connaît.
+      // Waiting jobs are erased first: one of them could delete a file that the backup knows.
       let restored = valkey::forget(&self.layout).and_then(|()| self.with_base(|postgres| postgres.restore(&path.join(backup::DUMP))));
       self.stop(PATIENCE);
       if let Err(error) = restored {
@@ -225,7 +225,7 @@ impl Stack {
         Err(error) => return Err(error),
       }
     }
-    // Écrit en dernier : les réglages remis en place ont pu changer la langue.
+    // Written last: the settings put back may have changed the language.
     let mut text = String::from(pick("La sauvegarde a été remise en place.", "The backup has been restored."));
     if without_media {
       text += pick(
@@ -239,10 +239,10 @@ impl Stack {
     Ok(text)
   }
 
-  /// Met la base actuelle à l'abri avant de la remplacer.
+  /// Puts the current database in a safe place before replacing it.
   ///
-  /// Si elle ne peut pas être sauvegardée, rien ne se passe sans l'accord explicite de l'utilisateur (`replace`) :
-  /// elle est alors gardée dans un dossier voisin, dont le nom est rendu.
+  /// If it cannot be backed up, nothing happens without the user's explicit consent (`replace`):
+  /// it is then kept in a neighboring folder, whose name is returned.
   fn protect_base(&mut self, name: &str, replace: bool) -> io::Result<Option<String>> {
     self.step(Phase::Starting, pick("sauvegarde de la base actuelle", "backing up the current database"));
     let Err(error) = self.open_base().and_then(|()| self.safety_copy()) else { return Ok(None) };
@@ -278,7 +278,7 @@ impl Stack {
     Ok(Some(aside))
   }
 
-  /// Annule `protect_base` : la base provisoire, tout juste créée, laisse la place à l'ancienne.
+  /// Cancels `protect_base`: the temporary database, just created, gives way to the old one.
   fn put_base_back(&self, aside: &str) -> io::Result<()> {
     let (base, aside) = (self.layout.dir("db"), self.layout.dir(aside));
     if base.exists() {
@@ -297,8 +297,8 @@ impl Stack {
     action(&Postgres::new(&self.layout, port, &running.secrets, &jobs)?)
   }
 
-  /// Sauvegarde prise avant une opération qui remplace la base. Une base neuve n'a rien à sauver.
-  /// À appeler en tenant `Shared::backups`.
+  /// Backup taken before an operation that replaces the database. A new database has nothing to save.
+  /// To be called while holding `Shared::backups`.
   fn safety_copy(&self) -> io::Result<()> {
     if self.with_base(|postgres| postgres.is_new())? {
       return Ok(());
@@ -308,15 +308,15 @@ impl Stack {
     self.with_base(|postgres| backup::create(postgres, &folder, Reason::Safety)).map(drop)
   }
 
-  // ----- Mise à jour -----
+  // ----- Update -----
 
-  /// Essaie une version sur les données, à l'abri des visiteurs. `confirm_update` ou `cancel_update` conclut.
+  /// Tries a version on the data, out of reach of visitors. `confirm_update` or `cancel_update` concludes.
   pub(super) fn update(&mut self, version: &str) {
     if self.trial.is_some() {
       return;
     }
     let shared = self.shared.clone();
-    // Le premier lancement d'un programme tout juste installé peut durer : le journal dit ce qui se passe.
+    // The first start of a program just installed can take a while: the log says what is going on.
     shared.log.note(&say!("mise à jour, vérification de la version {version}", "update, checking version {version}"));
     let refusal = match shared.backups.try_lock() {
       _ if shared.status().phase == Phase::Maintenance => Some(pick(
@@ -346,7 +346,7 @@ impl Stack {
       },
     };
     match refusal {
-      // Refusée d'avance : le serveur, s'il tourne, continue.
+      // Refused beforehand: the server, if it is running, goes on.
       Some(cause) => {
         let _ = update::abandon(&self.layout.root);
         shared.tell(false, &say!(
@@ -375,15 +375,15 @@ impl Stack {
       update::set_aside(&self.layout)?;
     }
     if newer(&self.layout.version, version) {
-      // Des tâches écrites par une version plus récente ne seraient pas comprises : elles seront retrouvées autrement.
+      // Jobs written by a more recent version would not be understood: they will be found another way.
       valkey::forget(&self.layout)?;
     }
     update::begin(&self.layout.root, version)
   }
 
-  /// La nouvelle version a démarré en entier : elle devient définitive, puis rouvre à son adresse habituelle.
+  /// The new version has started completely: it becomes final, then opens again at its usual address.
   pub(super) fn confirm_update(&mut self) {
-    // Rien n'est encore venu des visiteurs : si la décision ne peut pas être écrite, revenir en arrière ne perd rien.
+    // Nothing has come from visitors yet: if the decision cannot be written, going back loses nothing.
     if let Err(error) = update::confirm(&self.layout.root) {
       self.fail(&say!(
         "la réussite de l'essai n'a pas pu être enregistrée : {error}",
@@ -400,7 +400,7 @@ impl Stack {
     self.reopen_api();
   }
 
-  /// Remet la version précédente et sa base. Appelé une fois tout arrêté.
+  /// Puts the previous version and its database back. Called once everything has stopped.
   pub(super) fn cancel_update(&mut self, cause: &str) {
     self.trial = None;
     let failed = self.layout.version.clone();
@@ -424,14 +424,14 @@ impl Stack {
 
   fn set_version(&mut self, version: &str) {
     self.layout.version = version.into();
-    // Celle qui vient d'être installée n'est plus à annoncer.
+    // The one just installed no longer has to be announced.
     let available = super::errands::known_version(&self.layout);
     self.shared.update(|status| (status.version, status.available) = (version.into(), available));
   }
 }
 
-/// Retire les anciennes sauvegardes, en gardant `name`, et signale celles qui se révèlent abîmées. Une erreur si `name` en est :
-/// elle vient d'être faite, et ne peut pas passer pour une réussite.
+/// Removes the old backups, keeping `name`, and reports those that turn out to be damaged. An error if `name` is one of
+/// them: it has just been made, and cannot pass for a success.
 fn rotate(shared: &Shared, folder: &Path, keep: usize, name: &str) -> io::Result<()> {
   machine::stay_behind();
   let mut result = Ok(());
@@ -445,8 +445,8 @@ fn rotate(shared: &Shared, folder: &Path, keep: usize, name: &str) -> io::Result
   result
 }
 
-/// Immich refuse de démarrer si ses dossiers ont perdu leur marque, pour ne pas écrire à côté d'un disque débranché.
-/// Après une restauration sur une autre machine, cette absence est normale : la marque est reposée.
+/// Immich refuses to start if its folders have lost their mark, so as not to write next to an unplugged drive.
+/// After a restore on another computer, this absence is normal: the mark is put back.
 fn mark_media(media: &Path) -> io::Result<bool> {
   let mut missing = false;
   for name in ["encoded-video", "library", "upload", "profile", "thumbs", "backups"] {
@@ -460,7 +460,7 @@ fn mark_media(media: &Path) -> io::Result<bool> {
   Ok(missing)
 }
 
-/// Compare deux versions `4.0.1.6` nombre par nombre. Les cinq premières se sont écrites `4.0.1-5`.
+/// Compares two versions such as `4.0.1.6` number by number. The first five were written `4.0.1-5`.
 pub(super) fn newer(version: &str, than: &str) -> bool {
   let numbers = |text: &str| text.split(['.', '-']).map(|part| part.parse().unwrap_or(0)).collect::<Vec<u32>>();
   numbers(version) > numbers(than)

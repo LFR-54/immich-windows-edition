@@ -1,4 +1,4 @@
-//! Réglages lisibles et modifiables à la main. Un champ absent prend sa valeur par défaut.
+//! Settings that can be read and changed by hand. An absent field takes its default value.
 
 use crate::language::pick;
 use crate::{json, language::Language, layout::Layout};
@@ -9,7 +9,7 @@ use std::path::PathBuf;
 #[derive(Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Settings {
-  /// Langue de l'icône, du panneau et des messages ; celle de Windows si absente.
+  /// Language of the icon, the panel and the messages; that of Windows if absent.
   pub language: Option<Language>,
   pub web: Web,
   pub ports: Ports,
@@ -25,16 +25,16 @@ pub struct Settings {
 #[serde(default, rename_all = "camelCase")]
 pub struct Web {
   pub port: u16,
-  /// Écoute sur le réseau local, et plus seulement sur cette machine.
+  /// Listens on the local network, and no longer only on this computer.
   pub lan: bool,
-  /// N'ouvre au réseau local que si notre règle l'autorise dans le pare-feu de Windows. À couper seulement
-  /// quand un autre programme, ou un administrateur, tient le pare-feu.
+  /// Opens to the local network only if our rule allows it in Windows Firewall. To be turned off only
+  /// when another program, or an administrator, manages the firewall.
   pub check_firewall: bool,
-  /// Adresse publique, affichée et copiable depuis le panneau.
+  /// Public address, shown in the panel where it can be copied.
   pub public_url: String,
 }
 
-/// Ports internes, toujours sur 127.0.0.1.
+/// Internal ports, always on 127.0.0.1.
 #[derive(Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Ports {
@@ -46,27 +46,27 @@ pub struct Ports {
 #[derive(Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Limits {
-  /// Part de la machine que les traitements de fond ne dépassent jamais : vignettes, vidéos, IA.
+  /// Share of the computer that background work never exceeds: thumbnails, videos, AI.
   pub cpu_percent: u32,
-  /// Même plafond pendant que quelqu'un regarde une vidéo à convertir au vol ; le reste attend.
+  /// Same ceiling while someone is watching a video that has to be converted on the fly; the rest waits.
   pub playback_percent: u32,
-  /// Sous ce seuil de mémoire libre, les traitements se mettent en pause.
+  /// Below this amount of free memory, background work pauses.
   pub min_free_mb: u64,
-  /// Même règle pour la mémoire encore engageable (fichier d'échange compris).
+  /// Same rule for the memory that can still be committed (page file included).
   pub min_commit_mb: u64,
-  /// Même règle pour la place libre, sur le disque des données et sur celui de Windows. Plein, il arrêterait la base et
-  /// tout ce qui vit sur la machine ; or un outil comme RaiDrive y garde une copie de ce qu'on lit, sans limite de taille.
+  /// Same rule for free space, on the data drive and on the Windows drive. Full, it would stop the database and everything
+  /// that lives on the computer; and a tool like RaiDrive keeps a copy there of what is read, with no size limit.
   pub min_disk_mb: u64,
-  /// Plafond de sûreté de tout le groupe des traitements.
+  /// Safety ceiling of the whole background group.
   pub max_heavy_mb: u64,
-  /// Plage horaire des traitements, par exemple `["22:00", "07:00"]`.
+  /// Time range for background work, for example `["22:00", "07:00"]`.
   pub window: Option<[String; 2]>,
 }
 
 #[derive(Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Startup {
-  /// Démarre le serveur dès que l'icône apparaît.
+  /// Starts the server as soon as the icon appears.
   pub start_server: bool,
 }
 
@@ -83,15 +83,15 @@ pub struct Backup {
   pub daily: bool,
   pub time: String,
   pub keep: usize,
-  /// Dossier des sauvegardes ; `backups` du dossier de données si vide.
+  /// Backup folder; `backups` in the data folder if empty.
   pub folder: Option<PathBuf>,
 }
 
-/// Copie des photos et des sauvegardes dans un autre dossier, souvent un cloud monté par RaiDrive.
+/// Copy of the photos and backups to another folder, often a cloud mounted by RaiDrive.
 #[derive(Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Copy {
-  /// Chaque jour, à l'heure de la sauvegarde.
+  /// Every day, at the time of the backup.
   pub daily: bool,
   pub folder: Option<PathBuf>,
 }
@@ -99,9 +99,9 @@ pub struct Copy {
 #[derive(Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Update {
-  /// Cherche une fois par jour s'il existe une nouvelle version, et l'annonce.
+  /// Looks once a day for a new version, and announces it.
   pub check: bool,
-  /// Adresse ou dossier où la chercher ; celle de l'éditeur si vide.
+  /// Address or folder where to look for it; the publisher's if empty.
   pub feed: String,
 }
 
@@ -189,12 +189,12 @@ impl Settings {
     json::save(&layout.config_file(), self)
   }
 
-  /// Tous les ports utilisés, toujours dans le même ordre.
+  /// All the ports in use, always in the same order.
   pub fn all_ports(&self) -> [u16; 4] {
     [self.web.port, self.ports.postgres, self.ports.valkey, self.ports.ml]
   }
 
-  /// Refuse une valeur qui empêcherait le serveur de démarrer ou qui étoufferait la machine.
+  /// Refuses a value that would prevent the server from starting or would choke the computer.
   pub fn check(&self) -> Result<(), String> {
     let ports = self.all_ports();
     if ports.iter().any(|port| *port < 1024) {
@@ -215,7 +215,7 @@ impl Settings {
         "The processor limit must be between 5 and 100%.",
       ).into());
     }
-    // Mesuré : 1 240 Mo pour l'IA seule, 830 Mo pour une conversion vidéo.
+    // Measured: 1,240 MB for the AI alone, 830 MB for a video conversion.
     let (needed, what) = if self.ml.enabled { (2048, pick(
       "Les traitements et l'IA ont",
       "Background work and AI need",
@@ -253,7 +253,7 @@ impl Settings {
   }
 }
 
-/// Vrai pour `https://nom[:port]`, avec ou sans barre finale.
+/// True for `https://name[:port]`, with or without a final slash.
 fn is_origin(url: &str) -> bool {
   let Some(rest) = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://")) else { return false };
   let place = rest.strip_suffix('/').unwrap_or(rest);
@@ -269,7 +269,7 @@ fn is_origin(url: &str) -> bool {
   named && port.is_none_or(|port| port.parse::<u16>().is_ok_and(|port| port > 0))
 }
 
-/// Minutes depuis minuit pour une heure `HH:MM`.
+/// Minutes since midnight for a time such as `HH:MM`.
 pub fn minutes(time: &str) -> Option<u32> {
   let (hours, minutes) = time.split_once(':')?;
   if hours.len() != 2 || minutes.len() != 2 {
@@ -279,7 +279,7 @@ pub fn minutes(time: &str) -> Option<u32> {
   (hours < 24 && minutes < 60).then_some(hours * 60 + minutes)
 }
 
-/// Vrai si `now` tombe dans la plage, qui peut passer minuit.
+/// True if `now` falls within the range, which can cross midnight.
 pub fn in_window(window: &Option<[String; 2]>, now: u32) -> bool {
   let Some([start, end]) = window else { return true };
   match (minutes(start), minutes(end)) {
