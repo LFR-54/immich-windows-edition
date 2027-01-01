@@ -1,0 +1,92 @@
+{
+  "PP-OCRv5_mobile": {
+    "task": "ocr",
+    "revision": "6af87ddd44d5a7cda911b589641965fdcfc1cd44",
+    "files": {
+      "detection/model.onnx": [
+        "ba5c4a6b33635915776783fa1ce8de4404380137e237308c0c1983dd638eced8",
+        54558
+      ],
+      "recognition/charset.txt": [
+        "d1979e9f794c464c0d2e0b70a7fe14dd978e9dc644c0e71f14158cdf8342af1b",
+        74012
+      ],
+      "recognition/model.onnx": [
+        "4a5c35ed8cac22e5be23cbda21d4ab312d972505989768b51d65df61a6f495d9",
+        131697
+      ],
+      "detection/model.safetensors": [
+        "44436c7ebc47a522a9774433a772a825788d8015c207ce72d25cbc4a47a08ff3",
+        4207304
+      ],
+      "recognition/model.safetensors": [
+        "57da6ade3c7b617681a6d465e2435c6b9c7b06d99d7224033bd8cf1371a07d3d",
+        16449900
+      ]
+    }
+  },
+  "buffalo_l": {
+    "task": "facial-recognition",
+    "revision": "20f4da7f3cf5f630a46e8971b95e09faaa2e474d",
+    "files": {
+      "detection/model.onnx": [
+        "01ad8a13bf0e863d75cda3020da02cc693915726c3e71381c79cd7ff1fea4053",
+        33233
+      ],
+      "recognition/model.onnx": [
+        "6aaf9636a71ad3af142b6d27b88b6c2237e14fa561f53d34d3e16a04d7a4cb40",
+        47052
+      ],
+      "detection/model.safetensors": [
+        "fb67825691eb558827096debf3fc649fc460a74715f5ab3a35f300478a5fe6e9",
+        16905656
+      ],
+      "recognition/model.safetensors": [
+        "e3f093e653987f8b7658e08685a7b0c00f28ebb1727a0c1d2e539ff37105edc0",
+        174366192
+      ]
+    }
+  },
+  "ViT-B-16-SigLIP2__webli": {
+    "task": "clip",
+    "revision": "81999505043a05dbc3ff4c6ba9932d93a15216a4",
+    "files": {
+      "visual/preprocess_cfg.json": [
+        "d78a80d49dca4e62d17f802a685d67d821f7102844cb89f65a0bb1a5d0601f43",
+        154
+      ],
+      "textual/tokenizer_config.json": [
+        "df44f98404f4e43accdb41dcb18b459fa6e0b9d7f42b93e6e0dbdd92e753c28e",
+        490
+      ],
+      "config.json": [
+        "a33af509278a65855fd6b4fd8a17ed1b1e3482ff5d438c3fc43b07d4999e01b5",
+        547
+      ],
+      "textual/special_tokens_map.json": [
+        "db82f8bd9b25d14f9c788e6bde64de84d42f1c2538f1c245ba6cb3e872d14b18",
+        555
+      ],
+      "textual/model.onnx": [
+        "2b17d14b712edddf3859f96c4b29b0c14bf1025001c294219c14546b0c1378b0",
+        131188
+      ],
+      "visual/model.onnx": [
+        "896c732bf4aa73cb5c655e18130d4b8280a91ebc6a6ab534da25101ae5700bd1",
+        155943
+      ],
+      "textual/tokenizer.json": [
+        "2b35cc56fa15e8edef437bbd3943a7bce4441d5d765d5d35b3d1770ba0d22b44",
+        34362884
+      ],
+      "visual/model.safetensors": [
+        "8e3c06eeed62b02abc94b097e8ef8cb0c4e36683a66fbd11506113e5b1b15e4a",
+        369189984
+      ],
+      "textual/model.safetensors": [
+        "747e4158b23018a8aa208e91b5e4d69d7823c549f7f41ea5f4d5a1a68778981c",
+        736014408
+      ]
+    }
+  }
+}
