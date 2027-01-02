@@ -15,7 +15,7 @@ withLauncher(
   root,
   (real) => `import { appendFileSync } from 'node:fs';
 const { env, argv } = process;
-appendFileSync(env.TEMP + '/adresses.txt', [argv[2], env.IMMICH_HOST, env.VITRINE_ML].join(' ') + '\\n');
+appendFileSync(env.TEMP + '/adresses.txt', [argv[2], env.IMMICH_HOST, env.IWE_ML].join(' ') + '\\n');
 env.IMMICH_HOST = '127.0.0.1';
 await import(${real('windows/launch.mjs')});
 `,
@@ -24,7 +24,7 @@ const bench = await Bench.create(root, `${folder}/données`, { ml: { enabled: tr
 const starts = () => readFileSync(`${bench.data}/tmp/adresses.txt`, 'utf8').trim().split('\n').filter((line) => line.startsWith('api'));
 const last = () => starts().at(-1).split(' ')[1];
 let visits = 0;
-const { ports } = JSON.parse(readFileSync(`${bench.data}/config/vitrine.json`, 'utf8'));
+const { ports } = JSON.parse(readFileSync(`${bench.data}/config/settings.json`, 'utf8'));
 const stranger = createServer((socket) => (visits++, socket.destroy())).listen(ports.ml, '127.0.0.1');
 await bench.launch();
 await bench.save({ web: { lan: true } });
@@ -52,7 +52,7 @@ const visit = (localAddress) =>
   new Promise((done) => {
     let answer = '';
     const socket = connect({ port: bench.port, host: '127.0.0.1', localAddress });
-    socket.on('connect', () => socket.write('GET /api/server/ping HTTP/1.1\r\nHost: vitrine\r\nConnection: close\r\n\r\n'));
+    socket.on('connect', () => socket.write('GET /api/server/ping HTTP/1.1\r\nHost: iwe\r\nConnection: close\r\n\r\n'));
     socket.on('data', (data) => (answer += data)).on('error', () => {}).on('close', () => done(answer));
   });
 const [friend, outsider] = [await visit('127.0.0.1'), await visit('127.0.0.2')];

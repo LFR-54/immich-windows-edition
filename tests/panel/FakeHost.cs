@@ -6,13 +6,21 @@ using static WindowsEdition.Panel.Speech;
 
 namespace PanelTest;
 
-/// <summary>Answers the panel as the host would, with an invented library.</summary>
+/// <summary>
+/// Answers the panel as the host would. The library is invented; the processor, the memory and the curves are what a real
+/// server measured (<c>measures.json</c>, written by <c>tests/host/record.mjs</c>).
+/// </summary>
 sealed class FakeHost : IHost
 {
   /// <summary>Installed version, the one the most recent notes describe.</summary>
-  public static readonly string Installed = Releases.All[0].Version;
+  public static readonly string Installed = Releases.Edition[0].Version;
 
   static readonly string Now = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
+
+  static readonly JsonObject Measures = Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "measures.json")));
+
+  /// The last measurement is the one of this moment.
+  readonly long end = DateTimeOffset.Now.ToUnixTimeMilliseconds();
 
   /// Same names and same shapes as `host/src/status.rs`.
   public JsonObject Status { get; } = Parse($$"""
@@ -20,19 +28,14 @@ sealed class FakeHost : IHost
       "phase": "running", "message": "", "language": "{{(Speech.Now.Tongue == Tongue.Fr ? "fr" : "en")}}", "url": "http://localhost:2283", "publicUrl": "{{Say("https://photos.exemple.fr", "https://photos.example.com")}}",
       "addresses": ["http://192.168.1.20:2283"], "lanBlocked": false, "version": "{{Installed}}", "hostVersion": "0.1.0",
       "startedAt": "{{Now}}", "paused": null, "pausedUntil": null, "restartNeeded": false, "settingsChanges": 1,
-      "machine": { "totalMb": 16383, "freeMb": 6120, "cpuPercent": 31.4 },
+      "machine": {{Measures["machine"]!.ToJsonString()}}, "steps": [],
       "disks": [{ "name": "A:", "freeMb": 21504, "totalMb": 102400 }, { "name": "C:", "freeMb": 65536, "totalMb": 256000 }],
-      "components": [
-        { "name": "postgres", "label": "{{Say("Base de données", "Database")}}", "running": true, "processes": 9, "privateMb": 212, "cpuPercent": 0.8 },
-        { "name": "valkey", "label": "{{Say("File des tâches", "Job queue")}}", "running": true, "processes": 1, "privateMb": 14, "cpuPercent": 0.1 },
-        { "name": "api", "label": "Immich", "running": true, "processes": 1, "privateMb": 318, "cpuPercent": 1.2 },
-        { "name": "microservices", "label": "{{Say("Traitements", "Background work")}}", "running": true, "processes": 3, "privateMb": 604, "cpuPercent": 17.5 },
-        { "name": "ml", "label": "{{Say("IA", "AI")}}", "running": false, "processes": 0, "privateMb": 0, "cpuPercent": 0 }
-      ],
+      "components": [],
       "queues": { "active": 4, "waiting": 12806, "failed": 3 },
       "backup": { "running": false, "last": "{{Now}}", "error": null },
       "copy": { "running": false, "last": "{{Now}}", "files": 124, "bytes": 3435973836, "error": null }, "available": null,
-      "setupNeeded": false, "blockedRestore": null, "mlProblem": null, "mlRuntimeMissing": false, "notice": null
+      "store": { "folder": null, "returning": false, "away": false, "waiting": 0, "waitingBytes": 0, "cacheBytes": 0, "held": 0, "left": 0, "lost": 0, "error": null },
+      "setupNeeded": false, "blockedRestore": null, "blockedSettings": false, "mlProblem": null, "mlRuntimeMissing": false, "notice": null
     }
     """);
 
@@ -46,6 +49,7 @@ sealed class FakeHost : IHost
       "ml": { "enabled": true, "idleMinutes": 5 },
       "backup": { "daily": true, "time": "03:30", "keep": 7, "folder": null },
       "copy": { "daily": false, "folder": null },
+      "store": { "folder": null, "id": "", "returning": false, "cacheMb": 5120, "settleSeconds": 120, "keepMinutes": 60 },
       "update": { "check": true, "feed": "" }
     }
     """);
@@ -58,6 +62,25 @@ sealed class FakeHost : IHost
 
   /// <summary>False: nobody answers, as if the host were closed.</summary>
   public bool Alive { get; set; } = true;
+
+  public FakeHost()
+  {
+    foreach (var component in Measures["components"]!.AsArray()) Status["components"]!.AsArray().Add(Named(component!.DeepClone().AsObject()));
+  }
+
+  /// <summary>Gives a service the name it has in the language of the test.</summary>
+  static JsonObject Named(JsonObject component)
+  {
+    component["label"] = (string)component["name"]! switch
+    {
+      "postgres" => Say("Base de données", "Database"),
+      "valkey" => Say("File des tâches", "Job queue"),
+      "api" => "Immich",
+      "microservices" => Say("Traitements", "Background work"),
+      _ => Say("IA", "AI"),
+    };
+    return component;
+  }
 
   public Task<JsonElement> Ask(object request)
   {
@@ -76,9 +99,23 @@ sealed class FakeHost : IHost
     "logs" => Enumerable.Range(1, 60).Select(line => $"{Now} [Immich {asked["name"]}] {Say($"ligne d'essai numéro {line}", $"sample line number {line}")}"),
     "autostart" when !asked.ContainsKey("enabled") => true,
     "backups" => Backups(),
-    "versions" => new { current = Installed, previous = "4.0.1-2" },
+    "versions" => new { current = Installed, previous = "4.0.1.6" },
+    "store" => Store(asked),
     _ => Obey(command, asked),
   };
+
+  /// <summary>Folder that already holds a library.</summary>
+  public string? Occupied { get; set; }
+
+  /// Like `set_store` in `host/src/stack/storage.rs`.
+  object Store(JsonObject asked)
+  {
+    Obey("store", asked);
+    var folder = (string)asked["folder"]!;
+    if (folder == Occupied && (bool?)asked["adopt"] != true) return new { occupied = folder };
+    Status["store"]!["folder"] = folder;
+    return new { folder };
+  }
 
   object? Obey(string command, JsonObject asked)
   {
@@ -110,17 +147,13 @@ sealed class FakeHost : IHost
     _ => change?.DeepClone(),
   };
 
-  static object[] History(long after)
-  {
-    var random = new Random(4);
-    var start = DateTimeOffset.Now.AddMinutes(-10).ToUnixTimeMilliseconds();
-    double Wave(int index, double low, double high) => low + (high - low) * (0.5 + 0.5 * Math.Sin(index / 24.0)) + random.NextDouble() * 3;
-    return [.. Enumerable.Range(0, 300)
-      // An interruption, as after sleep: the curve must stop, not make things up.
-      .Where(index => index is < 90 or > 110)
-      .Select(index => new { time = start + index * 2000L, cpu = Wave(index, 24, 52), ownCpu = Wave(index, 4, 22), ownMb = Wave(index, 900, 1400), freeMb = Wave(index, 5200, 6900) })
-      .Where(sample => sample.time > after)];
-  }
+  object[] History(long after) =>
+  [..
+    from line in Measures["history"]!.AsArray()
+    let time = end + (long)line![0]!
+    where time > after
+    select new { time, cpu = (double)line[1]!, ownCpu = (double)line[2]!, ownMb = (double)line[3]!, freeMb = (double)line[4]! },
+  ];
 
   static object Backups() => new
   {
@@ -128,7 +161,7 @@ sealed class FakeHost : IHost
     items = new[]
     {
       new { name = "c", size = 48_200_000L, created = Now, reason = "manual", version = Installed },
-      new { name = "b", size = 47_900_000L, created = DateTime.Today.AddHours(-20.5).ToString("yyyy-MM-dd HH:mm:ss"), reason = "daily", version = "4.0.1-2" },
+      new { name = "b", size = 47_900_000L, created = DateTime.Today.AddHours(-20.5).ToString("yyyy-MM-dd HH:mm:ss"), reason = "daily", version = "4.0.1.6" },
       new { name = "a", size = 41_300_000L, created = "2025-05-01 14:02:10", reason = "safety", version = "4.0.1-1" },
     },
   };

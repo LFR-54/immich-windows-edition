@@ -79,7 +79,7 @@ function Push-Entry([IntPtr]$Popup, [string]$Name, [int]$Key) {
   if (-not ([Shell]::GetMenuState($handle, $index, 0x400) -band 0x80)) { throw "entry '$Name' is not selected" }
   [void][Shell]::PostMessageW($window, 0x100, [IntPtr]$Key, [IntPtr]1)
 }
-$window = [Shell]::Find('VitrineTray', $Id, [IntPtr]::Zero)
+$window = [Shell]::Find('ImmichWindowsEditionTray', $Id, [IntPtr]::Zero)
 $rect = if ($window -ne [IntPtr]::Zero) { [Shell]::IconRect($window) }
 $report = [ordered]@{ window = $window -ne [IntPtr]::Zero; icon = $rect }
 if ($Menu -or $Image -or $Choix) {

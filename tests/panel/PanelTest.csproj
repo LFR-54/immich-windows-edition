@@ -17,6 +17,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\panel\ImmichWindowsEditionPanel.csproj" />
+    <None Include="measures.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

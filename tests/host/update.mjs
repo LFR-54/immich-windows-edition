@@ -44,7 +44,7 @@ const halfWorks = `${connection}
 import { createServer } from 'node:http';
 if (process.argv[2] === 'api') {
   sql('create table reste_de_la_nouvelle_version (id int)');
-  createServer((_, response) => response.end('{}')).listen(+env.IMMICH_PORT, '127.0.0.1', () => console.log('@vitrine {"event":"ready"}'));
+  createServer((_, response) => response.end('{}')).listen(+env.IMMICH_PORT, '127.0.0.1', () => console.log('@iwe {"event":"ready"}'));
   process.stdin.on('end', () => process.exit(0)).resume();
 } else {
   console.log('background work failing on purpose');
@@ -55,8 +55,8 @@ sql('drop table album cascade');
 console.log('endless wait');
 setInterval(() => {}, 1000);`;
 
-makeVersion('4.0.1-1');
-writeFileSync(`${root}/install.json`, JSON.stringify({ current: '4.0.1-1' }));
+makeVersion('4.0.1.1');
+writeFileSync(`${root}/install.json`, JSON.stringify({ current: '4.0.1.1' }));
 const install = () => JSON.parse(readFileSync(`${root}/install.json`, 'utf8'));
 const versions = () => readdirSync(`${root}/versions`).sort().join(', ');
 
@@ -75,11 +75,11 @@ check('missing version refused without stopping anything', !result.good && bench
 
 makeVersion('4.0.1.2', destroys);
 result = await update('4.0.1.2');
-check('version that destroys the database: automatic return', !result.good && install().current === '4.0.1-1' && (await intact()), `${result.text} (${result.seconds})`);
+check('version that destroys the database: automatic return', !result.good && install().current === '4.0.1.1' && (await intact()), `${result.text} (${result.seconds})`);
 
 makeVersion('4.0.1.3', halfWorks);
 result = await update('4.0.1.3');
-check('traitements en panne : retour automatique', !result.good && install().current === '4.0.1-1' && (await intact()), `${result.text} (${result.seconds})`);
+check('background work failing: automatic return', !result.good && install().current === '4.0.1.1' && (await intact()), `${result.text} (${result.seconds})`);
 
 // Power cut during the trial, database already modified.
 async function cutDuringTrial() {
@@ -94,7 +94,7 @@ async function cutDuringTrial() {
 await cutDuringTrial();
 await bench.launch();
 await bench.start();
-check('previous version and database back at startup', install().current === '4.0.1-1' && (await intact()), (await bench.status()).notice.text);
+check('previous version and database back at startup', install().current === '4.0.1.1' && (await intact()), (await bench.status()).notice.text);
 check('nothing left of the trial', leftovers().length === 0, readdirSync(bench.data).join(', '));
 
 // Healthy version, placed by an installer while the host is closed, when the trial of another one is not over.
@@ -122,24 +122,24 @@ await until(async () => {
 const status = await bench.status();
 check('healthy version adopted at startup', status.version === '4.0.1.5' && status.phase === 'running' && (await intact()), `${status.notice?.text} (${since(start)})`);
 check('nobody gets in during the trial', seen.tries > 5 && seen.open === 0, `${seen.tries} tries, ${seen.open} got in`);
-check('a single previous version kept', versions() === '4.0.1-1, 4.0.1.5' && install().previous === '4.0.1-1' && !install().trial, versions());
+check('a single previous version kept', versions() === '4.0.1.1, 4.0.1.5' && install().previous === '4.0.1.1' && !install().trial, versions());
 check('shared components intact after the cleanup', existsSync(`${parts}/node/node.exe`) && existsSync(`${parts}/server/app/dist`));
 check('nothing left of the update', leftovers().length === 0);
 
 // Return on demand: a trial like any other, which keeps what has come in since.
 await bench.album('Recent');
-result = await update('4.0.1-1');
+result = await update('4.0.1.1');
 const { current: now, previous } = install();
 const kept = (await bench.albums()) === 'Precious, Recent';
-check('return to the previous version on demand, without losing anything', result.good && now === '4.0.1-1' && previous === '4.0.1.5' && kept, `${result.text} (${result.seconds})`);
+check('return to the previous version on demand, without losing anything', result.good && now === '4.0.1.1' && previous === '4.0.1.5' && kept, `${result.text} (${result.seconds})`);
 
 // Database of another major version of PostgreSQL: refused before any change.
-makeVersion('4.0.1.6');
+makeVersion('4.0.1.7');
 services = bench.services();
 writeFileSync(`${bench.data}/db/PG_VERSION`, '18\n');
-result = await update('4.0.1.6');
+result = await update('4.0.1.7');
 writeFileSync(`${bench.data}/db/PG_VERSION`, '19\n');
-const untouched = install().current === '4.0.1-1' && bench.services() === services;
+const untouched = install().current === '4.0.1.1' && bench.services() === services;
 check('other major version of PostgreSQL refused without stopping anything', !result.good && result.text.includes('PostgreSQL') && untouched, result.text);
 
 const safety = (await bench.ask({ cmd: 'backups' })).items.filter((backup) => backup.reason === 'safety');

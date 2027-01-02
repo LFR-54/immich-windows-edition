@@ -7,7 +7,7 @@ import { Bench, PROGRAM, check, finish, need, sleep, until } from './bench.mjs';
 
 const [source, folder, corpus, feed] = process.argv.slice(2);
 if (existsSync(folder)) throw new Error(`${folder} already exists`);
-const [root, cloud, installed] = [`${folder}/programme`, `${folder}/cloud`, '4.0.1-0'];
+const [root, cloud, installed] = [`${folder}/programme`, `${folder}/cloud`, '4.0.0.1'];
 const { version } = JSON.parse(readFileSync(`${feed}/latest.json`, 'utf8'));
 const { current } = JSON.parse(readFileSync(`${source}/install.json`, 'utf8'));
 mkdirSync(`${root}/versions/${installed}`, { recursive: true });

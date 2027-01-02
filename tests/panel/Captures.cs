@@ -53,7 +53,7 @@ sealed class Captures(string folder, string? theme)
 
   MainWindow window = null!;
 
-  // ----- Parcours -----
+  // ----- Tour -----
 
   /// <summary>Every page of a real installation, without touching anything.</summary>
   public async Task Visit(Place place)
@@ -63,7 +63,7 @@ sealed class Captures(string folder, string? theme)
     {
       await Go(section);
       Check($"page {section}", Bar("Problem") is null, Bar("Problem"));
-      await Save($"vrai-{(int)section + 1}-{section}");
+      await Save($"real-{(int)section + 1}-{section}");
     }
     CheckTexts();
     window.Close();
@@ -78,7 +78,7 @@ sealed class Captures(string folder, string? theme)
       Directory.CreateDirectory(Path.Combine(data, "tmp", "installateur"));
       File.WriteAllBytes(Path.Combine(data, "tmp", "installateur", "ancien.exe"), new byte[10]);
       var host = new FakeHost();
-      await Show(new Place(@"C:\Users\essai\AppData\Local\Programs\Immich Windows Edition", data, "vitrine-essai"), host);
+      await Show(new Place(@"C:\Users\essai\AppData\Local\Programs\Immich Windows Edition", data, "iwe-essai"), host);
       await Home(host);
       await Resources(host);
       await Sharing(host);
@@ -108,10 +108,59 @@ sealed class Captures(string folder, string? theme)
     {
       foreach (var (name, value) in JsonNode.Parse(changes)!.AsObject().ToList()) host.Status[name] = value?.DeepClone();
     }
-    Change($$"""{"phase":"starting","message":"{{Say("changement de version, sauvegarde de la base", "changing version, backing up the database")}}","setupNeeded":true,"addresses":[],"publicUrl":"","components":[]}""");
+    // Same names and same words as `step` in `host/src/status.rs`.
+    (string Name, string Label)[]
+      starting =
+      [
+        ("checks", Say("Vérifications", "Checks")), ("database", Say("Base de données", "Database")), ("queue", Say("File des tâches", "Job queue")),
+        ("loading", Say("Chargement d'Immich", "Loading Immich")), ("library", Say("Préparation de la bibliothèque", "Preparing the library")), ("web", Say("Interface web", "Web interface")),
+      ],
+      stopping =
+      [
+        ("jobs", Say("Fin des traitements en cours", "Finishing background work")), ("close-web", Say("Fermeture de l'interface web", "Closing the web interface")),
+        ("close-queue", Say("Enregistrement de la file des tâches", "Saving the job queue")), ("close-database", Say("Enregistrement de la base de données", "Saving the database")),
+      ],
+      updating = [("backup", Say("Sauvegarde de la base de données", "Backing up the database")), ("copy", Say("Copie de la base de données", "Copying the database"))];
+    void Steps((string Name, string Label)[] plan, int done, string state, params double[] seconds) => host.Status["steps"] = new JsonArray([..
+      plan.Select((step, index) => (JsonNode)new JsonObject
+      {
+        ["name"] = step.Name,
+        ["label"] = step.Label,
+        ["state"] = index < done ? "done" : index == done ? state : "waiting",
+        ["seconds"] = index < seconds.Length ? seconds[index] : 0,
+      }),
+    ]);
+    List<StepMark> Marks() => [.. Find<Steps>("Progress").Children.OfType<StepMark>()];
+
+    Check("home page: no step shown while Immich runs", !Seen("Progress"));
+    Change("""{"phase":"starting","addresses":[],"publicUrl":"","components":[]}""");
+    Steps(starting, 3, "running", 0.3, 0.9, 0.5, 1.2);
     await Settle(2200);
-    Check("home page follows the status without being asked", Text("State") == Say("Immich démarre", "Immich is starting") && Text("Detail").StartsWith(Say("Changement de version", "Changing version")), Text("Detail"));
+    Check("home page follows the status without being asked", Text("State") == Say("Immich démarre", "Immich is starting") && Seen("Progress") && Marks().Count == 6, Text("State"));
+    Check("home page: one step under way, those before it done", string.Concat(Marks().Select(mark => (int)mark.State)) == "222100" && Marks()[0].Time == Say("0,3 s", "0.3 s") && Marks()[4].Time == "", string.Join(" ", Marks().Select(mark => mark.State)));
     await Save("1-home-starting");
+    // No one asks: the panel reads the status more often as long as things move.
+    var kept = Marks()[3];
+    Change("""{"setupNeeded":true}""");
+    Steps(starting, 5, "running", 0.3, 0.9, 0.5, 1.4, 1.6, 0.1);
+    await Settle(700);
+    Check("home page: the steps follow closely, without being made again", Marks()[4].State == StepState.Done && ReferenceEquals(Marks()[3], kept), Marks()[4].State);
+    Check("home page: the first account is asked for", Bar("OwnerBar")?.Contains(Say("autres appareils", "other devices")) == true, Bar("OwnerBar"));
+    var spoken = UIElementAutomationPeer.CreatePeerForElement(Marks()[5]).GetName();
+    Check("home page: a step is read aloud", spoken == Say("Interface web : en cours 0,1 s", "Web interface: in progress 0.1 s"), spoken);
+
+    Change("""{"phase":"stopping","setupNeeded":false}""");
+    Steps(stopping, 1, "running", 0.4, 0.2);
+    await window.Session.Refresh();
+    Check("home page: the steps of a stop", Text("State") == Say("Immich s'arrête", "Immich is stopping") && Marks().Count == 4 && Marks()[3].Label == stopping[3].Label, Text("State"));
+    await Save("1-home-stopping");
+    Change("""{"phase":"starting","version":"4.0.2.1"}""");
+    Steps(updating, 1, "running", 2.8, 1.1);
+    await window.Session.Refresh();
+    Check("home page: a version change has its own title", Text("State") == Say("Changement de version", "Changing version") && Marks().Count == 2, Text("State"));
+    await Save("1-home-updating");
+    host.Status["version"] = FakeHost.Installed;
+    Steps(starting, 0, "failed", 12);
     Change($$$"""{"phase":"failed","message":"{{{Say("le port 2283 est déjà pris par un autre programme", "port 2283 is already used by another program")}}}","setupNeeded":false,"backup":{"running":false,"last":null,"error":"{{{Say("disque plein", "drive full")}}}"}}""");
     host.Status["notice"] = new JsonObject
     {
@@ -120,11 +169,13 @@ sealed class Captures(string folder, string? theme)
       ["text"] = Say("Le passage à la version 4.0.2.1 a échoué : délai dépassé. La version 4.0.1.3 est revenue avec vos données.", "Switching to version 4.0.2.1 failed: timed out. Version 4.0.1.3 is back with your data."),
     };
     await window.Session.Refresh();
-    Check("home page tells the failure and offers the logs", Text("Detail").Contains("2283") && Seen("LogsButton") && Seen("StartButton") && !Seen("StopButton"));
+    Check("home page tells the failure, where it happened, and offers the logs", Text("Detail").Contains("2283") && Marks()[0].State == StepState.Failed && Seen("LogsButton") && Seen("StartButton") && !Seen("StopButton"));
     await Save("1-home-failure");
     host.Status["notice"] = null;
     Change("""{"phase":"stopped","message":"","backup":{"running":false,"last":null,"error":null}}""");
+    Steps(stopping, 4, "", 0.4, 0.3, 0.1, 0.2);
     await window.Session.Refresh();
+    Check("stopped: what was done to stop stays in view", Seen("Progress") && Marks().TrueForAll(mark => mark.State == StepState.Done));
     Check("stopped: the version, and no sentence", Text("Detail") == $"Version {FakeHost.Installed}" && Seen("StartButton") && !Seen("OpenButton") && !Seen("Live"), Text("Detail"));
     await Save("1-home-stopped");
     foreach (var (name, value) in before.ToList()) host.Status[name] = value?.DeepClone();
@@ -141,7 +192,7 @@ sealed class Captures(string folder, string? theme)
     var (room, copy) = (Find<Tile>("Room"), Find<Tile>("LastCopy"));
     Check("home page: the free space of a single drive", room.Value == Say("4,8 Go", "4.8 GB") && room.Note == Say("Disque C", "Drive C"), $"{room.Value} {room.Note}");
     Check("home page: the copy under way and what it has added", copy.Value == Say("En cours", "Running") && copy.Note == Say("1,2 Go", "1.2 GB"), $"{copy.Value} {copy.Note}");
-    Check("home page: a new version is announced", Bar("UpdateBar") == Say("Immich 4.0.2.1 est disponible.", "Immich 4.0.2.1 is available."), Bar("UpdateBar"));
+    Check("home page: a new version is announced", Bar("UpdateBar") == Say("La version 4.0.2.1 est disponible.", "Version 4.0.2.1 is available."), Bar("UpdateBar"));
     window.Width = 1100;
     await Save("1-home-old-backup");
     window.Width = 1140;
@@ -159,11 +210,17 @@ sealed class Captures(string folder, string? theme)
     await Settle();
     Check("home page: Visual C++ absent, its download is offered", Bar("RecognitionBar") == missing && Seen("RuntimeButton") && !Seen("ResourcesButton"), Bar("RecognitionBar"));
     await Save("1-home-no-visual");
-    Change("""{"mlProblem":"memory","mlRuntimeMissing":false}""");
+    Change("""{"mlProblem":"memory","mlRuntimeMissing":false,"queues":{"active":0,"waiting":0,"failed":3}}""");
     await window.Session.Refresh();
+    Check("home page: failures are not 'up to date'", work.Value == Say("3 échecs", "3 failures") && work.Note == Say("Rien en attente", "Nothing waiting"), $"{work.Value} {work.Note}");
     Check("home page: for another cause, the resources", !Seen("RuntimeButton") && Seen("ResourcesButton"));
     Change("""{"mlProblem":null}""");
+    host.Status["store"]!["away"] = true;
     await window.Session.Refresh();
+    Check("home page: the remote storage is missing", Bar("StoreBar")?.Contains(Say("attendent sur ce PC", "wait on this computer")) == true, Bar("StoreBar"));
+    host.Status["store"]!["away"] = false;
+    await window.Session.Refresh();
+    Check("home page: and back again", Bar("StoreBar") is null);
     await Save("1-home-quiet");
     foreach (var (name, value) in before.ToList()) host.Status[name] = value?.DeepClone();
     await window.Session.Refresh();
@@ -201,7 +258,7 @@ sealed class Captures(string folder, string? theme)
     await window.Session.Refresh();
     await Save("3-sharing");
     var sites = All<Button>().Select(button => button.Tag as string).Where(site => site is not null).ToList();
-    Check("partage : liens en https seulement", sites.Count == 5 && sites.TrueForAll(site => site!.StartsWith("https://")), string.Join(" ", sites));
+    Check("sharing: links in https only", sites.Count == 5 && sites.TrueForAll(site => site!.StartsWith("https://")), string.Join(" ", sites));
     Check("sharing: the command to copy has the port", Find<CopyButton>("CopyTailscale").Text() == "tailscale serve --bg 2283", Find<CopyButton>("CopyTailscale").Text());
     Find<TextBox>("PublicUrl").Text = "https://nouvelle.exemple.fr ";
     Click("Keep");
@@ -214,6 +271,16 @@ sealed class Captures(string folder, string? theme)
     await Go(Section.Backups);
     Check("copy: without a folder, nothing to start", !Find<Button>("CopyButton").IsEnabled && !Find<Setting>("DailyCopyRow").IsEnabled && !Seen("TargetButton") && !Find<Switch>("DailyCopy").On);
     await Save("4-backups-no-copy");
+    host.Status["store"]!["folder"] = @"X:\Immich";
+    await window.Session.Refresh();
+    Check("copy: with a remote storage alone, only the backups follow", Find<Button>("CopyButton").IsEnabled && !Find<Setting>("DailyCopyRow").IsEnabled && Find<Switch>("DailyCopy").On && Find<Setting>("TargetRow").Note!.Contains(@"X:\Immich"), Find<Setting>("TargetRow").Note);
+    await Save("4-backups-storage-only");
+    await Go(Section.Home);
+    Check("home page: the copy without the photos says so", Find<Tile>("LastCopy").Note!.EndsWith(Say(", sauvegardes seules", ", backups only")), Find<Tile>("LastCopy").Note);
+    await Save("1-home-storage-only");
+    host.Status["store"]!["folder"] = null;
+    await window.Session.Refresh();
+    await Go(Section.Backups);
     ((BackupsPage)Page).SaveTarget(@"W:\Immich");
     await Settle();
     Check("copy: the first folder chosen turns it on", Orders(host) is [var chosen] && Same(chosen, """{"cmd":"save","settings":{"copy":{"folder":"W:\\Immich","daily":true}}}""") && Find<Switch>("DailyCopy").On && Seen("TargetButton"));
@@ -276,7 +343,13 @@ sealed class Captures(string folder, string? theme)
     Click(All<Button>(Find<InfoBar>("Refused")).First(button => button.Content as string == Say("Renoncer", "Cancel restore")));
     await Settle();
     Check("blocked restore: one can give up", Orders(host) is [var given] && Same(given, """{"cmd":"restore-cancel"}"""));
-    host.Status["blockedRestore"] = null;
+    (host.Status["blockedRestore"], host.Status["blockedSettings"]) = ("b", true);
+    await window.Session.Refresh();
+    Click(All<Button>(Find<InfoBar>("Refused")).First(button => button.Content as string == Say("Remplacer", "Replace")));
+    await Settle();
+    Check("blocked restore: replacing keeps what was asked for", Orders(host) is [var replaced] && Same(replaced, """{"cmd":"restore","name":"b","settings":true,"replace":true}"""));
+    (host.Status["blockedRestore"], host.Status["blockedSettings"]) = (null, false);
+    await window.Session.Refresh();
   }
 
   async Task Updates(FakeHost host, string data)
@@ -289,7 +362,7 @@ sealed class Captures(string folder, string? theme)
     Orders(host);
     await Go(Section.Updates);
     Check("updates: the old installer is erased", !Directory.Exists(Path.Combine(data, "tmp", "installateur")));
-    if (Product.Feed.Length == 0) Check("updates: built without an address, the panel looks for nothing", Text("State") == $"Immich {FakeHost.Installed}" && !Seen("SearchButton") && !Seen("Offer") && !Seen("DailyRow"), Text("State"));
+    if (Product.Feed.Length == 0) Check("updates: built without an address, the panel looks for nothing", Text("State") == $"Version {FakeHost.Installed}" && !Seen("SearchButton") && !Seen("Offer") && !Seen("DailyRow"), Text("State"));
     Find<Switch>("Daily").IsChecked = false;
     await Settle();
     Check("updates: the daily search can be turned off", Orders(host) is [var off] && Same(off, """{"cmd":"save","settings":{"update":{"check":false}}}"""));
@@ -302,7 +375,7 @@ sealed class Captures(string folder, string? theme)
     Publish(source, "9.9.9.1", null);
     Click("SearchButton");
     await Settle();
-    Check("updates: a new version is offered", Seen("Offer") && Find<Setting>("Found").Header is "Immich 9.9.9.1" && Seen("InstallButton"), Text("State"));
+    Check("updates: a new version is offered", Seen("Offer") && Find<Setting>("Found").Header is "Version 9.9.9.1" && Seen("InstallButton"), Text("State"));
     await Save("5-updates-available");
     Click("InstallButton");
     await Settle(60);
@@ -325,15 +398,14 @@ sealed class Captures(string folder, string? theme)
     await Save("5-updates-failed");
     await Interrupt(host, source, workshop);
 
-    // Recorded as 4.0.1-2, it is written 4.0.1.2, and is asked for under the name it has.
     var note = Find<Setting>("PreviousRow").Note;
     Click("BackButton");
     await Settle();
-    Check("previous version: its number is written like the others", note == "Immich 4.0.1.2" && Asked!.Title!.Contains("Immich 4.0.1.2"), $"{note}, {Asked!.Title}");
+    Check("previous version: its number", note == "4.0.1.6" && Asked!.Title!.Contains("version 4.0.1.6"), $"{note}, {Asked!.Title}");
     await Save("5-updates-back");
     await Asked!.Act();
     await Settle();
-    Check("back to the previous version, then to the home page", Page is HomePage && Orders(host) is [var back] && Same(back, """{"cmd":"update","version":"4.0.1-2"}"""));
+    Check("back to the previous version, then to the home page", Page is HomePage && Orders(host) is [var back] && Same(back, """{"cmd":"update","version":"4.0.1.6"}"""));
   }
 
   /// <summary>A silent source, a page left, a language changed: nothing late must count.</summary>
@@ -462,57 +534,89 @@ sealed class Captures(string folder, string? theme)
 
   async Task Notes()
   {
+    const int shelf = 5;
     await Go(Section.Notes);
     // These lists are made of templates: they only exist in the visual tree.
     List<string> Read() => [.. Visuals(Page).OfType<TextBlock>().Where(text => text.IsVisible).Select(text => text.Text)];
-    // In the order of the versions: what each one shows of its notes.
-    int Lines()
+    // How many notes of these versions are on screen.
+    int Lines(params IEnumerable<Notes> versions)
     {
       var read = Read();
-      return Releases.All.SelectMany(notes => notes.Changes).Count(change => read.Contains(change.Text));
+      return versions.SelectMany(notes => notes.Changes).Count(change => read.Contains(change.Text));
     }
+    // What a version shows before its long lists are opened.
+    static int Cut(Notes notes) => notes.Changes.GroupBy(change => change.Sort).Sum(kind => kind.Count() > 6 ? 5 : kind.Count());
     List<ToggleButton> Folds() => [.. Visuals(Page).OfType<ToggleButton>().Where(fold => fold.DataContext is Shown && fold.IsVisible)];
+    List<ToggleButton> Longer() => [.. Visuals(Page).OfType<ToggleButton>().Where(button => button.DataContext is Kind && button.IsVisible)];
     RadioButton Choose(string name) => All<RadioButton>().Single(choice => choice.Content as string == name);
+    async Task Pick(string name)
+    {
+      ((ISelectionItemProvider)UIElementAutomationPeer.CreatePeerForElement(Choose(name)).GetPattern(PatternInterface.SelectionItem)).Select();
+      await Settle();
+    }
 
-    var latest = Releases.All[0];
-    var past = Releases.All.Skip(1).ToList();
+    var (edition, immich) = (Releases.Edition, Releases.Immich);
+    var past = edition.Skip(1).ToList();
     var read = Read();
     Check("release notes: the latest in large, the others folded",
-      Lines() == latest.Changes.Length && read.Contains($"Version {latest.Version}") && read.Contains(Say("Installée", "Installed")) && past.TrueForAll(notes => read.Contains(notes.Version)), $"{Lines()} notes");
+      Lines(edition) == Cut(edition[0]) && read.Contains($"Version {edition[0].Version}") && read.Contains(Say("Installée", "Installed")), $"{Lines(edition)} notes");
+    Check("release notes: a few earlier versions, the others on request", Folds().Count == Math.Min(shelf, past.Count) && Seen("OlderButton") == past.Count > shelf, Folds().Count);
     await Save("9-notes");
-
-    var fold = Folds()[0];
-    Check("release notes: each folded version is read aloud", Folds().Select(AutomationProperties.GetName).SequenceEqual(past.Select(notes => $"Version {notes.Version}")), string.Join(", ", Folds().Select(AutomationProperties.GetName)));
-    Toggle(fold);
+    if (Seen("OlderButton")) Click("OlderButton");
     await Settle();
-    Check("release notes: a version unfolds", Lines() == latest.Changes.Length + past[0].Changes.Length, Lines());
+    Check("release notes: each folded version is read aloud", Folds().Select(AutomationProperties.GetName).SequenceEqual(past.Select(notes => $"Version {notes.Version}")) && !Seen("OlderButton"), string.Join(", ", Folds().Select(AutomationProperties.GetName)));
+
+    Toggle(Folds()[0]);
+    await Settle();
+    Check("release notes: a version unfolds", Lines(past[0]) == Cut(past[0]), Lines(past[0]));
     await Save("9-notes-open");
     await Go(Section.Home);
     await Go(Section.Notes);
-    Check("release notes: it still is on return", Folds()[0].IsChecked == true && Lines() == latest.Changes.Length + past[0].Changes.Length, Lines());
+    Check("release notes: it still is on return", Folds()[0].IsChecked == true && Lines(past[0]) == Cut(past[0]), Lines(past[0]));
     Toggle(Folds()[0]);
     await Settle();
-    Check("release notes: and folds again", Lines() == latest.Changes.Length, Lines());
+    Check("release notes: and folds again", Lines(past[0]) == 0, Lines(past[0]));
+
+    await Pick("Immich");
+    Check("release notes: Immich has its own", Lines(immich[0]) == Cut(immich[0]) && Lines(edition) == 0 && Read().Contains("Version 4.0.1") && Read().Contains(Say("Installée", "Installed")), Lines(immich[0]));
+    await Save("9-notes-immich");
+    Toggle(Folds()[0]);
+    await Settle();
+    var (cut, long_) = (Lines(immich[1]), Longer().Count);
+    Check("release notes: a long list shows its beginning", cut == Cut(immich[1]) && cut < immich[1].Changes.Length && long_ > 1, $"{cut} of {immich[1].Changes.Length}, {long_} button(s)");
+    await Save("9-notes-immich-open");
+    foreach (var button in Longer()) Toggle(button);
+    await Settle();
+    Check("release notes: then all of it", Lines(immich[1]) == immich[1].Changes.Length && Longer().TrueForAll(button => button.Content as string == Say("Réduire", "Show less")), Lines(immich[1]));
+    foreach (var button in Longer()) Toggle(button);
+    Toggle(Folds()[0]);
+    await Settle();
+    Check("release notes: and its beginning again", Lines(immich) == Cut(immich[0]), Lines(immich));
+    await Pick(Product.Name);
 
     // Without accents or capitals.
     Find<TextBox>("Query").Text = Say("SIGNEES", "SIGNED BY");
     await Settle();
-    Check("release notes: search, the result unfolded", Lines() == 1 && Folds() is [{ IsChecked: true }] && Read().Contains("4.0.1.1") && !Seen("Latest"), Lines());
+    Check("release notes: search, the result unfolded", Lines(edition) == 1 && Folds() is [{ IsChecked: true }] && Read().Contains("4.0.1-1") && !Seen("Latest"), Lines(edition));
     await Save("9-notes-search");
-    Find<TextBox>("Query").Text = "4.0.1.2";
+    Find<TextBox>("Query").Text = "4.0.1-3";
     await Settle();
-    Check("release notes: a number gives the whole version", Lines() == Releases.All.Single(notes => notes.Version == "4.0.1.2").Changes.Length, Lines());
+    var asked = edition.Single(notes => notes.Version == "4.0.1-3");
+    Check("release notes: a number gives the whole version", Lines(asked) == asked.Changes.Length && Lines(edition) == asked.Changes.Length, Lines(edition));
     Find<TextBox>("Query").Text = "zzz";
     await Settle();
-    Check("release notes: nothing found, and it says so", Lines() == 0 && Seen("Empty") && !Seen("Before") && !Seen("Latest"));
+    Check("release notes: nothing found, and it says so", Lines(edition) == 0 && Seen("Empty") && !Seen("Before") && !Seen("Latest") && !Seen("Ending"));
     Find<TextBox>("Query").Text = "";
-    ((ISelectionItemProvider)UIElementAutomationPeer.CreatePeerForElement(Choose(Say("Corrections", "Fixes"))).GetPattern(PatternInterface.SelectionItem)).Select();
-    await Settle();
-    Check("release notes: a single kind, everywhere", Lines() == Releases.All.Sum(notes => notes.Changes.Count(change => change.Sort == Sort.Fixed)) && !Seen("Empty"), Lines());
+    await Pick(Say("Corrections", "Fixes"));
+    while (Seen("OlderButton"))
+    {
+      Click("OlderButton");
+      await Settle(200);
+    }
+    Check("release notes: a single kind, everywhere", Lines(edition) == edition.Sum(notes => notes.Changes.Count(change => change.Sort == Sort.Fixed)) && !Seen("Empty"), Lines(edition));
     await Save("9-notes-fixes");
-    Choose(Say("Tout", "All")).IsChecked = true;
-    await Settle();
-    Check("release notes: everything comes back, folded", Lines() == latest.Changes.Length && Folds().TrueForAll(each => each.IsChecked == false), Lines());
+    await Pick(Say("Tout", "All"));
+    Check("release notes: everything comes back, folded", Lines(edition) == Cut(edition[0]) && Folds().TrueForAll(each => each.IsChecked == false) && Folds().Count == Math.Min(shelf, past.Count), Lines(edition));
   }
 
   /// <summary>Toggles as a screen reader would: no click is sent.</summary>
@@ -523,7 +627,7 @@ sealed class Captures(string folder, string? theme)
   async Task Language(FakeHost host)
   {
     await Go(Section.Options);
-    Check("about: the installed version and that of Immich", Text("Versions") == $"{Product.Name} {FakeHost.Installed}, {Say("avec", "with")} Immich {Releases.All[0].Immich}", Text("Versions"));
+    Check("about: the installed version and that of Immich", Text("Versions") == $"{Product.Name} {FakeHost.Installed}, {Say("avec", "with")} Immich {Format.Immich(FakeHost.Installed)}", Text("Versions"));
     var (mine, other) = English ? ("en", "fr") : ("fr", "en");
     Find<Choice>("Spoken").SelectedIndex = English ? 0 : 1;
     await Settle();
@@ -625,6 +729,8 @@ sealed class Captures(string folder, string? theme)
     Asked?.Close(false);
     await Settle();
 
+    await Storage(host);
+
     // At the smallest size allowed, everything must stay readable.
     (window.Width, window.Height) = (window.MinWidth, window.MinHeight);
     foreach (var section in (Section[])[Section.Home, Section.Resources, Section.Sharing, Section.Backups, Section.Updates, Section.Notes, Section.Options])
@@ -633,6 +739,109 @@ sealed class Captures(string folder, string? theme)
       await Save($"8-small-{section}", tall: false);
     }
     (window.Width, window.Height) = (1140, 800);
+  }
+
+  /// <summary>Photos on another drive, back again, then a reset.</summary>
+  async Task Storage(FakeHost host)
+  {
+    Check("storage: on this computer at first", Seen("ChooseButton") && !Seen("SendRow") && !Seen("CacheRow") && !Seen("ReturnButton") && Find<Setting>("StoreRow").Note!.Contains("media"), Find<Setting>("StoreRow").Note);
+    var page = (OptionsPage)Page;
+    const string folder = @"W:\Immich";
+    var choosing = page.UseStore(folder);
+    await Settle();
+    Check("storage: what will happen is said first", Asked is { Content: TextBlock text } && text.Text.Contains(folder) && text.Text.Contains(Say("seul exemplaire", "only place")) && Orders(host).Count == 0);
+    await Save("7-settings-storage-ask");
+    await Asked!.Act();
+    await choosing;
+    await Settle();
+    Check("storage: the folder is given to the host", Orders(host) is [var chosen] && Same(chosen, """{"cmd":"store","folder":"W:\\Immich"}""") && Find<Setting>("StoreRow").Note == folder && Seen("SendRow") && Seen("CacheRow") && !Seen("ChooseButton"));
+    var store = host.Status["store"]!;
+    (store["waiting"], store["waitingBytes"], store["cacheBytes"]) = (128, 3650722201L, 4509715660L);
+    await window.Session.Refresh();
+    var (sending, cache) = (Find<Setting>("SendRow"), Find<Setting>("CacheRow"));
+    Check("storage: what is still to be sent", sending.Note == Say("128 fichiers à envoyer, 3,4 Go", "128 files to send, 3.4 GB") && sending.Busy && cache.Note == Say("4,2 Go occupés", "4.2 GB used"), $"{sending.Note}, {cache.Note}");
+    await Save("7-settings-storage");
+    Find<Choice>("Cache").SelectedIndex = 3;
+    await Settle();
+    Check("storage: the size of the cache", Orders(host) is [var size] && Same(size, """{"cmd":"save","settings":{"store":{"cacheMb":10240}}}"""));
+    (store["waiting"], store["held"]) = (0, 2);
+    await window.Session.Refresh();
+    Check("storage: what waits for the copy", sending.Note!.StartsWith(Say("À jour. 2 fichiers", "Up to date. 2 files")) && !sending.Busy, sending.Note);
+
+    Click("ReturnButton");
+    await Settle();
+    Check("storage: bringing back is explained", Asked is { Danger: false, Content: TextBlock back } && back.Text.Contains(folder));
+    await Asked!.Act();
+    await Settle();
+    Check("storage: bringing back is asked for", Orders(host) is [var order] && Same(order, """{"cmd":"store-off"}"""));
+    (store["returning"], store["left"], store["held"]) = (true, 57, 0);
+    await window.Session.Refresh();
+    Check("storage: what is still to come back", sending.Note == Say("57 fichiers à ramener", "57 files left") && Seen("StayButton") && !Seen("ReturnButton"), sending.Note);
+    store["error"] = Say("Espace insuffisant sur ce PC", "Not enough space on this computer");
+    await window.Session.Refresh();
+    Check("storage: why it does not come back", sending.Note == Say("57 fichiers à ramener. Espace insuffisant sur ce PC.", "57 files left. Not enough space on this computer."), sending.Note);
+    store["error"] = null;
+    Click("StayButton");
+    await Settle();
+    Check("storage: one can change one's mind", Orders(host) is [var stay] && Same(stay, """{"cmd":"store-keep"}"""));
+    (store["returning"], store["left"], store["lost"]) = (false, 0, 3);
+    await window.Session.Refresh();
+    Check("storage: what the return did not find", sending.Note == Say("Retour incomplet, il manque 3 fichiers", "Return incomplete, 3 files missing"), sending.Note);
+    Click("ReturnButton");
+    await Settle();
+    Check("storage: where to look for it", Asked is { Danger: false, Content: StackPanel { Children: [TextBlock missing, CheckBox { IsChecked: false }] } } && missing.Text.Contains(folder), Asked?.Title);
+    await Save("7-settings-storage-incomplete");
+    await Asked!.Act();
+    await Settle();
+    Check("storage: another try", Orders(host) is [var again] && Same(again, """{"cmd":"store-off","partial":false}"""));
+    (store["lost"], store["away"], store["error"]) = (0, true, Say("W:\\Immich est introuvable", "W:\\Immich cannot be found"));
+    await window.Session.Refresh();
+    Check("storage: missing, and where the new photos go", sending.Note!.Contains(Say("introuvable. Les nouvelles photos attendent", "cannot be found. New photos wait")) && !sending.Busy, sending.Note);
+    await Save("7-settings-storage-missing");
+    Click("ReturnButton");
+    await Settle();
+    Check("storage: lost for good, a red button says what will be missing", Asked is { Danger: true });
+    await Save("7-settings-storage-lost");
+    await Asked!.Act();
+    await Settle();
+    Check("storage: going on without it", Orders(host) is [var forced] && Same(forced, """{"cmd":"store-off","force":true}"""));
+    (store["folder"], store["away"], store["error"], store["cacheBytes"]) = (null, false, null, 0);
+    await window.Session.Refresh();
+
+    host.Occupied = folder;
+    choosing = page.UseStore(folder);
+    await Settle();
+    await Asked!.Act();
+    await Settle();
+    Check("storage: a library already there leads to a question", Asked is { Danger: false } && Asked.Title!.Contains(Say("Reprendre", "Take over")) && store["folder"] is null, Asked?.Title);
+    await Save("7-settings-storage-occupied");
+    await Asked!.Act();
+    await choosing;
+    Check("storage: then it is taken over", Orders(host) is [_, var adopted] && Same(adopted, """{"cmd":"store","folder":"W:\\Immich","adopt":true}"""));
+    host.Occupied = null;
+    Click("ResetButton");
+    await Settle();
+    Check("reset: what becomes of the files elsewhere", Asked is { Content: StackPanel { Children: [TextBlock elsewhere, ..] } } && elsewhere.Text.Contains(folder) && elsewhere.Text.Contains(Say("accès à distance", "remote access")), Asked?.Title);
+    await Save("7-settings-reset-storage");
+    Asked!.Close(false);
+    store["folder"] = null;
+    await window.Session.Refresh();
+
+    Click("ResetButton");
+    await Settle();
+    var boxes = All<CheckBox>(Asked!).ToList();
+    Check("reset: the photos are kept unless one says otherwise", Asked is { Danger: true } && boxes is [{ IsChecked: true }, { IsChecked: false }] && Orders(host).Count == 0);
+    await Save("7-settings-reset");
+    Asked!.Close(false);
+    await Settle();
+    Check("reset: giving up changes nothing", Orders(host).Count == 0 && Page is OptionsPage);
+    Click("ResetButton");
+    await Settle();
+    Toggle(All<CheckBox>(Asked!).Last());
+    await Asked!.Act();
+    await Settle();
+    Check("reset: given to the host, then the home page", Page is HomePage && Orders(host) is [var reset] && Same(reset, """{"cmd":"reset","keepPhotos":true,"settings":true}"""));
+    await Go(Section.Options);
   }
 
   async Task Absent(FakeHost host)
@@ -646,7 +855,7 @@ sealed class Captures(string folder, string? theme)
     Check("host back: so is the page", ((UIElement)window.FindName("Scroll")).IsVisible);
   }
 
-  // ----- Gestes -----
+  // ----- Gestures -----
 
   PageBase Page => (PageBase)((Decorator)window.FindName("Host")).Child;
 
@@ -715,7 +924,7 @@ sealed class Captures(string folder, string? theme)
     return same;
   }
 
-  // ----- Photographies -----
+  // ----- Pictures -----
 
   /// <summary>
   /// Photographs the window in both themes; <paramref name="tall"/> makes it longer until it shows the whole page,

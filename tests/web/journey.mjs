@@ -12,11 +12,11 @@ const remote = process.argv.includes('--remote');
 const [root, work, corpus, hevc, exe='C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'] = process.argv.slice(2).filter(arg=>arg!=='--remote');
 if (!root || !work || !corpus || !hevc || existsSync(work)) throw Error('Give a new work folder and the paths of the corpus');
 mkdirSync(work, {recursive:true});
-const driveFolder = resolve(work, 'subst-vitrine');
+const driveFolder = resolve(work, 'subst-iwe');
 let mounted = false;
 function subst(action) {
-  const python = process.env.VITRINE_TEST_PYTHON;
-  if (!python || !/^[A-Za-z]:[\\/]/.test(python)) throw Error('Set VITRINE_TEST_PYTHON');
+  const python = process.env.IWE_TEST_PYTHON;
+  if (!python || !/^[A-Za-z]:[\\/]/.test(python)) throw Error('Set IWE_TEST_PYTHON');
   execFileSync(python, ['-I', '-B', resolve(import.meta.dirname, '../../server/tools/subst-test.py'), action, driveFolder],
     { stdio: 'inherit', windowsHide: true });
 }
@@ -158,7 +158,7 @@ try {
   browser=await edge(exe,work);
   log('Edge',browser.version);
   page=await browser.tab();
-  const account={email:'browser@vitrine.localhost',password:randomUUID()+'!aA9'};
+  const account={email:'browser@iwe.localhost',password:randomUUID()+'!aA9'};
   await page.go(base+'/auth/register');
   await setInput(page,'input[type=email]',account.email);
   await setInput(page,'input[type=password]',account.password);

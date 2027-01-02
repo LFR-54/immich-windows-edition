@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { Bench, NAME, PROGRAM, check, finish, need, until } from './bench.mjs';
 
 const [root, data] = process.argv.slice(2);
-const config = `${data}/config/vitrine.json`;
+const config = `${data}/config/settings.json`;
 const bench = await Bench.create(root, data);
 
 /** Menu of the icon, as Windows sees it. Its first line is the state. */

@@ -10,7 +10,7 @@ import { until } from './edge.mjs';
 import { probe, startSampler } from './video-tools.mjs';
 
 const [root, work, corpus, mode = 'normal', reserve = '390'] = process.argv.slice(2);
-const python = process.env.VITRINE_TEST_PYTHON;
+const python = process.env.IWE_TEST_PYTHON;
 assert(python && ['normal', 'pressure'].includes(mode) && !existsSync(work));
 mkdirSync(work, { recursive:true });
 const h = await Bench.create(root, join(work, 'data'));

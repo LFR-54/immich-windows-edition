@@ -8,13 +8,13 @@ import { Bench, sleep } from '../host/bench.mjs';
 import { edge, until } from './edge.mjs';
 
 const [root, work, corpus, exe = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'] = process.argv.slice(2);
-const python = process.env.VITRINE_TEST_PYTHON;
+const python = process.env.IWE_TEST_PYTHON;
 if (!root || !work || !corpus || !python || existsSync(work)) throw Error('Paths required and new work folder');
 const names = ['dng', 'jpg', 'mov', 'mov', 'jpg', 'rw2', 'jpg', 'rw2', 'jpg', 'rw2', 'mov']
   .map((ext, i) => 'asset' + String(i).padStart(2, '0') + '.' + ext);
 assert(names.every(file => statSync(join(corpus, file)).isFile()));
 mkdirSync(work, { recursive: true });
-const folder = resolve(work, 'subst-vitrine');
+const folder = resolve(work, 'subst-iwe');
 const h = await Bench.create(root, join(work, 'data'));
 const address = 'http://127.0.0.1:' + h.port;
 const metrics = new Map(), pages = [], events = [];

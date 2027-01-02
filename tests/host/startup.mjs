@@ -25,24 +25,23 @@ await bench.launch();
 async function start(label) {
   const from = performance.now();
   const seconds = () => (performance.now() - from) / 1000;
-  const steps = [];
-  let node;
+  let node, phase, shown;
   await bench.ask({ cmd: 'start' });
   const ended = await until(async () => {
-    const { phase, message } = await bench.status();
-    const step = phase === 'starting' ? message : phase;
-    if (steps.at(-1)?.step !== step) steps.push({ step, at: seconds() });
+    const status = await bench.status();
+    ({ phase } = status);
+    shown = status.steps;
     if (phase !== 'running') node = bench.tree().find((item) => item.command.includes('launch.mjs api')) ?? node;
     return phase === 'running' || phase === 'failed';
   }, 600, 250);
   const total = seconds();
   const [api] = node ? bench.family(node.id) : [];
-  console.log(`${label} : ${steps.map(({ step, at }) => `${at.toFixed(1)} s ${step}`).join(' | ')}`);
+  console.log(`${label}: ${shown.map(({ label, seconds }) => `${label} ${seconds.toFixed(1)} s`).join(' | ')}`);
   console.log(`  processor time of the web interface: ${api?.cpu.toFixed(1)} s`);
-  check(`${label} in less than ${limit} s`, ended && steps.at(-1).step === 'running' && total < Number(limit), `${total.toFixed(1)} s`);
+  check(`${label} in less than ${limit} s`, ended && phase === 'running' && total < Number(limit), `${total.toFixed(1)} s`);
 }
 
-await start('premier lancement');
+await start('first start');
 await bench.stop();
 await start('warm');
 await bench.stop();

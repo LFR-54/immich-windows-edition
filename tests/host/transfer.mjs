@@ -44,19 +44,19 @@ check('without the photos: the server opens all the same and says so', (await ba
 await bare.quit();
 
 // Port of the database taken by another program: the healthy database must not move.
-const { ports } = JSON.parse(readFileSync(`${data}/config/vitrine.json`, 'utf8'));
+const { ports } = JSON.parse(readFileSync(`${data}/config/settings.json`, 'utf8'));
 const asides = () => readdirSync(data).filter((name) => name.startsWith('db.'));
-const refuse = async () => {
+const refuse = async (settings = false) => {
   const before = (await bench.status()).notice?.text;
-  await bench.ask({ cmd: 'restore', name: backup.name });
+  await bench.ask({ cmd: 'restore', name: backup.name, settings });
   return until(async () => {
     const status = await bench.status();
     return status.notice?.text !== before && status.phase === 'failed' && status;
   }, 60, 100);
 };
 const blocker = createServer().listen(ports.postgres, '127.0.0.1');
-let status = await refuse();
-check('busy port: restore refused, nothing moved', status.blockedRestore === backup.name && !status.notice.good && asides().length === 0, status.notice.text);
+let status = await refuse(true);
+check('busy port: restore refused, nothing moved', status.blockedRestore === backup.name && status.blockedSettings && !status.notice.good && asides().length === 0, status.notice.text);
 await new Promise((done) => blocker.close(done));
 await bench.start();
 check('the original database answers afterwards', (await bench.albums()) === 'Holidays');
@@ -73,7 +73,7 @@ await bench.ask({ cmd: 'start' });
 status = await bench.phase('failed', 60);
 check('destroyed database: failure reported', status.message.length > 0, status.message.slice(0, 160));
 status = await refuse();
-check('destroyed database: restore refused without explicit consent', status.blockedRestore === backup.name && asides().length === 0);
+check('destroyed database: restore refused without explicit consent', status.blockedRestore === backup.name && status.blockedSettings === false && asides().length === 0);
 const result = await bench.outcome({ cmd: 'restore', name: backup.name, replace: true });
 check('with this consent, database rebuilt from the backup', result.good && (await bench.albums()) === 'Holidays', `${result.text} (${result.seconds})`);
 check('damaged database set aside, never erased', asides().length === 1 && asides()[0].startsWith('db.illisible-'), asides().join(', '));

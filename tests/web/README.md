@@ -8,7 +8,7 @@ node .\tests\web\journey.mjs C:\work\Program C:\work\web-1 C:\corpus\test-assets
 
 The usual mode uses a local external library with copies of the six files. The bench turns off persistent conversion and turns on on-demand streaming in its own instance. The path of `msedge.exe` can be given as the last argument. These scripts install no driver.
 
-For the remote profile, give the absolute path of Python 3 in `VITRINE_TEST_PYTHON` and add `--remote`. The bench assigns the free letter `R:` to the temporary subfolder `subst-vitrine` once the roles are running, and releases it at the end. It refuses to replace an existing letter. It uses a real local folder to test the decisions of the server, without reproducing the caches or delays of a provider.
+For the remote profile, give the absolute path of Python 3 in `IWE_TEST_PYTHON` and add `--remote`. The bench assigns the free letter `R:` to the temporary subfolder `subst-iwe` once the roles are running, and releases it at the end. It refuses to replace an existing letter. It uses a real local folder to test the decisions of the server, without reproducing the caches or delays of a provider.
 
 The bench creates the account, signs in and uploads a JPEG from the page. It waits for the thumbnails in the timeline, checks the size of the images in the viewer, searches by name, opens the map and checks the answer of the markers. The traffic of the pages is limited to the loopback interface. The remote map style is therefore blocked and its request is recorded. The presence of the canvas and the success of the API do not prove that the base map is drawn.
 
@@ -39,13 +39,13 @@ The program records the peak of private committed memory of each FFmpeg and the 
 This journey requires authorized originals on NTFS, a working copy of the program, Python for Windows x64 and a new folder on C:. No private file is part of the repository. The corpus contains one DNG, four JPEG, three RW2 and three MOV files. The sorted list must follow the order of `private-corpus.py`. The first video is also used for the on-the-fly streaming test. Do not replace the corpus of eleven items with a full photo folder.
 
 ```powershell
-$env:VITRINE_TEST_PYTHON = 'C:\tools\python.exe'
-& $env:VITRINE_TEST_PYTHON -I -B .\tests\web\private-corpus.py copy A:\authorized-corpus C:\test\copies
+$env:IWE_TEST_PYTHON = 'C:\tools\python.exe'
+& $env:IWE_TEST_PYTHON -I -B .\tests\web\private-corpus.py copy A:\authorized-corpus C:\test\copies
 node .\tests\web\media.mjs C:\test\Program C:\test\journey C:\test\copies\Photos
-& $env:VITRINE_TEST_PYTHON -I -B .\tests\web\private-corpus.py check A:\authorized-corpus C:\test\copies
+& $env:IWE_TEST_PYTHON -I -B .\tests\web\private-corpus.py check A:\authorized-corpus C:\test\copies
 ```
 
-The parent folder `C:\test` must already exist. The first script refuses reparse points in the paths of the corpus, gives neutral names to the copies and checks their SHA-256. Run the last check even if Edge or the program stops with an error. After looking at the images and checking the result, delete the test folders, including the Edge profiles, the database, the logs, the screenshots, the converted files, the copies and their digests. The bench never deletes a folder by itself. If the bench was killed abruptly, check the temporary letter and only call `server/tools/subst-test.py detach` with the `subst-vitrine` folder of this test.
+The parent folder `C:\test` must already exist. The first script refuses reparse points in the paths of the corpus, gives neutral names to the copies and checks their SHA-256. Run the last check even if Edge or the program stops with an error. After looking at the images and checking the result, delete the test folders, including the Edge profiles, the database, the logs, the screenshots, the converted files, the copies and their digests. The bench never deletes a folder by itself. If the bench was killed abruptly, check the temporary letter and only call `server/tools/subst-test.py detach` with the `subst-iwe` folder of this test.
 
 The bench creates an account through the API before signing in on the Immich page. It keeps the conversion settings of the version shipped. The map and reverse geocoding are off for these tests. The upload button opens the Edge file picker for each copy. Both the answer of the server and the appearance in the library are required. A second series is created through the external library API with the same local copies. Finally, the first video is copied to the temporary drive described above.
 

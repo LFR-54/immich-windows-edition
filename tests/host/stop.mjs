@@ -16,9 +16,16 @@ const refused = await bench.phase('failed', 20);
 check('busy port: clear message, nothing started', refused.message.includes(String(bench.port)) && bench.tree().length === 0, refused.message);
 await new Promise((done) => blocker.close(done));
 
+const plain = (seen) => seen.at(-1).steps.map(({ name, state }) => `${name}=${state}`).join(' ');
+const failedSteps = refused.steps.map(({ name, state }) => `${name}=${state}`).join(' ');
+check('the step that failed is shown', /^checks=failed database=waiting/.test(failedSteps), failedSteps);
 let start = performance.now();
+await bench.ask({ cmd: 'start' });
+const starting = await bench.steps('running');
+console.log(`       first start: ${since(start)}: ${starting.at(-1).steps.map(({ label, seconds }) => `${label} ${seconds.toFixed(1)} s`).join(', ')}`);
+const ordered = starting.every(({ steps }) => !/waiting.*(running|done)|running.*running/.test(steps.map(({ state }) => state).join(' ')));
+check('steps of the start, one after the other', ordered && starting.length >= 5 && !/waiting|running|failed/.test(plain(starting)), `${starting.length} states seen`);
 await bench.start();
-console.log(`       first start: ${since(start)}`);
 await until(() => /Geodata import completed/.test(bench.log('microservices')), 90);
 
 const second = spawnSync(`${bench.root}/${PROGRAM}`, ['serve', '--data', bench.data], { encoding: 'utf8', timeout: 10_000, windowsHide: true });
@@ -59,8 +66,11 @@ check('every port limited to this computer', open.length > 0 && open.every((part
 const silent = connect(bench.port, '127.0.0.1').on('error', () => {});
 await once(silent, 'connect');
 start = performance.now();
-await bench.stop();
+await bench.ask({ cmd: 'stop' });
+const stopping = await bench.steps('stopped');
 const time = since(start);
+const closed = stopping.at(-1).steps.map(({ label, seconds }) => `${label} ${seconds.toFixed(1)} s`).join(', ');
+check('steps of the stop', stopping.some(({ text }) => text.startsWith('jobs=running')) && plain(stopping) === 'jobs=done close-web=done close-queue=done close-database=done', closed);
 await sleep(500);
 check('complete stop, despite a silent connection', bench.tree().length === 0, time);
 silent.destroy();

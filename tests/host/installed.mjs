@@ -17,7 +17,7 @@ const link = join(process.env.APPDATA, `Microsoft/Windows/Start Menu/Programs/${
 const CURRENT = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion';
 const registry = (key, ...args) => spawnSync('reg.exe', ['query', `${CURRENT}\\${key}`, ...args], { encoding: 'utf8', windowsHide: true });
 const autostart = () => /REG_SZ\s+(.*)/.exec(registry('Run', '/v', trial).stdout)?.[1].trim();
-const registered = () => registry('Uninstall\\Vitrine.Essai.15477944_is1').status === 0;
+const registered = () => registry(`Uninstall\\${trial}_is1`).status === 0;
 const powershell = (...args) =>
   execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', ...args], { encoding: 'utf8', windowsHide: true }).trim();
 const load = () => `computer at ${powershell('-Command', '(Get-CimInstance Win32_Processor).LoadPercentage')} %`;
@@ -68,5 +68,5 @@ const uninstaller = readdirSync(`${app}/setup`).find((name) => /^unins\d+\.exe$/
 const removed = spawnSync(`${app}/setup/${uninstaller}`, ['/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'], { windowsHide: true, timeout: 300_000 });
 check('uninstall while the host is running', removed.status === 0 && (await until(() => !existsSync(app), 30)), since(start));
 check('no process, shortcut, startup or registration left', running().length === 0 && !existsSync(link) && !autostart() && !registered());
-check('library kept', readFileSync(`${data}/db/PG_VERSION`, 'utf8').trim() === '19' && existsSync(`${data}/config/vitrine.json`));
+check('library kept', readFileSync(`${data}/db/PG_VERSION`, 'utf8').trim() === '19' && existsSync(`${data}/config/settings.json`));
 finish();

@@ -34,12 +34,14 @@ static class Logic
     // The thousands separator is a narrow no-break space.
     static string Plain(string text) => text.Replace('\u202f', ' ').Replace('\u00a0', ' ');
     string[] sizes = [Format.Size(0), Format.Size(999), Format.Size(1000), Format.Size(1.2 * (1 << 30)), Format.Size(12.0 * (1L << 30)), Format.Megabytes(0.2)];
-    Check("tailles", sizes is ["0 octets", "999 octets", "1 Ko", "1,2 Go", "12 Go", "0 Mo"], string.Join(" | ", sizes));
+    Check("French: sizes", sizes is ["0 octets", "999 octets", "1 Ko", "1,2 Go", "12 Go", "0 Mo"], string.Join(" | ", sizes));
     string[] counts = [Format.Count(0, "fichier"), Format.Count(1, "fichier"), Plain(Format.Count(12806, "fichier"))];
     Check("French: singular and plural", counts is ["0 fichier", "1 fichier", "12 806 fichiers"], string.Join(" | ", counts));
     string[] days = [Format.Day(DateTime.Now), Format.Day(DateTime.Now.AddDays(-1)), Format.Day(new(2025, 5, 1)), Format.Date(new(2025, 5, 12, 3, 30, 0))];
     Check("French: dates", days is ["aujourd'hui", "hier", "1er mai 2025", "le 12 mai 2025 à 03:30"], string.Join(" | ", days));
-    Check("heures", Format.Minutes("03:30") == 210 && Format.Clock(210) == "03:30" && Format.Parse("2026-01-05 03:30:00") == new DateTime(2026, 1, 5, 3, 30, 0));
+    Check("times", Format.Minutes("03:30") == 210 && Format.Clock(210) == "03:30" && Format.Parse("2026-01-05 03:30:00") == new DateTime(2026, 1, 5, 3, 30, 0));
+    string[] lengths = [Format.Duration(0.04), Format.Duration(3.96), Format.Duration(12.4), Format.Duration(59.7), Format.Duration(125)];
+    Check("French: lengths of time", lengths is ["0,0 s", "4,0 s", "12 s", "1 min 0 s", "2 min 5 s"], string.Join(" | ", lengths));
     Check("French: sentences", (Format.Sentence("le port est pris"), Format.Sentence("Prêt !"), Format.Sentence("")) == ("Le port est pris.", "Prêt !", ""));
   }
 
@@ -50,7 +52,7 @@ static class Logic
     string[] counts = [Format.Count(0, "file"), Format.Count(1, "file"), Format.Count(12806, "file")];
     Check("English: singular and plural", counts is ["0 files", "1 file", "12,806 files"], string.Join(" | ", counts));
     string[] days = [Format.Day(DateTime.Now), Format.Day(DateTime.Now.AddDays(-1)), Format.Day(new(2025, 5, 1)), Format.Date(new(2025, 5, 12, 3, 30, 0))];
-    Check("anglais : dates", days is ["today", "yesterday", "May 1, 2025", "May 12, 2025 at 03:30"], string.Join(" | ", days));
+    Check("English: dates", days is ["today", "yesterday", "May 1, 2025", "May 12, 2025 at 03:30"], string.Join(" | ", days));
     Check("language given by the icon, in any letter case", (Speech.Parse("fr"), Speech.Parse("EN")) == (Tongue.Fr, Tongue.En));
   }
 
@@ -58,10 +60,17 @@ static class Logic
   static void Notes()
   {
     var built = File.ReadAllText(Path.Combine(Path.GetDirectoryName(Here())!, "..", "..", "installer", "release.txt")).Trim();
-    var all = Releases.All;
-    Check("release notes: the first one is the version being built", all[0].Version == built, $"{all[0].Version}, release.txt says {built}");
-    var ordered = all.Zip(all.Skip(1)).All(pair => new Release(pair.First.Version, "", "", 0, "").IsNewerThan(pair.Second.Version) && pair.First.Date >= pair.Second.Date);
-    Check("release notes: from the most recent to the oldest", ordered);
+    Check("release notes: the first one is the version being built", Releases.Edition[0].Version == built, $"{Releases.Edition[0].Version}, release.txt says {built}");
+    Check("release notes: those of Immich start with the version it contains", Releases.Immich[0].Version == Format.Immich(built), Releases.Immich[0].Version);
+    foreach (var channel in Enum.GetValues<WindowsEdition.Panel.Channel>())
+    {
+      var all = Releases.Of(channel);
+      var ordered = all.Zip(all.Skip(1)).All(pair => new Release(pair.First.Version, "", "", 0, "").IsNewerThan(pair.Second.Version) && pair.First.Date >= pair.Second.Date);
+      Check($"release notes, {channel}: from the most recent to the oldest", ordered);
+      Check($"release notes, {channel}: no line twice", all.SelectMany(notes => notes.Changes).Select(change => change.Text).ToList() is var lines && lines.Distinct().Count() == lines.Count);
+    }
+    string[] pages = [Releases.Site(WindowsEdition.Panel.Channel.Immich, "4.0.0"), Releases.Site(WindowsEdition.Panel.Channel.Edition, "4.0.1.1"), Releases.Site(WindowsEdition.Panel.Channel.Edition, "4.0.1-5")];
+    Check("release notes: page of a version", pages[0].EndsWith("immich/releases/tag/v4.0.0") && pages[1].EndsWith("immich-windows-edition/releases/tag/4.0.1.1") && pages[2].EndsWith("immich-windows-edition/releases"), string.Join(" ", pages));
   }
 
   static string Here([CallerFilePath] string path = "") => path;
@@ -69,9 +78,10 @@ static class Logic
   static void Versions()
   {
     static bool Newer(string version, string than) => new Release(version, "", "", 0, "").IsNewerThan(than);
-    Check("more recent version recognized", Newer("4.0.10.1", "4.0.9.3") && Newer("4.0.1.6", "4.0.1-5") && Newer("4.0.1.10", "4.0.1.9") && Newer("4.1.0.1", "4.0.9.9") && Newer("4.0.1.1", "dev"));
-    Check("equal or older version set aside", !Newer("4.0.1.6", "4.0.1.6") && !Newer("4.0.1.6", "4.0.1-6") && !Newer("4.0.1-5", "4.0.1.6") && !Newer("3.9.9.9", "4.0.0.1"));
-    Check("numbers: old spelling and Immich version", Format.Release("4.0.1-5") == "4.0.1.5" && Format.Immich("4.0.1.6") == "4.0.1" && Format.Immich("4.0.1-5") == "4.0.1" && Format.Immich("dev") == "dev");
+    Check("more recent version recognized", Newer("4.0.10.1", "4.0.9.3") && Newer("4.0.1.2", "4.0.1.1") && Newer("4.0.1.10", "4.0.1.9") && Newer("4.1.0.1", "4.0.9.9") && Newer("4.0.1.1", "dev"));
+    Check("equal or older version set aside", !Newer("4.0.1.1", "4.0.1.1") && !Newer("4.0.1.1", "4.0.1.2") && !Newer("3.9.9.9", "4.0.0.1"));
+    Check("the count started again at 4.0.1.1", Newer("4.0.1.6", "4.0.1-5") && Newer("4.0.1.1", "4.0.1.6") && Newer("4.0.1.1", "4.0.1-5") && Newer("4.0.1.7", "4.0.1.1") && !Newer("4.0.1.6", "4.0.1.1") && !Newer("4.0.1-5", "4.0.1.6"));
+    Check("Immich version inside ours", Format.Immich("4.0.1.1") == "4.0.1" && Format.Immich("4.0.1-5") == "4.0.1" && Format.Immich("dev") == "dev");
   }
 
   static async Task Updates()
@@ -153,7 +163,7 @@ static class Logic
   {
     async Task<string> Exchange(string? answer)
     {
-      var name = $"vitrine-essai-{Guid.NewGuid():N}";
+      var name = $"iwe-essai-{Guid.NewGuid():N}";
       await using var server = Serve(name);
       var serving = Task.Run(async () =>
       {
@@ -190,7 +200,7 @@ static class Logic
     var nobody = "";
     try
     {
-      await new PipeHost($"vitrine-essai-{Guid.NewGuid():N}").Ask(new { cmd = "status" });
+      await new PipeHost($"iwe-essai-{Guid.NewGuid():N}").Ask(new { cmd = "status" });
     }
     catch (IOException error)
     {

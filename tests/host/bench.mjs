@@ -47,12 +47,12 @@ export const freePort = () =>
     });
   });
 
-/** Same calculation as `Layout::instance` in the host. */
-function instanceOf(data) {
+/** Same calculation as `Layout::instance` in the host. Up to 4.0.1.6, the name was "vitrine". */
+function instanceOf(data, name = 'immich-windows-edition') {
   const text = resolve(data).toLowerCase().replaceAll('/', '\\').replace(/\\+$/, '');
   let hash = 0xcbf29ce484222325n;
   for (const byte of Buffer.from(text)) hash = ((hash ^ BigInt(byte)) * 0x100000001b3n) & 0xffffffffffffffffn;
-  return `vitrine-${hash.toString(16).padStart(16, '0')}`;
+  return `${name}-${hash.toString(16).padStart(16, '0')}`;
 }
 
 export const kill = (pid) => process.kill(pid, 'SIGKILL');
@@ -79,10 +79,10 @@ export function withLauncher(source, root, launcher) {
 }
 
 export class Bench {
-  constructor(root, data) {
+  constructor(root, data, name) {
     this.root = resolve(root);
     this.data = resolve(data);
-    this.instance = instanceOf(data);
+    this.instance = instanceOf(data, name);
     // An interrupted test leaves nothing behind: the death of the host takes all its processes with it.
     process.on('exit', () => this.host?.kill('SIGKILL'));
   }
@@ -94,7 +94,7 @@ export class Bench {
     // The tests read messages: they want them in French, whatever the language of Windows. They do not
     // look for a new version on the Internet.
     const all = { language: 'fr', web: { port: web }, ports: { postgres, valkey, ml }, startup: { startServer: false }, update: { check: false }, ...settings };
-    writeFileSync(`${data}/config/vitrine.json`, JSON.stringify(all));
+    writeFileSync(`${data}/config/settings.json`, JSON.stringify(all));
     const bench = new Bench(root, data);
     bench.port = web;
     return bench;
@@ -173,6 +173,28 @@ export class Bench {
     return { ...(await this.backups())[0], seconds: since(start) };
   }
 
+  /** Waits for the jobs to be over: nothing left to do, three times in a row. */
+  async idle(seconds = 240) {
+    let quiet = 0;
+    return until(async () => {
+      const { active, waiting } = (await this.status()).queues;
+      quiet = active === 0 && waiting === 0 ? quiet + 1 : 0;
+      return quiet === 3;
+    }, seconds, 700);
+  }
+
+  /** Follows the steps shown to the user until they change and `phase` is reached. Returns each list seen, in order. */
+  async steps(phase, seconds = 120) {
+    const seen = [];
+    await until(async () => {
+      const status = await this.status();
+      const text = status.steps.map(({ name, state }) => `${name}=${state}`).join(' ');
+      if (seen.at(-1)?.text !== text) seen.push({ text, steps: status.steps });
+      return seen.length > 1 && status.phase === phase;
+    }, seconds, 20);
+    return seen;
+  }
+
   /** Gives a long command and waits for its report, with the server running again. */
   async outcome(order, seconds = 180) {
     const before = JSON.stringify((await this.status()).notice);
@@ -236,7 +258,7 @@ export class Bench {
   }
 
   async admin() {
-    this.account = { email: 'test@vitrine.localhost', password: crypto.randomUUID(), name: 'Test' };
+    this.account = { email: 'test@iwe.localhost', password: crypto.randomUUID(), name: 'Test' };
     await this.api('POST', '/auth/admin-sign-up', this.account);
     ({ accessToken: this.token } = await this.api('POST', '/auth/login', this.account));
   }

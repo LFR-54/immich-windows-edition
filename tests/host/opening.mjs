@@ -16,7 +16,7 @@ const root = `${folder}/programme`;
 const { current } = JSON.parse(readFileSync(`${source}/install.json`, 'utf8'));
 mkdirSync(`${root}/panel`, { recursive: true });
 copyFileSync(`${source}/${PROGRAM}`, `${root}/${PROGRAM}`);
-const versions = ['4.0.1-1', '4.0.1.2'];
+const versions = ['4.0.1.1', '4.0.1.2'];
 for (const version of versions) {
   mkdirSync(`${root}/versions/${version}`, { recursive: true });
   for (const part of readdirSync(`${source}/versions/${current}`)) {

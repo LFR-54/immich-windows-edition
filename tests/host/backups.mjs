@@ -1,6 +1,6 @@
 // Backup, restore, cut in the middle of a restore, damaged backup, settings alone, other folder.
 // Usage: node backups.mjs <program> <new data folder> <test-assets corpus>
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, truncateSync, unlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, truncateSync, unlinkSync, writeFileSync } from 'node:fs';
 import { Bench, check, finish, kill, need, since, sleep, until } from './bench.mjs';
 
 const [root, data, corpus] = process.argv.slice(2);
@@ -31,7 +31,7 @@ check('safety copy taken before the restore', (await bench.backups()).some((back
 // Sudden cut while the database is being replaced, then immediate restart.
 await bench.album('Witness');
 await bench.ask({ cmd: 'restore', name: first.name });
-const marker = `${data}/db/vitrine.restauration`;
+const marker = `${data}/db/host.restoring`;
 const started = await until(() => existsSync(marker), 60, 5);
 await sleep(400);
 const cut = started && existsSync(marker);
@@ -55,15 +55,30 @@ await bench.save({ limits: { cpuPercent: 55 }, language: 'en' });
 const { settingsChanges } = await bench.status();
 result = await bench.outcome({ cmd: 'restore', name: second.name, database: false, settings: true });
 const settings = await bench.ask({ cmd: 'settings' });
-const written = JSON.parse(readFileSync(`${data}/config/vitrine.json`, 'utf8'));
+const written = JSON.parse(readFileSync(`${data}/config/settings.json`, 'utf8'));
 check('settings alone put back', result.good && settings.limits.cpuPercent === 33 && written.limits.cpuPercent === 33, `${settings.limits.cpuPercent} %`);
 const restored = await bench.status();
 check('the report is in the language put back', restored.language === 'fr' && /remise en place/.test(result.text), result.text);
 check('the panel knows that the settings have changed', restored.settingsChanges === settingsChanges + 1, `${settingsChanges} then ${restored.settingsChanges}`);
 
 await bench.ask({ cmd: 'delete-backup', name: second.name });
-const left = await bench.backups();
+let left = await bench.backups();
 check('backup erased on demand only', left.length > 0 && !left.some((backup) => backup.name === second.name), `${left.length} left`);
+// Filed by date after a backup: the database put back knows the old places, the photos are in the new ones.
+const unfiled = await bench.backUp();
+const config = await bench.api('GET', '/system-config');
+config.storageTemplate.enabled = true;
+await bench.api('PUT', '/system-config', config);
+await bench.api('PUT', '/jobs/storageTemplateMigration', { command: 'start', force: false }).catch(() => {});
+const original = (id) => fetch(`http://127.0.0.1:${bench.port}/api/assets/${id}/original`, { headers: { authorization: `Bearer ${bench.token}` } }).then(({ status }) => status);
+const filed = await until(() => readdirSync(`${data}/media/library`, { recursive: true }).filter((name) => /\.(jpg|rw2)$/.test(name)).length === 2, 60);
+need('photos filed by date', filed);
+await bench.idle();
+result = await bench.outcome({ cmd: 'restore', name: unfiled.name });
+const codes = await Promise.all(ids.map(original));
+check('photos filed since the backup are found again', result.good && codes.every((code) => code === 200) && /2 fichiers rangés ailleurs/.test(bench.log('app')), `codes ${codes}, ${bench.log('app').match(/.*rangés ailleurs.*/)?.[0]}`);
+
+left = await bench.backups();
 // Another backup folder: what was known of the old one says nothing about the new one.
 const last = async () => (await bench.status()).backup.last;
 const known = await until(last, 10, 100);
