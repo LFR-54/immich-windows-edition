@@ -9,7 +9,7 @@ export function protectListeners(setting) {
   if (setting === undefined) return;
   const ranges = setting.split(',');
   if (ranges.some(range => !networks.has(range)) || new Set(ranges).size !== ranges.length) {
-    throw new Error('Invalid VITRINE_NEAR');
+    throw new Error('Invalid IWE_NEAR');
   }
   const allowed = new BlockList();
   allowed.addAddress('127.0.0.1');

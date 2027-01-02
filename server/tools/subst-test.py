@@ -20,7 +20,7 @@ def mapping():
 
 
 def change(action, folder):
-    if action not in ('attach', 'detach') or not folder.is_absolute() or folder.name != 'subst-vitrine':
+    if action not in ('attach', 'detach') or not folder.is_absolute() or folder.name != 'subst-iwe':
         raise ValueError('Expected attach or detach with a disposable test folder')
     if folder.drive.upper() not in ('C:', 'A:') or '..' in folder.parts:
         raise ValueError('Use a local scratch folder on C: or A:')

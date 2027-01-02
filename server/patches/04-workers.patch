@@ -23,7 +23,7 @@ diff --git a/server/src/workers/api.ts b/server/src/workers/api.ts
  }
  
 -bootstrap().catch((error) => {
-+if (!process.env.VITRINE_EMBEDDED) bootstrap().catch((error) => {
++if (!process.env.IWE_EMBEDDED) bootstrap().catch((error) => {
    if (!isStartUpError(error)) {
      console.error(error);
    }
@@ -52,7 +52,7 @@ diff --git a/server/src/workers/maintenance.ts b/server/src/workers/maintenance.
  }
  
 -bootstrap().catch((error) => {
-+if (!process.env.VITRINE_EMBEDDED) bootstrap().catch((error) => {
++if (!process.env.IWE_EMBEDDED) bootstrap().catch((error) => {
    if (!isStartUpError(error)) {
      console.error(error);
    }
@@ -113,7 +113,7 @@ diff --git a/server/src/utils/database.ts b/server/src/utils/database.ts
 +// Close Immich, FUTO and its dedicated LISTEN connection before the host stops PostgreSQL.
 +const pools = new Set<ReturnType<typeof createPostgres>>();
 +export const trackPool = (pool: ReturnType<typeof createPostgres>) => {
-+  if (process.env.VITRINE_EMBEDDED) pools.add(pool);
++  if (process.env.IWE_EMBEDDED) pools.add(pool);
 +  return pool;
 +};
 +export const closePools = async () => {

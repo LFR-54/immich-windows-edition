@@ -9,14 +9,14 @@ import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 const env = process.env;
-assert.equal(env.VITRINE_TEST_EMPTY_PASSWORD_DB, '1', 'A disposable empty test instance is required.');
+assert.equal(env.IWE_TEST_EMPTY_PASSWORD_DB, '1', 'A disposable empty test instance is required.');
 assert.equal(env.IMMICH_HOST, '127.0.0.1');
 assert.equal(env.DB_HOSTNAME, '127.0.0.1');
 assert.equal(env.REDIS_HOSTNAME, '127.0.0.1');
 assert(!env.IMMICH_CONFIG_FILE && !existsSync(join(env.IMMICH_MEDIA_LOCATION, 'upload', '.immich')));
 assert(/^\d+$/.test(env.IMMICH_PORT));
 const sandbox = mkdtempSync(join(tmpdir(), 'password-'));
-const email = 'test@vitrine.localhost';
+const email = 'test@iwe.localhost';
 const secrets = [];
 const secret = (length = 32) => {
   const value = randomBytes(length).toString('base64url').slice(0, length);
@@ -43,7 +43,7 @@ function open(extra = {}) {
       if (index < 0) return;
       const line = buffer.slice(0, index).trim();
       buffer = buffer.slice(index + 1);
-      if (line.startsWith('@vitrine ')) events.push(JSON.parse(line.slice(9)));
+      if (line.startsWith('@iwe ')) events.push(JSON.parse(line.slice(5)));
     }
   });
   child.on('close', code => { result.status = code; result.closed = true; });

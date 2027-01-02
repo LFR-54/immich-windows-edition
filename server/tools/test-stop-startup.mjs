@@ -1,9 +1,9 @@
 // Exercise of the stop while geodata_places is being filled. The data must be new.
 import assert from 'node:assert/strict';
-import { Vitrine, until } from '../../tests/host/bench.mjs';
+import { Bench, until } from '../../tests/host/bench.mjs';
 
 const [root, data] = process.argv.slice(2);
-const h = await Vitrine.create(root, data, { limits: { cpuPercent: 25, playbackPercent: 25 } });
+const h = await Bench.create(root, data, { limits: { cpuPercent: 25, playbackPercent: 25 } });
 const worker = () => h.log('microservices');
 const count = (text, pattern) => [...text.matchAll(pattern)].length;
 try {
@@ -20,10 +20,10 @@ try {
     after: count(after, /geodata records imported/g) });
   assert(!/Successfully imported .* geodata records|Geodata import completed/.test(after), 'Import completed during the stop');
   assert(!/10054|unexpected EOF|terminating connection/.test(h.log('postgres')), 'Connection interrupted');
-  assert(!/arrêt forcé/.test(h.log('vitrine')), 'Forced stop');
+  assert(!/arrêt forcé|forcing it|forced after/.test(h.log('app')), 'Forced stop');
   assert(seconds < 20, 'Time limit of the host exceeded');
   assert(await h.start(180));
-  assert(await until(async () => (await h.status()).queues?.ready === true, 180, 400), 'Worker indisponible');
+  assert(await until(async () => (await h.status()).queues?.ready === true, 180, 400), 'Worker unavailable');
   const final = worker();
   assert.equal(count(final, /Starting geodata import/g), 2);
   assert.equal(count(final, /Geodata import completed/g), 1);

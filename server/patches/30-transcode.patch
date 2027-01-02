@@ -108,7 +108,7 @@ diff --git a/server/src/repositories/media.repository.ts b/server/src/repositori
 @@ -34,7 +35,7 @@
    VideoPacketInfo,
  } from 'src/types.js';
- import { remotePackets } from 'src/utils/vitrine-mp4.js';
+ import { remotePackets } from 'src/utils/windows-mp4.js';
 -import { handlePromiseError } from 'src/utils/misc.js';
 +import { asMediaFailure, MediaResourceError, mediaResourceLine, publishVideo, recoverVideo } from 'src/utils/media-resource.js';
  
@@ -216,7 +216,7 @@ diff --git a/server/src/services/media.service.ts b/server/src/services/media.se
 +import { MediaResourceError } from 'src/utils/media-resource.js';
  import { BaseConfig, ThumbnailConfig } from 'src/utils/media.js';
  import { mimeTypes } from 'src/utils/mime-types.js';
- import { remoteInput, decodeInput, isRemote } from 'src/utils/vitrine-remote.js';
+ import { remoteInput, decodeInput, isRemote } from 'src/utils/windows-remote.js';
 @@ -623,6 +624,7 @@
      } catch (error: any) {
        this.logger.error(`Error occurred during transcoding: ${error.message}`);
@@ -254,7 +254,7 @@ diff --git a/server/src/repositories/job.repository.ts b/server/src/repositories
  import { DelayedError, JobsOptions, Queue, Worker } from 'bullmq';
  import { AsyncLocalStorage } from 'node:async_hooks';
 +import { MediaResourceError } from 'src/utils/media-resource.js';
- import { RemoteReadError } from 'src/utils/vitrine-remote.js';
+ import { RemoteReadError } from 'src/utils/windows-remote.js';
  import { setTimeout } from 'node:timers/promises';
  import { JOBS_CLEAN_BATCH_SIZE } from 'src/constants.js';
 @@ -109,6 +110,12 @@

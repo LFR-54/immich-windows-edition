@@ -8,7 +8,7 @@ diff --git a/server/src/repositories/asset-job.repository.ts b/server/src/reposi
  import { AssetFileType, AssetStatus, AssetType, AssetVisibility } from 'src/enum.js';
 +import { JobName } from 'src/enum.js';
 +import type { JobItem } from 'src/types.js';
-+import { isRemote } from 'src/utils/vitrine-remote.js';
++import { isRemote } from 'src/utils/windows-remote.js';
  import { DB } from 'src/schema/index.js';
  import {
    asUuid,
@@ -129,7 +129,7 @@ diff --git a/server/src/repositories/job.repository.ts b/server/src/repositories
 +    return { ...counts, waiting: counts.waiting + prioritized } as JobCounts;
 +  }
 +
-+  async vitrineCounts() {
++  async windowsCounts() {
 +    const queues = await Promise.all(Object.values(QueueName).map((name) =>
 +      this.getQueue(name).getJobCounts('active', 'waiting', 'prioritized', 'delayed', 'failed'),
 +    ));
@@ -151,7 +151,7 @@ diff --git a/server/src/repositories/job.repository.ts b/server/src/repositories
  
 +    // BullMQ dispatches unprioritized jobs before positive priorities.
 +    // Bulk insertion uses "opts", otherwise the priority would silently be lost.
-+    const remote = process.env.VITRINE_LOCAL_DRIVES
++    const remote = process.env.IWE_LOCAL_DRIVES
 +      ? await this.moduleRef.get(AssetJobRepository, { strict: false }).remoteJobs(items)
 +      : undefined;
      const promises = [];

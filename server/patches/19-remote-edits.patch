@@ -6,7 +6,7 @@ diff --git a/server/src/services/asset.service.ts b/server/src/services/asset.se
    onBeforeLink,
    onBeforeUnlink,
  } from 'src/utils/asset.util.js';
-+import { isRemote } from 'src/utils/vitrine-remote.js';
++import { isRemote } from 'src/utils/windows-remote.js';
  import { updateLockedColumns } from 'src/utils/database.js';
  import { extractTimeZone } from 'src/utils/date.js';
  import { batched, findOrFail } from 'src/utils/misc.js';

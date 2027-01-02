@@ -1,7 +1,7 @@
 # Guard unavailable, empty or incomplete roots and share bounded samples between remote jobs.
-diff --git a/server/src/utils/vitrine-remote.ts b/server/src/utils/vitrine-remote.ts
---- a/server/src/utils/vitrine-remote.ts
-+++ b/server/src/utils/vitrine-remote.ts
+diff --git a/server/src/utils/windows-remote.ts b/server/src/utils/windows-remote.ts
+--- a/server/src/utils/windows-remote.ts
++++ b/server/src/utils/windows-remote.ts
 @@ -1,4 +1,348 @@
 +import { randomUUID } from 'node:crypto';
 +import { createReadStream, createWriteStream } from 'node:fs';
@@ -10,10 +10,10 @@ diff --git a/server/src/utils/vitrine-remote.ts b/server/src/utils/vitrine-remot
 +import { extname, join } from 'node:path';
 +import { pipeline } from 'node:stream/promises';
 +import { mimeTypes } from 'src/utils/mime-types.js';
-+import { firstPictureEnd } from 'src/utils/vitrine-mp4.js';
++import { firstPictureEnd } from 'src/utils/windows-mp4.js';
 +
  export function isRemote(file: string) {
-   const local = process.env.VITRINE_LOCAL_DRIVES;
+   const local = process.env.IWE_LOCAL_DRIVES;
    return !!local && /^[A-Za-z]:[\\/]/.test(file) && !local.includes(file[0].toUpperCase());
  }
 +
@@ -215,10 +215,10 @@ diff --git a/server/src/utils/vitrine-remote.ts b/server/src/utils/vitrine-remot
 +}
 +
 +// The host supplies a private TEMP and permits one microservices process per instance.
-+const scratch = (suffix: string) => join(tmpdir(), 'vitrine-c1-' + randomUUID() + suffix);
++const scratch = (suffix: string) => join(tmpdir(), 'iwe-c1-' + randomUUID() + suffix);
 +export async function recoverRemoteScratch() {
 +  for (const name of await readdir(tmpdir(), { withFileTypes: true })) {
-+    if (name.isFile() && /^vitrine-c1-[a-f0-9-]{36}\.[a-z0-9]+$/i.test(name.name)) {
++    if (name.isFile() && /^iwe-c1-[a-f0-9-]{36}\.[a-z0-9]+$/i.test(name.name)) {
 +      await rm(join(tmpdir(), name.name), { force: true });
 +    }
 +  }
@@ -358,8 +358,8 @@ diff --git a/server/src/services/library.service.ts b/server/src/services/librar
  import { BaseService } from 'src/services/base.service.js';
  import type { JobOf } from 'src/types.js';
  import { mimeTypes } from 'src/utils/mime-types.js';
--import { isRemote } from 'src/utils/vitrine-remote.js';
-+import { RemoteReadError, isRemote, MissingAssets, RemoteCoverage } from 'src/utils/vitrine-remote.js';
+-import { isRemote } from 'src/utils/windows-remote.js';
++import { RemoteReadError, isRemote, MissingAssets, RemoteCoverage } from 'src/utils/windows-remote.js';
  import { batched, findOrFail, handlePromiseError } from 'src/utils/misc.js';
  import { compareUtf8, requireAscending } from 'src/utils/ordered.js';
  
@@ -406,7 +406,7 @@ diff --git a/server/src/services/library.service.ts b/server/src/services/librar
          validImportPaths.push(path.normalize(importPath));
        } else {
 -        this.logger.warn(`Skipping invalid import path: ${importPath}. Reason: ${validation.message}`);
-+        this.logger.warn(process.env.VITRINE_EMBEDDED
++        this.logger.warn(process.env.IWE_EMBEDDED
 +          ? `Scan suspended. Folder not reachable "${importPath}". Check the drive. The entries are kept.`
 +          : `Skipping invalid import path: ${importPath}. Reason: ${validation.message}`);
        }
@@ -416,7 +416,7 @@ diff --git a/server/src/services/library.service.ts b/server/src/services/librar
        this.logger.warn(`No valid import paths found for library ${library.id}`);
      }
  
-+    const guarded = !!process.env.VITRINE_EMBEDDED;
++    const guarded = !!process.env.IWE_EMBEDDED;
 +    const requireRoots = async () => {
 +      for (const root of library.importPaths) {
 +        if (!(await this.validateImportPath(root)).isValid) throw new RemoteReadError('Library root unavailable');
@@ -472,7 +472,7 @@ diff --git a/server/src/services/library.service.ts b/server/src/services/librar
  
    @OnJob({ name: JobName.LibraryRemoveAsset, queue: QueueName.Library })
    async handleAssetRemoval(job: JobOf<JobName.LibraryRemoveAsset>): Promise<JobStatus> {
-+    if (process.env.VITRINE_EMBEDDED) {
++    if (process.env.IWE_EMBEDDED) {
 +      const library = await this.findOrFail(job.libraryId);
 +      for (const root of library.importPaths) {
 +        // Do not replay a stale unlink after a remount. The next full scan reconciles it.
@@ -484,7 +484,7 @@ diff --git a/server/src/services/library.service.ts b/server/src/services/librar
 +      if (isRemote(assetPath)) continue;
        const asset = await this.assetRepository.getByLibraryIdAndOriginalPath(job.libraryId, assetPath);
        if (asset) {
-+        if (process.env.VITRINE_EMBEDDED && await this.storageRepository.checkFileExists(assetPath, R_OK)) continue;
++        if (process.env.IWE_EMBEDDED && await this.storageRepository.checkFileExists(assetPath, R_OK)) continue;
          await this.assetRepository.setOffline([asset.id], new Date());
        }
      }
@@ -495,7 +495,7 @@ diff --git a/server/src/repositories/storage.repository.ts b/server/src/reposito
  import { CrawlOptionsDto, MatchOptionsDto, WalkOptionsDto } from 'src/dtos/library.dto.js';
  import { LoggingRepository } from 'src/repositories/logging.repository.js';
  import { mimeTypes } from 'src/utils/mime-types.js';
-+import { RemoteReadError } from 'src/utils/vitrine-remote.js';
++import { RemoteReadError } from 'src/utils/windows-remote.js';
  
  export interface WatchEvents {
    onReady(): void;
@@ -503,7 +503,7 @@ diff --git a/server/src/repositories/storage.repository.ts b/server/src/reposito
        extensions: mimeTypes.getSupportedFileExtensions(),
      })) {
        for (const { path, message } of errors) {
-+        if (process.env.VITRINE_EMBEDDED) throw new RemoteReadError('Incomplete library walk: ' + message);
++        if (process.env.IWE_EMBEDDED) throw new RemoteReadError('Incomplete library walk: ' + message);
          this.logger.warn(path ? `Unable to walk ${path}: ${message}` : `Unable to walk: ${message}`);
        }
  
@@ -516,7 +516,7 @@ diff --git a/server/src/repositories/job.repository.ts b/server/src/repositories
  import { ModuleRef, Reflector } from '@nestjs/core';
 -import { JobsOptions, Queue, Worker } from 'bullmq';
 +import { DelayedError, JobsOptions, Queue, Worker } from 'bullmq';
-+import { RemoteReadError } from 'src/utils/vitrine-remote.js';
++import { RemoteReadError } from 'src/utils/windows-remote.js';
  import { setTimeout } from 'node:timers/promises';
  import { JOBS_CLEAN_BATCH_SIZE } from 'src/constants.js';
  import { JobConfig } from 'src/decorators.js';
@@ -567,7 +567,7 @@ diff --git a/server/src/services/metadata.service.ts b/server/src/services/metad
  import { isAssetChecksumConstraint } from 'src/utils/database.js';
  import { mergeTimeZone } from 'src/utils/date.js';
  import { mimeTypes } from 'src/utils/mime-types.js';
-+import { remoteInput, remoteRead, decodeInput, isRemote } from 'src/utils/vitrine-remote.js';
++import { remoteInput, remoteRead, decodeInput, isRemote } from 'src/utils/windows-remote.js';
  import { batched, isFaceImportEnabled } from 'src/utils/misc.js';
  import { upsertTags } from 'src/utils/tag.js';
  import { Tasks } from 'src/utils/tasks.js';
@@ -661,7 +661,7 @@ diff --git a/server/src/services/media.service.ts b/server/src/services/media.se
  import { checkFaceVisibility, checkOcrVisibility } from 'src/utils/editor.js';
  import { BaseConfig, ThumbnailConfig } from 'src/utils/media.js';
  import { mimeTypes } from 'src/utils/mime-types.js';
-+import { remoteInput, decodeInput, isRemote } from 'src/utils/vitrine-remote.js';
++import { remoteInput, decodeInput, isRemote } from 'src/utils/windows-remote.js';
  import { batched, clamp } from 'src/utils/misc.js';
  import { getOutputDimensions } from 'src/utils/transform.js';
  

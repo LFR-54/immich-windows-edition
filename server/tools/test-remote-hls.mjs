@@ -10,12 +10,12 @@ assert(files.length > 0, 'Expected server root, then local test videos');
 await import(pathToFileURL(resolve(bundle, 'windows/preload.mjs')).href);
 const load = name => import(pathToFileURL(join(resolve(bundle), 'app/dist', name + '.mjs')).href);
 const { MediaRepository } = await load('repositories/media.repository');
-const { remoteInput } = await load('utils/vitrine-remote');
-const { parseRemoteIndex } = await load('utils/vitrine-mp4');
+const { remoteInput } = await load('utils/windows-remote');
+const { parseRemoteIndex } = await load('utils/windows-mp4');
 const repo = new MediaRepository({ setContext() {} });
 for (const name of files) {
   const local = resolve(name);
-  process.env.VITRINE_LOCAL_DRIVES = local[0].toUpperCase() === 'C' ? 'A' : 'C';
+  process.env.IWE_LOCAL_DRIVES = local[0].toUpperCase() === 'C' ? 'A' : 'C';
   await using copy = await remoteInput(local, true, true);
   const buffer = await readFile(copy.path);
   const { videoStreams: [video] } = await repo.probe(copy.path);

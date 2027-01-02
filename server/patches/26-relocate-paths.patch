@@ -8,7 +8,7 @@ diff --git a/server/src/repositories/database.repository.ts b/server/src/reposit
  
 +  // The host initializes its cluster with ICU locale und. Compare complete
 +  // directory components case-insensitively. Keep the spelling of the suffix.
-+  async migrateVitrinePaths(media?: string) {
++  async migrateWindowsPaths(media?: string) {
 +    const normalize = (root?: string) => {
 +      const value = root?.replaceAll('\\', '/').replace(/\/+$/, '');
 +      if (!value || !/^[a-z]:\/[^:]+$/i.test(value) || value.split('/').some((p) => !p || p === '.' || p === '..')) {
@@ -81,9 +81,9 @@ diff --git a/server/src/services/storage.service.ts b/server/src/services/storag
  
      await this.databaseRepository.withLock(DatabaseLock.MediaLocation, async () => {
        const current = StorageCore.getMediaLocation();
-+      if (process.env.VITRINE_EMBEDDED) {
++      if (process.env.IWE_EMBEDDED) {
 +        if (process.env.IMMICH_WORKERS_INCLUDE === 'api') {
-+          await this.databaseRepository.migrateVitrinePaths(process.env.IMMICH_MEDIA_LOCATION);
++          await this.databaseRepository.migrateWindowsPaths(process.env.IMMICH_MEDIA_LOCATION);
 +        }
 +        return;
 +      }

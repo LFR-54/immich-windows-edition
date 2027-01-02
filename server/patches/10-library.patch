@@ -1,11 +1,11 @@
 # Validate mapped roots directly. Resolve local drives physically and reject invalid paths.
-diff --git a/server/src/utils/vitrine-remote.ts b/server/src/utils/vitrine-remote.ts
+diff --git a/server/src/utils/windows-remote.ts b/server/src/utils/windows-remote.ts
 new file mode 100644
 --- /dev/null
-+++ b/server/src/utils/vitrine-remote.ts
++++ b/server/src/utils/windows-remote.ts
 @@ -0,0 +1,4 @@
 +export function isRemote(file: string) {
-+  const local = process.env.VITRINE_LOCAL_DRIVES;
++  const local = process.env.IWE_LOCAL_DRIVES;
 +  return !!local && /^[A-Za-z]:[\\/]/.test(file) && !local.includes(file[0].toUpperCase());
 +}
 diff --git a/server/src/services/library.service.ts b/server/src/services/library.service.ts
@@ -15,7 +15,7 @@ diff --git a/server/src/services/library.service.ts b/server/src/services/librar
  import { BaseService } from 'src/services/base.service.js';
  import type { JobOf } from 'src/types.js';
  import { mimeTypes } from 'src/utils/mime-types.js';
-+import { isRemote } from 'src/utils/vitrine-remote.js';
++import { isRemote } from 'src/utils/windows-remote.js';
  import { batched, findOrFail, handlePromiseError } from 'src/utils/misc.js';
  import { compareUtf8, requireAscending } from 'src/utils/ordered.js';
  
@@ -24,7 +24,7 @@ diff --git a/server/src/services/library.service.ts b/server/src/services/librar
    }
  
 +  private async physicalPaths(paths: string[], previous: string[] = []) {
-+    if (!process.env.VITRINE_EMBEDDED) return paths;
++    if (!process.env.IWE_EMBEDDED) return paths;
 +    const known = new Map(previous.filter(isRemote).map((value) => [value.toLowerCase(), value]));
 +    const canonical = await Promise.all(paths.map(async (candidate) => {
 +      const invalid = (value: string) => !/^[a-zA-Z]:[\\/]/.test(value) || value.slice(2).includes(':');
@@ -63,7 +63,7 @@ diff --git a/server/src/services/library.service.ts b/server/src/services/librar
      }
  
 -    if (!isAbsolute(importPath)) {
-+    if (!isAbsolute(importPath) || (process.env.VITRINE_EMBEDDED &&
++    if (!isAbsolute(importPath) || (process.env.IWE_EMBEDDED &&
 +      (!/^[a-zA-Z]:[\\/]/.test(importPath) || importPath.slice(2).includes(':')))) {
        validation.message = `Import path must be absolute, try ${path.resolve(importPath)}`;
        return validation;

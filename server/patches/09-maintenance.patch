@@ -19,7 +19,7 @@ diff --git a/server/src/maintenance/maintenance-worker.service.ts b/server/src/m
      );
  
 -    await this.logSecret();
-+    if (!process.env.VITRINE_EMBEDDED) await this.logSecret();
++    if (!process.env.IWE_EMBEDDED) await this.logSecret();
  
      this.moduleRef.get(YuccaService, { strict: false }).setDatabaseHooks({
        tagName: 'yucca.v1.immichBackupFileName',
@@ -41,7 +41,7 @@ diff --git a/server/src/maintenance/maintenance-health.repository.ts b/server/sr
    checkApiHealth(): Promise<void> {
      return new Promise<void>((resolve, reject) => {
        const basePath = dirname(import.meta.filename);
-+      if (process.env.VITRINE_EMBEDDED) {
++      if (process.env.IWE_EMBEDDED) {
 +        const probe = fork(join(basePath, '../../../windows/probe.mjs'), [], {
 +          execArgv: process.execArgv.filter((arg) => !arg.startsWith('--inspect')),
 +          env: { ...process.env, IMMICH_HOST: HEALTH_CHECK_HOST, IMMICH_PORT: '0' },

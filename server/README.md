@@ -49,7 +49,7 @@ Place `walkrs` next to the new `native` and pass `-Modules C:\iwe\astra\modules`
 
 ## Preparing the private cluster
 
-PostgreSQL 19, UTF-8, ICU `und`, SCRAM authentication, loopback interface and private port. Install the pgvector extension files into this PostgreSQL. On creation and at each version change, before any application starts, open the `postgres` database with its administrator, pass `VITRINE_DATABASE_PASSWORD` to the psql process alone and run `psql.exe -X -v ON_ERROR_STOP=1 -f <version>\server\bootstrap.sql`. The [SQL](bootstrap.sql) can be run again and renews the secret of the role. Do not turn on query echo. The server requires the dedicated owner, not a superuser. Restoring replaces the objects of this role in this database. Never share this role with another service. Only accept trusted dumps made by this distribution.
+PostgreSQL 19, UTF-8, ICU `und`, SCRAM authentication, loopback interface and private port. Install the pgvector extension files into this PostgreSQL. On creation and at each version change, before any application starts, open the `postgres` database with its administrator, pass `IWE_DATABASE_PASSWORD` to the psql process alone and run `psql.exe -X -v ON_ERROR_STOP=1 -f <version>\server\bootstrap.sql`. The [SQL](bootstrap.sql) can be run again and renews the secret of the role. Do not turn on query echo. The server requires the dedicated owner, not a superuser. Restoring replaces the objects of this role in this database. Never share this role with another service. Only accept trusted dumps made by this distribution.
 
 ## Running
 
@@ -64,7 +64,7 @@ node.exe --import ./windows/preload.mjs ./windows/launch.mjs microservices
 |---|---|
 | `IMMICH_PORT` | Port of the API, from 1 to 65535 |
 | `IMMICH_MEDIA_LOCATION` | Absolute persistent folder on a local drive, in the form `C:/…` |
-| `DB_USERNAME`, `DB_DATABASE_NAME`, `DB_PASSWORD`, `DB_PORT` | `vitrine`, `immich`, secret of the role and local port |
+| `DB_USERNAME`, `DB_DATABASE_NAME`, `DB_PASSWORD`, `DB_PORT` | `immich`, `immich`, secret of the role and local port |
 | `REDIS_PASSWORD`, `REDIS_PORT` | Valkey secret and local port, noeviction policy |
 | `PG_BIN` | Absolute folder containing pg_dump.exe and psql.exe |
 | `FFMPEG_PATH`, `FFPROBE_PATH` | Absolute paths of the two private executables |
@@ -73,18 +73,20 @@ node.exe --import ./windows/preload.mjs ./windows/launch.mjs microservices
 | Optional variables | Behavior |
 |---|---|
 | `IMMICH_HOST`, `IMMICH_TRUSTED_PROXIES` | API on 127.0.0.1 by default, proxy 127.0.0.1. Stay local until the administrator is created. |
-| `VITRINE_NEAR` | Given by the host to the API role, including during maintenance. List of IPv4 subnets separated by commas, among `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16` and `100.64.0.0/10`. Also allows the exact source `127.0.0.1`. An empty, invalid or duplicate value stops the launch. If absent, no filtering is added. |
+| `IWE_NEAR` | Given by the host to the API role, including during maintenance. List of IPv4 subnets separated by commas, among `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16` and `100.64.0.0/10`. Also allows the exact source `127.0.0.1`. An empty, invalid or duplicate value stops the launch. If absent, no filtering is added. |
 | `IMMICH_ALLOW_SETUP` | `true` only on the first local start |
 | `IMMICH_BUILD_DATA` | The sibling `build` folder by default |
 | `IMMICH_CONFIG_FILE` | Absolute path. Leave it out to keep every setting manageable. |
-| `VITRINE_LOCAL_DRIVES` | Distinct physical letters in upper case, without spaces or separators, for example `AC`. Same value for both roles. If absent, no remote profile. If empty or malformed, the launch is refused. |
-| `VITRINE_ML` | `1` allows the AI according to the Immich setting, on by default. Other values lock it to false without changing the choice in the database. On the first start, or on a configuration change that turns on a function, the worker queues the matching missing jobs and records it in `system_metadata`. |
-| `IMMICH_MACHINE_LEARNING_URL` | Required if `VITRINE_ML=1`. HTTP URL of the relay on `127.0.0.1` with an explicit port. The launcher turns it into the `IMMICH_CONFIG_MACHINE_LEARNING_URLS` array. |
-| `VITRINE_PUBLIC_URL` | HTTP(S) origin for sharing, without credentials. Used when `server.externalDomain` is empty. A change of address in the panel takes effect when both roles restart. |
+| `IWE_LOCAL_DRIVES` | Distinct physical letters in upper case, without spaces or separators, for example `AC`. Same value for both roles. If absent, no remote profile. If empty or malformed, the launch is refused. |
+| `IWE_ML` | `1` allows the AI according to the Immich setting, on by default. Other values lock it to false without changing the choice in the database. On the first start, or on a configuration change that turns on a function, the worker queues the matching missing jobs and records it in `system_metadata`. |
+| `IMMICH_MACHINE_LEARNING_URL` | Required if `IWE_ML=1`. HTTP URL of the relay on `127.0.0.1` with an explicit port. The launcher turns it into the `IMMICH_CONFIG_MACHINE_LEARNING_URLS` array. |
+| `IWE_PUBLIC_URL` | HTTP(S) origin for sharing, without credentials. Used when `server.externalDomain` is empty. A change of address in the panel takes effect when both roles restart. |
+| `IWE_STORE`, `IWE_STORE_ID` | Folder of another drive that holds the library, in the form `X:/…`, and the identifier expected in its mark. If absent, everything is in `IMMICH_MEDIA_LOCATION`. |
+| `IWE_RESERVE_MB` | An upload that would leave less free space than this on the data drive is refused with HTTP 507. If absent, no check. |
 | `PGIDLE_TIMEOUT` | 10 seconds by default |
 | `NODE_OPTIONS`, `VIPS_CONCURRENCY`, `UV_THREADPOOL_SIZE`, `OMP_NUM_THREADS`, `RAYON_NUM_THREADS` | Measured profile `--max-old-space-size=640 --v8-pool-size=2`, `1`, `2`, `1` and `2` |
 
-The launcher forces production, pgvector, the local hosts of PostgreSQL, Valkey and the microservices, the role and `NO_COLOR=1`. Composite connection URLs and Redis sockets are refused. `VITRINE_EMBEDDED` is internal.
+The launcher forces production, pgvector, the local hosts of PostgreSQL, Valkey and the microservices, the role and `NO_COLOR=1`. Composite connection URLs and Redis sockets are refused. `IWE_EMBEDDED` is internal.
 
 ## Control
 
@@ -92,7 +94,7 @@ Keep stdin open. One UTF-8 JSON line per command: `{"op":"stop"}`, `{"op":"statu
 
 When a conversion outside HLS is still active three seconds after `stop`, the worker cuts these FFmpeg processes and exits without validating the job under way. BullMQ recovers abandoned jobs once their locks expire and the stall is detected. Keep Valkey and its AOF journal. Interrupted conversions start again from the beginning. Test the HLS separation with `node tools/test-children.mjs microservices`, `FFMPEG_PATH` and a test `TEMP`.
 
-Read stdout and stderr continuously. Only the stdout lines starting with `@vitrine ` carry JSON. Each event includes `event` and `role`. `ready` gives `port` and `maintenance`, `maintenance` gives `active:true` and `url`, `queues` gives `ready`, `paused`, `names` and, on the worker, the totals `active`, `waiting`, `prioritized`, `delayed`, `failed`; `suspend` and `resume` give the `pid`. Check the job membership and the FFmpeg image before acting on a PID.
+Read stdout and stderr continuously. Only the stdout lines starting with `@iwe ` carry JSON. Each event includes `event` and `role`. `ready` gives `port` and `maintenance`, `maintenance` gives `active:true` and `url`, `queues` gives `ready`, `paused`, `names` and, on the worker, the totals `active`, `waiting`, `prioritized`, `delayed`, `failed`; `suspend` and `resume` give the `pid`. Check the job membership and the FFmpeg image before acting on a PID.
 
 The maintenance URL contains a token valid for four hours. The launcher publishes a new URL every three hours. Filter the whole line before logging. Keep it in memory only during maintenance, and check the origin `http://127.0.0.1:<port>` before opening it.
 
@@ -105,12 +107,12 @@ Stop microservices, API, Valkey and PostgreSQL in this order. EOF is equivalent 
 Only the local supervisor should send this command, on the private standard input of the API running normally. Do not expose it on the network, in the arguments of a process, in an environment variable or in a log. Any component able to write to this input has administrator rights over the library.
 
 - The input is a JSON line `{"op":"password","password":"<value typed>","disconnect":false}`. The JavaScript length of the string must be at least eight UTF-16 units, like the `newPassword` check of the Immich API. Only the boolean value `true` asks for every session of this administrator to be revoked.
-- Success gives `@vitrine {"event":"password","role":"api","email":"<account address>","login":true}`. `CliService.resetAdminPassword` chooses the account with the rule of the original command. If there are several, `UserRepository.getAdmin` imposes no order. Show the address returned and avoid logging it.
+- Success gives `@iwe {"event":"password","role":"api","email":"<account address>","login":true}`. `CliService.resetAdminPassword` chooses the account with the rule of the original command. If there are several, `UserRepository.getAdmin` imposes no order. Show the address returned and avoid logging it.
 - When password login was turned off, the API calls `enablePasswordLogin()` and then reads the configuration again without the cache. `login:false` means that the password was changed and the option is still off, for example if `IMMICH_CONFIG_FILE` locks it. In that case, correct the configuration that imposes this value. `login:true` confirms that the option is active, without testing the password through another login.
-- Failure gives a single code in `@vitrine {"event":"password","role":"api","error":"invalid"}`. The codes are `invalid` for a missing, wrongly typed or too short value, `not-ready` during startup, maintenance or shutdown, `no-admin` without an administrator account, `failed` for any other error. Immich writes its changes one after the other. After `failed`, check the state before repeating the operation. The processing role ignores this command.
+- Failure gives a single code in `@iwe {"event":"password","role":"api","error":"invalid"}`. The codes are `invalid` for a missing, wrongly typed or too short value, `not-ready` during startup, maintenance or shutdown, `no-admin` without an administrator account, `failed` for any other error. Immich writes its changes one after the other. After `failed`, check the state before repeating the operation. The processing role ignores this command.
 - Accepted commands use the same sequential queue as the libraries. Shutdown waits for the commands already accepted. The event never contains the password returned internally by the CLI service.
 
-`tools/test-password.mjs` runs with the provided Node, from the assembled server folder. Only use a PostgreSQL cluster created for this test, an empty Valkey, private loopback ports, the usual API variables and a new media folder. `VITRINE_TEST_EMPTY_PASSWORD_DB=1` must be set explicitly. The bench creates a throwaway account and leaves its database in maintenance. It checks the sessions over HTTP, the locked login option and the outputs of the processes. No real credentials are needed.
+`tools/test-password.mjs` runs with the provided Node, from the assembled server folder. Only use a PostgreSQL cluster created for this test, an empty Valkey, private loopback ports, the usual API variables and a new media folder. `IWE_TEST_EMPTY_PASSWORD_DB=1` must be set explicitly. The bench creates a throwaway account and leaves its database in maintenance. It checks the sessions over HTTP, the locked login option and the outputs of the processes. No real credentials are needed.
 
 ## Libraries on mounted drives
 
@@ -132,15 +134,28 @@ Background video conversion and the extraction of videos from motion photos are 
 
 Remote jobs that can be identified receive the BullMQ priority 100. Local uploads go ahead of the remote work waiting. Changes to dates, descriptions, ratings and tags stay in the database, without writing any XMP file. A permanent deletion in Immich leaves the remote original in place and adds a literal exclusion to the library. Delete this pattern in Immich and scan again to import the file once more. The new entry does not recover the old changes.
 
+## A library on another drive
+
+[Patch 32](patches/32-store.patch) lets the files of `IMMICH_MEDIA_LOCATION` live in `IWE_STORE`, at the same place. The host moves them there ([how](../host/README.md#the-library-on-another-drive)); the server only has to find them.
+
+- **Paths never change.** The database always names the file in `IMMICH_MEDIA_LOCATION`. `locate` returns the local file if it exists, otherwise its remote copy. It is called at the few places where Immich opens a file: the storage repository, `sendFile`, the digests, the AI, the decoder, FFmpeg and ExifTool.
+- **Only some files can be there**: `upload`, `library`, converted videos and large previews. The list is written twice, in `windows-store.ts` and in `host/src/store.rs`. Change both.
+- **An absent drive is not an absent file.** `RemoteReadError` puts a job back in the queue and answers HTTP 503 to a browser, where a missing file gives 404. The mark `.immich-windows-edition-store.json` tells the two apart. It is also looked at before reading, erasing or renaming there: a letter can go to another drive, which has files of the same name. A look less than one minute old is enough to read, less than five seconds to erase.
+- **Removing and renaming** apply to both copies. Without the drive, nothing is renamed and the removal comes back later.
+- **The integrity check** of Immich does not fetch the library back: a file that has left was compared before leaving, and its presence is only checked on Sundays.
+- **Reading an original that has left** follows the same restraint as an external library on a remote drive, described above.
+
+The host and the server must agree on the folder: it is given at startup, and changing it restarts both roles.
+
 ## Playback and recovery after a restore
 
 The web player first tries the usual authenticated playback, including for a shared link. A decoding error or the choice of automatic quality asks for HLS if the server offers it. This setting is global, local videos included. A conversion already available can be used directly. The background conversion policy stays independent. The mobile client is unchanged.
 
-The worker publishes `@vitrine {"event":"playback","role":"microservices","active":true,"sessions":1}` at the first HLS FFmpeg, then the number of active sessions at each change. Closing or abandoning the last one gives `active:false` with `sessions:0`. Once the client is gone, allow five to six minutes without activity. Pausing the indexing lets HLS continue, subject to its own playback regulation.
+The worker publishes `@iwe {"event":"playback","role":"microservices","active":true,"sessions":1}` at the first HLS FFmpeg, then the number of active sessions at each change. Closing or abandoning the last one gives `active:false` with `sessions:0`. Once the client is gone, allow five to six minutes without activity. Pausing the indexing lets HLS continue, subject to its own playback regulation.
 
 The API moves the references of the media root in one transaction before `ready`. The first valid value initializes `system_metadata`. No path on an external drive is remapped automatically.
 
-After the private queue has been reset, send `{"op":"requeue-missing"}` once to the worker when it is ready. It reuses the Immich selectors with `force:false`. The answer `@vitrine {"event":"requeued","role":"microservices","counts":{"AssetGenerateThumbnails":1},"total":1,"unresolvedMoves":0}` counts the submissions by job name. In case of an error, `error` is `busy`, `not-ready` or `queue-failed`. Do not repeat it on a queue that already has jobs. An existing `asset_file` row whose file is gone belongs to the separate integrity check. Moves without a usable target, or with the storage template off, are still reported in `unresolvedMoves`.
+After the private queue has been reset, send `{"op":"requeue-missing"}` once to the worker when it is ready. It reuses the Immich selectors with `force:false`. The answer `@iwe {"event":"requeued","role":"microservices","counts":{"AssetGenerateThumbnails":1},"total":1,"unresolvedMoves":0}` counts the submissions by job name. In case of an error, `error` is `busy`, `not-ready` or `queue-failed`. Do not repeat it on a queue that already has jobs. An existing `asset_file` row whose file is gone belongs to the separate integrity check. Moves without a usable target, or with the storage template off, are still reported in `unresolvedMoves`.
 
 The player also detects an MP4 of which the browser can only play the sound. When playback becomes possible, a video width of zero starts adaptive streaming if it is allowed. The menu events are captured before media-chrome stops their propagation.
 

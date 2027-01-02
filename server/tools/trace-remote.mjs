@@ -8,8 +8,8 @@ import files from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 
-const directory = process.env.VITRINE_TEST_REMOTE_DIRECTORY;
-const drive = process.env.VITRINE_TEST_REMOTE_DRIVE;
+const directory = process.env.IWE_TEST_REMOTE_DIRECTORY;
+const drive = process.env.IWE_TEST_REMOTE_DRIVE;
 if (!directory || !/^[A-Z]$/.test(drive ?? '') || !existsSync(join(directory, 'scope.txt'))) throw Error('Test directory required');
 const video = drive + ':/Photos/video.mp4';
 const report = entry => appendFileSync(join(directory, 'observed.jsonl'), JSON.stringify(entry) + '\n');
@@ -25,7 +25,7 @@ files.createReadStream = function (file, ...args) {
   if (name) input.once('close', () => report({ name, stream: input.bytesRead }));
   return input;
 };
-globalThis.vitrineInput = (op, file, result) => {
+globalThis.iweInput = (op, file, result) => {
   const name = observed(file);
   if (name) report({ name, op, result });
 };
@@ -44,7 +44,7 @@ fs.open = async function (file, ...args) {
 };
 syncBuiltinESMExports();
 
-globalThis.vitrineObserve = async () => {
+globalThis.iweObserve = async () => {
   if (!existsSync(join(directory, 'pause'))) return;
   writeFileSync(join(directory, 'end-of-walk'), 'ready');
   const end = Date.now() + 45000;
@@ -68,7 +68,7 @@ for (const [type, methods] of [
     const original = type.prototype[name];
     type.prototype[name] = async function (file, ...args) {
       const value = await original.call(this, file, ...args);
-      globalThis.vitrineInput(name, file, name === 'getEmbeddedImages' ?
+      globalThis.iweInput(name, file, name === 'getEmbeddedImages' ?
         value.map(x => [x.tag, x.buffer.length, x.photometricInterpretation]) : undefined);
       return value;
     };
@@ -77,5 +77,5 @@ for (const [type, methods] of [
 const walkForTest = StorageRepository.prototype.walkOrdered;
 StorageRepository.prototype.walkOrdered = async function* (options) {
   yield* walkForTest.call(this, options);
-  await globalThis.vitrineObserve();
+  await globalThis.iweObserve();
 };

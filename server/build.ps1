@@ -61,7 +61,7 @@ Invoke-BuildStep $Node @("$Here\tools\input.mjs",$Source,$Tree)
 Push-Location $Tree
 try {
     $Patches = @(Get-ChildItem -LiteralPath "$Here\patches" -File -Filter '*.patch' | Sort-Object Name)
-    if ($Patches.Count -ne 31) { throw 'Unexpected patch set' }
+    if ($Patches.Count -ne 32) { throw 'Unexpected patch set' }
     foreach ($Patch in $Patches) {
         Write-Host "Checking $($Patch.Name)"
         Invoke-BuildStep $Git @('apply','--check',$Patch.FullName)

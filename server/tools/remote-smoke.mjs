@@ -7,20 +7,20 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const root = await mkdtemp(join(tmpdir(), 'vitrine-test-'));
+const root = await mkdtemp(join(tmpdir(), 'iwe-test-'));
 const scratch = await mkdtemp(join(root, 'tmp-'));
 const mount = await mkdtemp(join(root, 'remote-'));
 const image = join(mount, 'échantillon.jpg');
 process.env.TMP = process.env.TEMP = scratch;
-const remote = await import(pathToFileURL(resolve('app/dist/utils/vitrine-remote.mjs')));
+const remote = await import(pathToFileURL(resolve('app/dist/utils/windows-remote.mjs')));
 try {
-  delete process.env.VITRINE_LOCAL_DRIVES;
+  delete process.env.IWE_LOCAL_DRIVES;
   assert.equal(remote.isRemote(image), false);
   assert.equal(await remote.remoteInput(image, false, false), undefined);
-  process.env.VITRINE_LOCAL_DRIVES = image[0].toUpperCase() === 'C' ? 'A' : 'C';
+  process.env.IWE_LOCAL_DRIVES = image[0].toUpperCase() === 'C' ? 'A' : 'C';
   assert.equal(remote.isRemote(image), true);
   assert.equal(remote.isRemote(image[0].toLowerCase() + image.slice(1)), true);
-  assert.equal(remote.isRemote(process.env.VITRINE_LOCAL_DRIVES + ':/Photos/local.jpg'), false);
+  assert.equal(remote.isRemote(process.env.IWE_LOCAL_DRIVES + ':/Photos/local.jpg'), false);
   assert.equal(remote.isRemote('relative.jpg'), false);
   const scope = new remote.RemoteCoverage(['R:/Photos', 'R:/Photos/2020', 'R:/PhotosPlus', 'R:/Folders']);
   scope.assets([{ originalPath: 'r:/photos/2020/test.jpg' }, { originalPath: 'R:/PhotosPlus/file.jpg' }]);
@@ -73,7 +73,7 @@ try {
   await remote.clearRemoteCopies();
   assert.deepEqual(await readdir(scratch), []);
   await writeFile(join(scratch, 'keep.me'), '');
-  await writeFile(join(scratch, 'vitrine-c1-01234567-0123-4567-89ab-0123456789ab.heic'), '');
+  await writeFile(join(scratch, 'iwe-c1-01234567-0123-4567-89ab-0123456789ab.heic'), '');
   await remote.recoverRemoteScratch();
   assert.deepEqual(await readdir(scratch), ['keep.me']);
   console.log('Remote OK: drive class, independent roots, spool, read failure, reuse, eviction and recovery');

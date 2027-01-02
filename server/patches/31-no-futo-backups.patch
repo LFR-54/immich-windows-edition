@@ -248,7 +248,7 @@ index 07423f5..5713f73 100644
    }
 @@ -89,13 +85,6 @@ export class MaintenanceWorkerService {
  
-     if (!process.env.VITRINE_EMBEDDED) await this.logSecret();
+     if (!process.env.IWE_EMBEDDED) await this.logSecret();
  
 -    this.moduleRef.get(YuccaService, { strict: false }).setDatabaseHooks({
 -      tagName: 'yucca.v1.immichBackupFileName',

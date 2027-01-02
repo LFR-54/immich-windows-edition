@@ -1,8 +1,8 @@
 # Derive HLS timings from the local MP4 sample and invalidate stale remote indexes.
-diff --git a/server/src/utils/vitrine-mp4.ts b/server/src/utils/vitrine-mp4.ts
+diff --git a/server/src/utils/windows-mp4.ts b/server/src/utils/windows-mp4.ts
 new file mode 100644
 --- /dev/null
-+++ b/server/src/utils/vitrine-mp4.ts
++++ b/server/src/utils/windows-mp4.ts
 @@ -0,0 +1,170 @@
 +import { open } from 'node:fs/promises';
 +import type { VideoPacketInfo, VideoStreamInfo } from 'src/types.js';
@@ -181,7 +181,7 @@ diff --git a/server/src/repositories/media.repository.ts b/server/src/repositori
    VideoInfo,
    VideoPacketInfo,
  } from 'src/types.js';
-+import { remotePackets } from 'src/utils/vitrine-mp4.js';
++import { remotePackets } from 'src/utils/windows-mp4.js';
  import { handlePromiseError } from 'src/utils/misc.js';
  
  const probe = (input: string, options: string[]): Promise<FfprobeData> =>

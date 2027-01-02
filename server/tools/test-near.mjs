@@ -68,7 +68,7 @@ async function probe({ blockList, allowed, alias, testRanges = false }) {
 protectListeners(undefined);
 await probe({ allowed: true, alias: true });
 for (const value of ['', ' ', '0.0.0.0/0', '10.0.0.0/7', '127.0.0.0/8', permitted + ',', permitted + ',10.0.0.0/8']) {
-  assert.throws(() => protectListeners(value), /Invalid VITRINE_NEAR/);
+  assert.throws(() => protectListeners(value), /Invalid IWE_NEAR/);
 }
 protectListeners(permitted);
 await probe({ allowed: true, alias: false, testRanges: true });

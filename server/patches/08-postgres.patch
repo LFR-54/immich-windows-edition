@@ -14,13 +14,13 @@ diff --git a/server/src/services/database-backup.service.ts b/server/src/service
        case 'pg_dump':
        case 'pg_dumpall': {
          args.push('--clean', '--if-exists');
-+        if (process.env.VITRINE_EMBEDDED) {
++        if (process.env.IWE_EMBEDDED) {
 +          args.push('--exclude-extension=*', '--no-privileges');
 +        }
          break;
        }
        case 'psql': {
-+        if (process.env.VITRINE_EMBEDDED) args.push('--no-psqlrc');
++        if (process.env.IWE_EMBEDDED) args.push('--no-psqlrc');
          if (options.singleTransaction) {
            args.push(
              // don't commit any transaction on failure
@@ -29,7 +29,7 @@ diff --git a/server/src/services/database-backup.service.ts b/server/src/service
            // used for progress monitoring
            '--echo-all',
 -          '--output=/dev/null',
-+          process.env.VITRINE_EMBEDDED ? `--output=${devNull}` : '--output=/dev/null',
++          process.env.IWE_EMBEDDED ? `--output=${devNull}` : '--output=/dev/null',
          );
          break;
        }
@@ -37,12 +37,12 @@ diff --git a/server/src/services/database-backup.service.ts b/server/src/service
        throw new UnsupportedPostgresError(databaseVersion);
      }
  
-+    if (process.env.VITRINE_EMBEDDED && (!process.env.PG_BIN || !path.isAbsolute(process.env.PG_BIN))) {
++    if (process.env.IWE_EMBEDDED && (!process.env.PG_BIN || !path.isAbsolute(process.env.PG_BIN))) {
 +      throw new Error('Expected absolute PG_BIN for the private PostgreSQL installation');
 +    }
      return {
 -      bin: `/usr/lib/postgresql/${databaseMajorVersion}/bin/${bin}`,
-+      bin: process.env.VITRINE_EMBEDDED
++      bin: process.env.IWE_EMBEDDED
 +        ? path.join(process.env.PG_BIN ?? '', `${bin}.exe`)
 +        : `/usr/lib/postgresql/${databaseMajorVersion}/bin/${bin}`,
        args,
@@ -53,7 +53,7 @@ diff --git a/server/src/services/database-backup.service.ts b/server/src/service
      const temporaryFilePath = `${backupFilePath}.tmp`;
  
 -    const compression = await this.getCompressionCommand();
-+    const compression = process.env.VITRINE_EMBEDDED ? undefined : await this.getCompressionCommand();
++    const compression = process.env.IWE_EMBEDDED ? undefined : await this.getCompressionCommand();
  
      let pgdump: Duplex | undefined;
      let gzip: Duplex | undefined;
@@ -61,7 +61,7 @@ diff --git a/server/src/services/database-backup.service.ts b/server/src/service
        pgdump = this.processRepository.spawnDuplexStream(bin, args, {
          env: {
            PATH: process.env.PATH,
-+          ...(process.env.VITRINE_EMBEDDED && { SystemRoot: process.env.SystemRoot, TEMP: process.env.TEMP, TMP: process.env.TMP }),
++          ...(process.env.IWE_EMBEDDED && { SystemRoot: process.env.SystemRoot, TEMP: process.env.TEMP, TMP: process.env.TMP }),
            PGPASSWORD: databasePassword,
          },
        });
@@ -77,7 +77,7 @@ diff --git a/server/src/services/database-backup.service.ts b/server/src/service
        let isPgClusterDump = false;
        const version = findDatabaseBackupVersion(filename);
        if (version && satisfies(version, '<= 2.4')) {
-+        if (process.env.VITRINE_EMBEDDED) throw new BadRequestException('Cluster dumps require an offline migration');
++        if (process.env.IWE_EMBEDDED) throw new BadRequestException('Cluster dumps require an offline migration');
          isPgClusterDump = true;
        }
  
@@ -85,7 +85,7 @@ diff --git a/server/src/services/database-backup.service.ts b/server/src/service
        const psql = this.processRepository.spawnDuplexStream(bin, args, {
          env: {
            PATH: process.env.PATH,
-+          ...(process.env.VITRINE_EMBEDDED && { SystemRoot: process.env.SystemRoot, TEMP: process.env.TEMP, TMP: process.env.TMP }),
++          ...(process.env.IWE_EMBEDDED && { SystemRoot: process.env.SystemRoot, TEMP: process.env.TEMP, TMP: process.env.TMP }),
            PGPASSWORD: databasePassword,
          },
        });
@@ -93,7 +93,7 @@ diff --git a/server/src/services/database-backup.service.ts b/server/src/service
          const psql = this.processRepository.spawnDuplexStream(bin, args, {
            env: {
              PATH: process.env.PATH,
-+            ...(process.env.VITRINE_EMBEDDED && { SystemRoot: process.env.SystemRoot, TEMP: process.env.TEMP, TMP: process.env.TMP }),
++            ...(process.env.IWE_EMBEDDED && { SystemRoot: process.env.SystemRoot, TEMP: process.env.TEMP, TMP: process.env.TMP }),
              PGPASSWORD: databasePassword,
            },
          });
@@ -103,7 +103,7 @@ diff --git a/server/src/services/database-backup.service.ts b/server/src/service
  
 -const SQL_RESET_SCHEMA = (username: string) => `
 +// The dedicated role owns application objects only. Extensions belong to the bootstrap administrator.
-+const SQL_RESET_SCHEMA = (username: string) => process.env.VITRINE_EMBEDDED ? 'DROP OWNED BY CURRENT_USER;\n' : `
++const SQL_RESET_SCHEMA = (username: string) => process.env.IWE_EMBEDDED ? 'DROP OWNED BY CURRENT_USER;\n' : `
    -- re-create the default schema
    DROP SCHEMA public CASCADE;
    CREATE SCHEMA public;

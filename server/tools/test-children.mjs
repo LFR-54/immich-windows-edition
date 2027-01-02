@@ -8,12 +8,12 @@ import { dirname, join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { drainConversions, pauseConversions, spawn } from '../windows/children.mjs';
 
-const folder = await mkdtemp(join(tmpdir(), 'vitrine-hls-'));
+const folder = await mkdtemp(join(tmpdir(), 'iwe-hls-'));
 const events = [];
 const write = process.stdout.write;
 const children = [];
 process.stdout.write = function (data, ...rest) {
-  if (typeof data === 'string' && data.startsWith('@vitrine ')) events.push(JSON.parse(data.slice(9)));
+  if (typeof data === 'string' && data.startsWith('@iwe ')) events.push(JSON.parse(data.slice(5)));
   return write.call(this, data, ...rest);
 };
 function run(output) {

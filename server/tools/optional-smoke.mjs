@@ -12,7 +12,7 @@ const repo = name => load('app/dist/repositories/'+name+'.repository');
 process.env.NODE_ENV = process.env.IMMICH_ENV = 'production';
 process.env.IMMICH_HOST = '127.0.0.1';
 const logger = { setContext(){}, error(...messages){console.error(...messages);} };
-const root = await mkdtemp(join(tmpdir(),'vitrine-check-'));
+const root = await mkdtemp(join(tmpdir(),'iwe-check-'));
 try {
   const { EmailRepository } = await repo('email');
   const data = {displayName:'Test',baseUrl:'https://example.invalid/',username:'Test',password:'OfflineTest',

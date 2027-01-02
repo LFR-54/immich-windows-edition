@@ -10,7 +10,7 @@ const load = name => import(new URL(name, root));
 const requireApp = createRequire(new URL('./app/package.json', root));
 assert.equal(path.sep, '\\', 'path escaped the Immich module scope');
 assert.equal(requireApp('node:path').sep, '\\');
-assert.equal(process.env.VITRINE_EMBEDDED, '1');
+assert.equal(process.env.IWE_EMBEDDED, '1');
 const { StorageCore } = await load('./app/dist/cores/storage.core.mjs');
 const { StorageRepository } = await load('./app/dist/repositories/storage.repository.mjs');
 const { signedTime } = await load('./windows/adapters.mjs');
@@ -19,7 +19,7 @@ const { exiftool } = await load('./windows/adapters.mjs');
 assert.equal(signedTime(4294967295000), -1000);
 assert.equal(signedTime(0), 0);
 assert.equal(signedTime(1700000000000), 1700000000000);
-const here = await mkdtemp(path.join(tmpdir(), 'vitrine-'));
+const here = await mkdtemp(path.join(tmpdir(), 'iwe-'));
 try {
   const local = here.replaceAll('\\','/');
   StorageCore.setMediaLocation(here);

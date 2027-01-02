@@ -15,7 +15,7 @@ diff --git a/server/src/repositories/database.repository.ts b/server/src/reposit
        throw error;
      }
  
-+    if (process.env.VITRINE_EMBEDDED) {
++    if (process.env.IWE_EMBEDDED) {
 +      const single = { concurrency: 1 };
 +      await this.db.insertInto('system_metadata').values({
 +        key: SystemMetadataKey.SystemConfig,

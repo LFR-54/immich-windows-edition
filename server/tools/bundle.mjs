@@ -68,7 +68,7 @@ function migrationProvider(text, name) {
   const start = text.indexOf(needle), end = text.indexOf('}),', start);
   if (start < 0 || start !== text.lastIndexOf(needle) || end < 0) throw Error('Changed provider ' + name);
   migrated.add(id);
-  const key = JSON.stringify('vitrine:' + id);
+  const key = JSON.stringify('iwe:' + id);
   return text.slice(0, start) + `provider: new FileMigrationProvider({
     fs:{readdir: async () => Object.keys((await import(${key})).default)},
     path:{join: (_, file) => file}, migrationFolder:'${id}',
@@ -83,9 +83,9 @@ const optional = new Set(['exiftool-vendored.pl','class-transformer','class-vali
 // The offline runtime has no Fig shell-completion generator (its other Prettier client).
 const packageName = specifier => /^(@[^/]+\/[^/]+|[^./@][^/]*)/.exec(specifier)?.[1];
 const resolution = {
-  name: 'vitrine',
+  name: 'iwe',
   setup(build) {
-    build.onResolve({filter: /^vitrine:/}, ({ path }) => ({ path: path.slice(8), namespace: 'migrations' }));
+    build.onResolve({filter: /^iwe:/}, ({ path }) => ({ path: path.slice(4), namespace: 'migrations' }));
     build.onLoad({filter: /.*/, namespace: 'migrations'}, ({ path }) => ({
       contents: tables.get(path).contents, resolveDir: tree, loader: 'js',
     }));
@@ -122,10 +122,10 @@ const resolution = {
           text = text.replace(line, JSON.stringify(tables.get('immich').names));
         }
         if (name === 'node_modules/nestjs-zod/dist/index.mjs') {
-          text = "import * as vitrineSwagger from '@nestjs/swagger';\n" +
-            text.replace('__require("@nestjs/swagger").ApiResponse', 'vitrineSwagger.ApiResponse');
+          text = "import * as iweSwagger from '@nestjs/swagger';\n" +
+            text.replace('__require("@nestjs/swagger").ApiResponse', 'iweSwagger.ApiResponse');
         }
-        const at = `globalThis.vitrineAt(${JSON.stringify(name)})`;
+        const at = `globalThis.iweAt(${JSON.stringify(name)})`;
         text = text.replace(/\bimport\.meta\.(url|dirname|filename)\b/g, (_, key) => `(${at}.${key})`)
           .replace(/(?<![\w$.'"])__(dirname|filename)\b(?!\s*=)/g, (_, key) => `(${at}.${key})`);
       }
@@ -141,14 +141,14 @@ const entries = Object.fromEntries([
     'repositories/storage.repository','repositories/process.repository','repositories/media.repository',
     'repositories/metadata.repository','repositories/email.repository','repositories/oauth.repository','repositories/plugin.repository',
     'repositories/telemetry.repository','repositories/database.repository','maintenance/maintenance-health.repository',
-    'utils/vitrine-mp4','utils/vitrine-remote'].map(n => ['app/dist/'+n,'app/dist/'+n+'.js']),
+    'utils/windows-mp4','utils/windows-remote'].map(n => ['app/dist/'+n,'app/dist/'+n+'.js']),
   ['app/swagger','node_modules/@nestjs/swagger/dist/swagger-ui/swagger-ui.js'],
 ]);
 const product = await esbuild.build({
   absWorkingDir: tree, entryPoints: entries, outdir: out, bundle: true, splitting: true, format: 'esm',
   platform: 'node', target: 'node26', keepNames: true, metafile: true, write: false, logLevel:'silent',
   plugins: [resolution], chunkNames:'chunks/[name]-[hash]', legalComments:'external', outExtension:{'.js':'.mjs'},
-  banner: { js: "import { createRequire as vitrineRequire } from 'node:module'; const require = vitrineRequire(import.meta.url);" },
+  banner: { js: "import { createRequire as iweRequire } from 'node:module'; const require = iweRequire(import.meta.url);" },
 }).catch(error => {
   for (const e of error.errors ?? []) console.error(e.location?.file, e.text);
   throw Error('Server bundle failed');

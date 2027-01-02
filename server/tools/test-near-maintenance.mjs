@@ -1,11 +1,11 @@
-// Real Immich API, maintenance and Engine.IO behind the Vitrine launcher.
+// Real Immich API, maintenance and Engine.IO behind the Windows launcher.
 // Only run on a new disposable data folder. The database is left in maintenance.
 import assert from 'node:assert/strict';
 import { connect } from 'node:net';
-import { Vitrine, until } from '../../tests/host/bench.mjs';
+import { Bench, until } from '../../tests/host/bench.mjs';
 
 const [root, data] = process.argv.slice(2);
-const h = await Vitrine.create(root, data, { limits: { cpuPercent: 25, playbackPercent: 25 } });
+const h = await Bench.create(root, data, { limits: { cpuPercent: 25, playbackPercent: 25 } });
 function response(localAddress, ws) {
   return new Promise((resolve, reject) => {
     const client = connect({ port: h.port, host: '127.0.0.1', localAddress });

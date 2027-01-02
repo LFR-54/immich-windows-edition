@@ -23,13 +23,14 @@ function movie(start, size, { wide = false, fixed = false, count = 1, pad = 0 } 
   const description = box('stsd', words(0, 1, 8), Buffer.from('avc1'));
   const padding = box('free', Buffer.alloc(pad, 0xdb));
   const table = box('stbl', description, sizes, padding, offsets, timing);
-  const title = box('hdlr', words(0, 0), Buffer.from('void'));
+  // The handler type of a video track, not a French word.
+  const title = box('hdlr', words(0, 0), Buffer.from('vide'));
   const media = box('mdia', title, box('mdhd', words(0, 0, 0, 90000)), box('minf', table));
   return box('moov', box('trak', media), box('udta', box('PANA', Buffer.from('sample'))));
 }
 
 export async function videoSamples(remote, mount) {
-  const { firstPictureEnd, parseRemoteIndex } = await import(pathToFileURL(resolve('app/dist/utils/vitrine-mp4.mjs')));
+  const { firstPictureEnd, parseRemoteIndex } = await import(pathToFileURL(resolve('app/dist/utils/windows-mp4.mjs')));
   for (const wide of [false, true]) for (const fixed of [false, true]) {
     const index = movie(1000, 3000000, { wide, fixed }).subarray(8);
     assert.equal(firstPictureEnd(index, 999, 3001000), 3001000);

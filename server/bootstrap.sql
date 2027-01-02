@@ -1,17 +1,17 @@
 -- Run as the private cluster administrator in postgres, before Immich starts.
 -- Password supplied through the psql environment only. Never enable query echo.
 \set ON_ERROR_STOP on
-\getenv app_password VITRINE_DATABASE_PASSWORD
+\getenv app_password IWE_DATABASE_PASSWORD
 -- Do not log the ALTER ROLE statement or its password on failure. Reconnecting resets this setting.
 SET log_min_error_statement = panic;
-SELECT 'CREATE ROLE vitrine' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'vitrine') \gexec
-ALTER ROLE vitrine LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD :'app_password';
+SELECT 'CREATE ROLE immich' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'immich') \gexec
+ALTER ROLE immich LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD :'app_password';
 \unset app_password
-SELECT 'CREATE DATABASE immich WITH OWNER vitrine TEMPLATE template0 ENCODING ''UTF8'''
+SELECT 'CREATE DATABASE immich WITH OWNER immich TEMPLATE template0 ENCODING ''UTF8'''
 WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'immich') \gexec
 DO $guard$
 BEGIN
-  IF (SELECT datdba FROM pg_database WHERE datname = 'immich') <> 'vitrine'::regrole THEN
+  IF (SELECT datdba FROM pg_database WHERE datname = 'immich') <> 'immich'::regrole THEN
     RAISE EXCEPTION 'Unexpected owner of immich';
   END IF;
 END

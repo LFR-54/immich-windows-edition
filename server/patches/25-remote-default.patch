@@ -1,4 +1,4 @@
-# Enable on-demand HLS by default under Vitrine. Preserve the upstream override precedence.
+# Enable on-demand HLS by default under the host. Preserve the upstream override precedence.
 diff --git a/server/src/dtos/config.dto.ts b/server/src/dtos/config.dto.ts
 --- a/server/src/dtos/config.dto.ts
 +++ b/server/src/dtos/config.dto.ts
@@ -7,7 +7,7 @@ diff --git a/server/src/dtos/config.dto.ts b/server/src/dtos/config.dto.ts
      accelDecode: true,
      realtime: {
 -      enabled: false,
-+      enabled: process.env.VITRINE_EMBEDDED === '1',
++      enabled: process.env.IWE_EMBEDDED === '1',
        videoCodecs: [VideoCodec.H264, VideoCodec.Hevc],
        resolutions: [HlsVideoResolution.p480, HlsVideoResolution.p720, HlsVideoResolution.p1080],
      },

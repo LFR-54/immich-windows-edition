@@ -15,7 +15,7 @@ $Git = "$Tools\git\cmd\git.exe"
 if (!(Test-Path -LiteralPath "$Server\dist\workers\api.js") -or !(Test-Path -LiteralPath "$Tree\node_modules\.modules.yaml")) {
     throw 'Expected a server build workspace'
 }
-$env:NODE_OPTIONS = $env:NODE_PATH = $env:VITRINE_EMBEDDED = $env:VITRINE_LOCAL_DRIVES = $env:BASH_ENV = $null
+$env:NODE_OPTIONS = $env:NODE_PATH = $env:IWE_EMBEDDED = $env:IWE_LOCAL_DRIVES = $env:BASH_ENV = $null
 $env:PATH = "$Tools\node;$env:SystemRoot\System32;$env:SystemRoot"
 $env:TMP = $env:TEMP = "$Work\tmp"
 $env:HOME = $env:USERPROFILE = "$Work\user"

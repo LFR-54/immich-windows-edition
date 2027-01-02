@@ -7,7 +7,7 @@ diff --git a/server/src/repositories/job.repository.ts b/server/src/repositories
  import { ModuleRef, Reflector } from '@nestjs/core';
  import { DelayedError, JobsOptions, Queue, Worker } from 'bullmq';
 +import { AsyncLocalStorage } from 'node:async_hooks';
- import { RemoteReadError } from 'src/utils/vitrine-remote.js';
+ import { RemoteReadError } from 'src/utils/windows-remote.js';
  import { setTimeout } from 'node:timers/promises';
  import { JOBS_CLEAN_BATCH_SIZE } from 'src/constants.js';
 @@ -26,6 +27,14 @@

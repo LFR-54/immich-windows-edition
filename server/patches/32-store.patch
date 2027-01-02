@@ -1,0 +1,947 @@
+# Library files that the host has moved from the local cache to the remote folder of the user.
+# The local file always wins. Paths in the database do not change. An absent drive is never an absent file.
+diff --git a/server/src/middleware/file-upload.interceptor.ts b/server/src/middleware/file-upload.interceptor.ts
+--- a/server/src/middleware/file-upload.interceptor.ts
++++ b/server/src/middleware/file-upload.interceptor.ts
+@@ -16,6 +16,7 @@ import { StorageRepository } from 'src/repositories/storage.repository.js';
+ import { AssetMediaService } from 'src/services/asset-media.service.js';
+ import type { ImmichFile, UploadFile, UploadFiles } from 'src/types.js';
+ import { asUploadRequest, mapToUploadFile } from 'src/utils/asset.util.js';
++import { requireRoom } from 'src/utils/windows-store.js';
+ 
+ export function getFile(files: UploadFiles, property: 'assetData' | 'sidecarData') {
+   const file = files[property]?.[0];
+@@ -74,6 +75,7 @@ export class FileUploadInterceptor implements NestInterceptor {
+ 
+     const handler: RequestHandler | null = this.getHandler(route as RouteKey);
+     if (handler) {
++      await requireRoom(Number(context_.getRequest<AuthRequest>().headers['content-length']));
+       await new Promise<void>((resolve, reject) => {
+         const next: NextFunction = (error) => (error ? reject(transformException(error)) : resolve());
+         const maybePromise = handler(context_.getRequest(), context_.getResponse(), next);
+diff --git a/server/src/repositories/crypto.repository.ts b/server/src/repositories/crypto.repository.ts
+--- a/server/src/repositories/crypto.repository.ts
++++ b/server/src/repositories/crypto.repository.ts
+@@ -3,6 +3,7 @@ import { compareSync, hash } from 'bcrypt';
+ import jwt from 'jsonwebtoken';
+ import { createHash, createPublicKey, createVerify, randomBytes, randomUUID } from 'node:crypto';
+ import { createReadStream } from 'node:fs';
++import { locate } from 'src/utils/windows-store.js';
+ 
+ @Injectable()
+ export class CryptoRepository {
+@@ -45,7 +46,8 @@ export class CryptoRepository {
+     return createHash('sha1').update(value).digest();
+   }
+ 
+-  hashFile(filepath: string | Buffer): Promise<Buffer> {
++  async hashFile(filepath: string | Buffer): Promise<Buffer> {
++    if (typeof filepath === 'string') filepath = await locate(filepath);
+     return new Promise<Buffer>((resolve, reject) => {
+       const hash = createHash('sha1');
+       const stream = createReadStream(filepath);
+diff --git a/server/src/repositories/machine-learning.repository.ts b/server/src/repositories/machine-learning.repository.ts
+--- a/server/src/repositories/machine-learning.repository.ts
++++ b/server/src/repositories/machine-learning.repository.ts
+@@ -3,6 +3,7 @@ import { Duration } from 'luxon';
+ import { readFile } from 'node:fs/promises';
+ import { MachineLearningConfig } from 'src/dtos/config.dto.js';
+ import { LoggingRepository } from 'src/repositories/logging.repository.js';
++import { locate } from 'src/utils/windows-store.js';
+ 
+ export interface BoundingBox {
+   x1: number;
+@@ -230,7 +231,7 @@ export class MachineLearningRepository {
+     formData.append('entries', JSON.stringify(config));
+ 
+     if ('imagePath' in payload) {
+-      const fileBuffer = await readFile(payload.imagePath);
++      const fileBuffer = await readFile(await locate(payload.imagePath));
+       formData.append('image', new Blob([new Uint8Array(fileBuffer)]));
+     } else if ('text' in payload) {
+       formData.append('text', payload.text);
+diff --git a/server/src/repositories/media.repository.ts b/server/src/repositories/media.repository.ts
+--- a/server/src/repositories/media.repository.ts
++++ b/server/src/repositories/media.repository.ts
+@@ -35,6 +35,7 @@ import type {
+   VideoPacketInfo,
+ } from 'src/types.js';
+ import { remotePackets } from 'src/utils/windows-mp4.js';
++import { locate } from 'src/utils/windows-store.js';
+ import { asMediaFailure, MediaResourceError, mediaResourceLine, publishVideo, recoverVideo } from 'src/utils/media-resource.js';
+ 
+ const probe = (input: string, options: string[]): Promise<FfprobeData> =>
+@@ -75,7 +76,7 @@ export class MediaRepository {
+   */
+   async getEmbeddedImages(input: string, tags: string[]): Promise<EmbeddedImage[]> {
+     // tags are named explicitly because -all skips some, e.g. JpgFromRaw in RW2
+-    const result = await exiftool.read(input, {
++    const result = await exiftool.read(await locate(input), {
+       readArgs: ['-g1', '-a', '-n', '-b', '-PhotometricInterpretation', ...tags.map((tag) => `-${tag}`)],
+     });
+     const groups = Object.values(result).filter(
+@@ -133,6 +134,7 @@ export class MediaRepository {
+ 
+   async copyTagGroup(tagGroup: string, source: string, target: string): Promise<boolean> {
+     try {
++      source = await locate(source);
+       await exiftool.write(
+         target,
+         {},
+@@ -149,7 +151,7 @@ export class MediaRepository {
+   }
+ 
+   async decodeImage(input: string | Buffer, options: Decode): Promise<Bitmap> {
+-    const bitmap = await decodeImage(input, options);
++    const bitmap = await decodeImage(typeof input === 'string' ? await locate(input) : input, options);
+     // the pixels are outside the JS heap, so they are freed by scope rather than left to the garbage collector
+     return Object.assign(bitmap, { [Symbol.dispose]: () => bitmap.close() });
+   }
+@@ -183,7 +185,7 @@ export class MediaRepository {
+   }
+ 
+   async probe(input: string, options?: ProbeOptions): Promise<VideoInfo> {
+-    const results = await probe(input, options?.countFrames ? ['-count_packets'] : []); // gets frame count quickly: https://stackoverflow.com/a/28376817
++    const results = await probe(await locate(input), options?.countFrames ? ['-count_packets'] : []); // gets frame count quickly: https://stackoverflow.com/a/28376817
+     return {
+       format: {
+         formatName: results.format.format_name,
+@@ -240,11 +242,12 @@ export class MediaRepository {
+   Needed for accurate segments, especially when remuxing, seeking and/or VFR is involved.
+   Scanning packets for keyframes in JS is much faster than -skip_frame nokey since it avoids decoding the video.
+   */
+-  probeRemotePackets(input: string, video: Parameters<typeof remotePackets>[1]) {
+-    return remotePackets(input, video, (packets, slots) => this.cfrOutputFrames(packets, slots));
++  async probeRemotePackets(input: string, video: Parameters<typeof remotePackets>[1]) {
++    return remotePackets(await locate(input), video, (packets, slots) => this.cfrOutputFrames(packets, slots));
+   }
+ 
+-  probePackets(input: string, streamIndex: number): Promise<VideoPacketInfo | null> {
++  async probePackets(input: string, streamIndex: number): Promise<VideoPacketInfo | null> {
++    input = await locate(input);
+     const ffprobe = spawn(
+       'ffprobe',
+       [
+@@ -347,6 +350,7 @@ export class MediaRepository {
+   }
+ 
+   async transcode(input: string, output: string | Writable, options: TranscodeCommand): Promise<void> {
++    input = await locate(input);
+     if (typeof output !== 'string') {
+       if (options.twoPass) throw new TypeError('Two-pass transcoding does not support writing to a stream');
+       return this.runPass(this.configureFfmpegCall(input, output, options), [input]);
+@@ -403,8 +407,8 @@ export class MediaRepository {
+     return Buffer.concat(chunks);
+   }
+ 
+-  getImageMetadata(input: string | Buffer): Promise<ImageDimensions> {
+-    return imageDimensions(input);
++  async getImageMetadata(input: string | Buffer): Promise<ImageDimensions> {
++    return imageDimensions(typeof input === 'string' ? await locate(input) : input);
+   }
+ 
+   private configureFfmpegCall(input: string, output: string | Writable, options: TranscodeCommand) {
+diff --git a/server/src/repositories/metadata.repository.ts b/server/src/repositories/metadata.repository.ts
+--- a/server/src/repositories/metadata.repository.ts
++++ b/server/src/repositories/metadata.repository.ts
+@@ -11,6 +11,7 @@ import {
+ import geotz from 'geo-tz';
+ import { LoggingRepository } from 'src/repositories/logging.repository.js';
+ import { mimeTypes } from 'src/utils/mime-types.js';
++import { locate, recall } from 'src/utils/windows-store.js';
+ 
+ interface ExifDuration {
+   Value: number;
+@@ -204,7 +205,8 @@ export class MetadataRepository {
+     await this.exiftool.end();
+   }
+ 
+-  readTags(path: string, strict = false): Promise<ImmichTags> {
++  async readTags(path: string, strict = false): Promise<ImmichTags> {
++    path = await locate(path);
+     if (strict) {
+       // No -ee. A media read error must reach BullMQ before any upsert.
+       return this.exiftool.read(path).then((tags) => {
+@@ -222,8 +224,8 @@ export class MetadataRepository {
+     }) as Promise<ImmichTags>;
+   }
+ 
+-  extractBinaryTag(path: string, tagName: string): Promise<Buffer> {
+-    return this.exiftool.extractBinaryTagToBuffer(tagName, path);
++  async extractBinaryTag(path: string, tagName: string): Promise<Buffer> {
++    return this.exiftool.extractBinaryTagToBuffer(tagName, await locate(path));
+   }
+ 
+   async writeTags(path: string, tags: Partial<Tags>): Promise<void> {
+@@ -231,6 +233,7 @@ export class MetadataRepository {
+     // Since exiftool-vendored doesn't support an option for this, we append the ^ to the name of the tag instead.
+     // https://exiftool.org/exiftool_pod.html#:~:text=is%20used%20to%20write%20an%20empty%20string
+     const tagsToWrite = Object.fromEntries(Object.entries(tags).map(([key, value]) => [`${key}^`, value]));
++    await recall(path);
+     try {
+       await this.exiftool.write(path, tagsToWrite);
+     } catch (error) {
+diff --git a/server/src/repositories/storage.repository.ts b/server/src/repositories/storage.repository.ts
+--- a/server/src/repositories/storage.repository.ts
++++ b/server/src/repositories/storage.repository.ts
+@@ -19,7 +19,7 @@ import { createGunzip, createGzip } from 'node:zlib';
+ import { CrawlOptionsDto, MatchOptionsDto, WalkOptionsDto } from 'src/dtos/library.dto.js';
+ import { LoggingRepository } from 'src/repositories/logging.repository.js';
+ import { mimeTypes } from 'src/utils/mime-types.js';
+-import { RemoteReadError } from 'src/utils/windows-remote.js';
++import { RemoteReadError, locate, removeStored, removeStoredFolder, renameStored, setStoredTimes, storeSpace } from 'src/utils/windows-store.js';
+ 
+ export interface WatchEvents {
+   onReady(): void;
+@@ -57,8 +57,8 @@ export class StorageRepository {
+     this.logger.setContext(StorageRepository.name);
+   }
+ 
+-  realpath(filepath: string) {
+-    return fs.realpath(filepath);
++  async realpath(filepath: string) {
++    return fs.realpath(await locate(filepath));
+   }
+ 
+   readdir(folder: string): Promise<string[]> {
+@@ -69,12 +69,12 @@ export class StorageRepository {
+     return fs.readdir(folder, { withFileTypes: true });
+   }
+ 
+-  copyFile(source: string, target: string) {
+-    return fs.copyFile(source, target);
++  async copyFile(source: string, target: string) {
++    return fs.copyFile(await locate(source), target);
+   }
+ 
+-  stat(filepath: string) {
+-    return fs.stat(filepath);
++  async stat(filepath: string) {
++    return fs.stat(await locate(filepath));
+   }
+ 
+   createFile(filepath: string, buffer: Buffer) {
+@@ -97,11 +97,11 @@ export class StorageRepository {
+   }
+ 
+   rename(source: string, target: string) {
+-    return fs.rename(source, target);
++    return renameStored(source, target);
+   }
+ 
+   utimes(filepath: string, atime: Date, mtime: Date) {
+-    return fs.utimes(filepath, atime, mtime);
++    return setStoredTimes(filepath, atime, mtime);
+   }
+ 
+   createZipStream(): ImmichZipStream {
+@@ -129,6 +129,7 @@ export class StorageRepository {
+   }
+ 
+   async createReadStream(filepath: string, mimeType?: string | null): Promise<ImmichReadStream> {
++    filepath = await locate(filepath);
+     const { size } = await fs.stat(filepath);
+     await fs.access(filepath, constants.R_OK);
+     return {
+@@ -139,6 +140,7 @@ export class StorageRepository {
+   }
+ 
+   async readFile(filepath: string, options?: ReadOptionsWithBuffer<Buffer>): Promise<Buffer> {
++    filepath = await locate(filepath);
+     // read a slice
+     if (options) {
+       const file = await fs.open(filepath);
+@@ -160,8 +162,10 @@ export class StorageRepository {
+   }
+ 
+   async checkFileExists(filepath: string, mode = constants.F_OK): Promise<boolean> {
++    // Sidecars stay in the cache: no remote lookup for the many photos that have none.
++    const file = /\.xmp$/i.test(filepath) ? filepath : await locate(filepath);
+     try {
+-      await fs.access(filepath, mode);
++      await fs.access(file, mode);
+       return true;
+     } catch {
+       return false;
+@@ -170,7 +174,8 @@ export class StorageRepository {
+ 
+   async unlink(file: string) {
+     try {
+-      await fs.unlink(file);
++      if (await removeStored(file)) return;
++      this.logger.warn(`File ${file} does not exist.`);
+     } catch (error) {
+       if ((error as NodeJS.ErrnoException)?.code === 'ENOENT') {
+         this.logger.warn(`File ${file} does not exist.`);
+@@ -182,6 +187,7 @@ export class StorageRepository {
+ 
+   async unlinkDir(folder: string, options: { recursive?: boolean; force?: boolean }) {
+     await fs.rm(folder, { ...options, maxRetries: 5, retryDelay: 100 });
++    await removeStoredFolder(folder);
+   }
+ 
+   async removeEmptyDirs(directory: string, self: boolean = false) {
+@@ -219,7 +225,7 @@ export class StorageRepository {
+   }
+ 
+   async checkDiskUsage(folder: string): Promise<DiskUsage> {
+-    const stats = await fs.statfs(folder);
++    const stats = (await storeSpace()) ?? (await fs.statfs(folder));
+     return {
+       available: stats.bavail * stats.frsize,
+       free: stats.bfree * stats.frsize,
+diff --git a/server/src/services/asset-upload.service.ts b/server/src/services/asset-upload.service.ts
+--- a/server/src/services/asset-upload.service.ts
++++ b/server/src/services/asset-upload.service.ts
+@@ -18,6 +18,7 @@ import type { JobOf } from 'src/types.js';
+ import { requireLivePhotoAccess, requireQuota, requireUploadAccess } from 'src/utils/access.js';
+ import { mimeTypes } from 'src/utils/mime-types.js';
+ import { batched } from 'src/utils/misc.js';
++import { requireRoom } from 'src/utils/windows-store.js';
+ 
+ const pipe = (req: IncomingMessage, writeStream: Writable): Promise<void> =>
+   new Promise((resolve, reject) => {
+@@ -103,6 +104,7 @@ export class AssetUploadService extends BaseService {
+ 
+   async startUpload(auth: AuthDto, req: IncomingMessage, res: Response, dto: StartUploadDto): Promise<void> {
+     requireUploadAccess(auth);
++    await requireRoom(dto.contentLength);
+     const { isResumable, isComplete, checksum, assetData, uploadLength, contentLength, version } = dto;
+     const { upload: limits } = await this.getConfig({ withCache: true });
+ 
+@@ -176,6 +178,7 @@ export class AssetUploadService extends BaseService {
+ 
+   async resumeUpload(auth: AuthDto, req: IncomingMessage, res: Response, id: string, dto: ResumeUploadDto) {
+     requireUploadAccess(auth);
++    await requireRoom(dto.contentLength);
+     const { uploadComplete, uploadLength, uploadOffset, contentLength } = dto;
+     this.abortExistingRequest(auth, id);
+     this.addRequest(auth, id, req);
+diff --git a/server/src/services/integrity.service.ts b/server/src/services/integrity.service.ts
+--- a/server/src/services/integrity.service.ts
++++ b/server/src/services/integrity.service.ts
+@@ -37,6 +37,7 @@ import type {
+ } from 'src/types.js';
+ import { ImmichFileResponse } from 'src/utils/file.js';
+ import { batched, handlePromiseError } from 'src/utils/misc.js';
++import { RemoteReadError, isFar } from 'src/utils/windows-store.js';
+ 
+ /**
+ Untracked Files:
+@@ -345,7 +346,8 @@ export class IntegrityService extends BaseService {
+         try {
+           await this.storageRepository.stat(path);
+           return;
+-        } catch {
++        } catch (error) {
++          if (error instanceof RemoteReadError) throw error;
+           return reportId;
+         }
+       }),
+@@ -415,10 +417,13 @@ export class IntegrityService extends BaseService {
+ 
+     const results = await Promise.all(
+       items.map(async (item) => {
++        // One question per file is long on a cloud drive: once a week is enough.
++        if (!item.reportId && new Date().getDay() !== 0 && isFar(item.path)) return { ...item, exists: true };
+         try {
+           await this.storageRepository.stat(item.path);
+           return { ...item, exists: true };
+-        } catch {
++        } catch (error) {
++          if (error instanceof RemoteReadError) throw error;
+           return { ...item, exists: false };
+         }
+       }),
+@@ -457,7 +462,8 @@ export class IntegrityService extends BaseService {
+         try {
+           await this.storageRepository.stat(path);
+           return reportId;
+-        } catch {
++        } catch (error) {
++          if (error instanceof RemoteReadError) throw error;
+           return;
+         }
+       }),
+@@ -504,6 +510,8 @@ export class IntegrityService extends BaseService {
+     assetId: string,
+     reportId: string | null,
+   ) {
++    // The host compared it with the original before it left. Do not fetch the library back.
++    if (isFar(originalPath)) return;
+     const hash = createHash('sha1');
+ 
+     try {
+@@ -624,6 +632,7 @@ export class IntegrityService extends BaseService {
+         if (!checksum) {
+           return reportId;
+         }
++        if (isFar(path)) return;
+ 
+         const hash = createHash('sha1');
+ 
+diff --git a/server/src/services/media.service.ts b/server/src/services/media.service.ts
+--- a/server/src/services/media.service.ts
++++ b/server/src/services/media.service.ts
+@@ -43,7 +43,7 @@ import { checkFaceVisibility, checkOcrVisibility } from 'src/utils/editor.js';
+ import { MediaResourceError } from 'src/utils/media-resource.js';
+ import { BaseConfig, ThumbnailConfig } from 'src/utils/media.js';
+ import { mimeTypes } from 'src/utils/mime-types.js';
+-import { remoteInput, decodeInput, isRemote } from 'src/utils/windows-remote.js';
++import { remoteInput, decodeInput, isAway, isRemote } from 'src/utils/windows-remote.js';
+ import { batched, clamp } from 'src/utils/misc.js';
+ import { getOutputDimensions } from 'src/utils/transform.js';
+ 
+@@ -247,7 +247,7 @@ export class MediaService extends BaseService {
+     try {
+       images = await this.mediaRepository.getEmbeddedImages(originalPath, Object.keys(EMBEDDED_IMAGE_FORMATS));
+     } catch (error) {
+-      if (isRemote(originalPath)) throw error;
++      if (isAway(originalPath)) throw error;
+       this.logger.debug(`Could not read embedded images from ${originalPath}: ${error}`);
+       return null;
+     }
+@@ -267,7 +267,7 @@ export class MediaService extends BaseService {
+   }
+ 
+   private async extractOriginalImage(asset: ThumbnailAsset, image: SystemConfig['image'], useEdits = false) {
+-    const remoteRaw = isRemote(asset.originalPath) && mimeTypes.isRaw(asset.originalPath);
++    const remoteRaw = isAway(asset.originalPath) && mimeTypes.isRaw(asset.originalPath);
+     const isExtractEmbedded = remoteRaw || (image.extractEmbedded && mimeTypes.isRaw(asset.originalFileName));
+     const extracted = isExtractEmbedded ? await this.extractImage(asset.originalPath, remoteRaw ? 1 : image.preview.size) : null;
+     // Some DNGs contain no displayable preview. Develop the sensor image once,
+@@ -417,7 +417,7 @@ export class MediaService extends BaseService {
+     const { x1, y1, x2, y2, oldWidth, oldHeight, exifOrientation, previewPath, originalPath, edits } = data;
+     const orientationEdits = edits.filter((edit) => edit.action !== AssetEditAction.Crop);
+     let inputImage: string | Buffer;
+-    if (data.type === AssetType.Video || isRemote(originalPath)) {
++    if (data.type === AssetType.Video || isAway(originalPath)) {
+       if (!previewPath) {
+         this.logger.error(`Could not generate person thumbnail for video ${personGroupId}: missing preview path`);
+         return JobStatus.Failed;
+diff --git a/server/src/services/metadata.service.ts b/server/src/services/metadata.service.ts
+--- a/server/src/services/metadata.service.ts
++++ b/server/src/services/metadata.service.ts
+@@ -33,7 +33,7 @@ import { getAssetFiles } from 'src/utils/asset.util.js';
+ import { isAssetChecksumConstraint } from 'src/utils/database.js';
+ import { mergeTimeZone } from 'src/utils/date.js';
+ import { mimeTypes } from 'src/utils/mime-types.js';
+-import { remoteInput, remoteRead, decodeInput, isRemote } from 'src/utils/windows-remote.js';
++import { remoteInput, remoteRead, decodeInput, isAway, isRemote } from 'src/utils/windows-remote.js';
+ import { batched, isFaceImportEnabled } from 'src/utils/misc.js';
+ import { upsertTags } from 'src/utils/tag.js';
+ import { Tasks } from 'src/utils/tasks.js';
+@@ -238,7 +238,7 @@ export class MetadataService extends BaseService {
+     }
+ 
+     const isRaw = asset.type === AssetType.Image && mimeTypes.isRaw(asset.originalPath);
+-    const remote = isRemote(asset.originalPath);
++    const remote = isAway(asset.originalPath);
+     // Immich already marks manual changes in asset_exif.lockedProperties.
+     // Keep the timeline aligned with the locked EXIF date, even after a rescan.
+     const locked = remote ? await this.assetJobRepository.remoteDate(asset.id) : undefined;
+@@ -571,7 +571,10 @@ export class MetadataService extends BaseService {
+       await this.assetRepository.upsertFile({ assetId: id, type: AssetFileType.Sidecar, path: sidecarPath });
+     }
+ 
+-    await this.assetRepository.unlockProperties(asset.id, lockedProperties);
++    // Its next metadata job does not fetch the original: the database keeps the values.
++    if (!isAway(asset.originalPath)) {
++      await this.assetRepository.unlockProperties(asset.id, lockedProperties);
++    }
+ 
+     return JobStatus.Success;
+   }
+@@ -597,7 +600,7 @@ export class MetadataService extends BaseService {
+   }
+ 
+   private async getExifTags(asset: { originalPath: string; files: AssetFile[]; type: AssetType }, input = asset.originalPath) {
+-    const remote = isRemote(asset.originalPath);
++    const remote = isAway(asset.originalPath);
+     const { sidecarFile } = getAssetFiles(asset.files);
+     const shouldProbe = asset.type === AssetType.Video || asset.originalPath.toLowerCase().endsWith('.gif');
+ 
+@@ -1154,7 +1157,7 @@ export class MetadataService extends BaseService {
+     if (video?.timeBase) {
+       if (!remote) {
+         packets = await this.mediaRepository.probePackets(originalPath, video.index);
+-      } else if (!isRemote(originalPath) && !format.isFragmented && /\.(?:mp4|mov|m4v)$/i.test(originalPath)) {
++      } else if (!isAway(originalPath) && !format.isFragmented && /\.(?:mp4|mov|m4v)$/i.test(originalPath)) {
+         // Only parse the private sample produced by remoteInput. No ffprobe packet scan on a mount.
+         packets = await this.mediaRepository.probeRemotePackets(originalPath, video);
+       }
+diff --git a/server/src/services/storage.service.ts b/server/src/services/storage.service.ts
+--- a/server/src/services/storage.service.ts
++++ b/server/src/services/storage.service.ts
+@@ -16,6 +16,7 @@ import { BaseService } from 'src/services/base.service.js';
+ import type { JobOf, SystemFlags } from 'src/types.js';
+ import { ImmichStartupError } from 'src/utils/misc.js';
+ import { detectMediaLocation } from 'src/utils/storage.js';
++import { RemoteReadError } from 'src/utils/windows-store.js';
+ 
+ const docsMessage = `Please see https://docs.immich.app/administration/system-integrity#folder-checks for more information.`;
+ 
+@@ -126,6 +127,7 @@ export class StorageService extends BaseService {
+   @OnJob({ name: JobName.FileDelete, queue: QueueName.BackgroundTask })
+   async handleDeleteFiles(job: JobOf<JobName.FileDelete>): Promise<JobStatus> {
+     const { files } = job;
++    let away: RemoteReadError | undefined;
+ 
+     // TODO: one job per file
+     for (const file of files) {
+@@ -136,10 +138,13 @@ export class StorageService extends BaseService {
+       try {
+         await this.storageRepository.unlink(file);
+       } catch (error: any) {
++        if (error instanceof RemoteReadError) away = error;
+         this.logger.warn('Unable to remove file from disk', error);
+       }
+     }
+ 
++    // Removing a file twice is harmless: the whole job comes back once the drive does.
++    if (away) throw away;
+     return JobStatus.Success;
+   }
+ 
+diff --git a/server/src/services/transcoding.service.ts b/server/src/services/transcoding.service.ts
+--- a/server/src/services/transcoding.service.ts
++++ b/server/src/services/transcoding.service.ts
+@@ -20,6 +20,7 @@ import { BaseService } from 'src/services/base.service.js';
+ import type { VideoInterfaces } from 'src/types.js';
+ import { isVideoStreamSessionPkConstraint } from 'src/utils/database.js';
+ import { BaseConfig } from 'src/utils/media.js';
++import { locate } from 'src/utils/windows-store.js';
+ 
+ type Session = {
+   assetId: string;
+@@ -246,7 +247,7 @@ export class TranscodingService extends BaseService {
+     const args = config.getHlsCommand(
+       {
+         initFilename: 'init.mp4',
+-        inputPath: asset.originalPath,
++        inputPath: await locate(asset.originalPath),
+         packetCount: asset.packets.packetCount,
+         playlistFilename: join(variantDir, 'playlist.m3u8'),
+         seekSeconds,
+diff --git a/server/src/utils/file.ts b/server/src/utils/file.ts
+--- a/server/src/utils/file.ts
++++ b/server/src/utils/file.ts
+@@ -1,4 +1,4 @@
+-import { NotFoundException, StreamableFile } from '@nestjs/common';
++import { NotFoundException, ServiceUnavailableException, StreamableFile } from '@nestjs/common';
+ import { NextFunction, Response } from 'express';
+ import { access, constants } from 'node:fs/promises';
+ import { basename, extname, posix } from 'node:path';
+@@ -8,6 +8,7 @@ import { CacheControl } from 'src/enum.js';
+ import { LoggingRepository } from 'src/repositories/logging.repository.js';
+ import { ImmichReadStream } from 'src/repositories/storage.repository.js';
+ import { onRouteError } from 'src/utils/logger.js';
++import { RemoteReadError, locate } from 'src/utils/windows-store.js';
+ 
+ export function getFileNameWithoutExtension(path: string): string {
+   return basename(path, getFilenameExtension(path));
+@@ -73,7 +74,8 @@ export const sendFile = async (
+   try {
+     const file = await handler();
+ 
+-    await access(file.path, constants.R_OK);
++    const path = await locate(file.path);
++    await access(path, constants.R_OK);
+ 
+     const cacheControlHeader = cacheControlHeaders[file.cacheControl];
+     if (cacheControlHeader) {
+@@ -86,11 +88,12 @@ export const sendFile = async (
+       res.header('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(file.fileName)}`);
+     }
+ 
+-    return await _sendFile(file.path, { dotfiles: 'allow' });
++    return await _sendFile(path, { dotfiles: 'allow' });
+   } catch (error: Error | any) {
+     const { canWrite } = onRouteError(undefined, res, error, logger);
+     if (canWrite) {
+-      next(new NotFoundException());
++      // An absent drive is not an absent file: the client may ask again later.
++      next(error instanceof RemoteReadError ? new ServiceUnavailableException(error.message) : new NotFoundException());
+     }
+   }
+ };
+diff --git a/server/src/utils/windows-remote.ts b/server/src/utils/windows-remote.ts
+--- a/server/src/utils/windows-remote.ts
++++ b/server/src/utils/windows-remote.ts
+@@ -6,19 +6,25 @@ import { extname, join } from 'node:path';
+ import { pipeline } from 'node:stream/promises';
+ import { mimeTypes } from 'src/utils/mime-types.js';
+ import { firstPictureEnd } from 'src/utils/windows-mp4.js';
++import { RemoteReadError, isFar, locate } from 'src/utils/windows-store.js';
++
++export { RemoteReadError };
+ 
+ export function isRemote(file: string) {
+   const local = process.env.IWE_LOCAL_DRIVES;
+   return !!local && /^[A-Za-z]:[\\/]/.test(file) && !local.includes(file[0].toUpperCase());
+ }
+ 
+-export class RemoteReadError extends Error {}
++/** An original of the user, or an uploaded one that has left the local cache. */
++export function isAway(file: string) {
++  return isRemote(file) || isFar(file);
++}
+ 
+ export async function remoteRead<T>(file: string, operation: () => Promise<T>): Promise<T> {
+   try {
+     return await operation();
+   } catch (error) {
+-    if (!isRemote(file) || error instanceof RemoteReadError) throw error;
++    if (!isAway(file) || error instanceof RemoteReadError) throw error;
+     throw new RemoteReadError('Remote source unavailable or unreadable', { cause: error });
+   }
+ }
+@@ -30,12 +36,12 @@ export async function decodeInput<T>(file: string, operation: () => Promise<T>):
+   try {
+     return await operation();
+   } catch (error) {
+-    if (!isRemote(file) || error instanceof RemoteReadError) throw error;
++    if (!isAway(file) || error instanceof RemoteReadError) throw error;
+     if (['EIO', 'ENOENT', 'ENODEV', 'ENOTCONN', 'ETIMEDOUT', 'ECONNRESET', 'ENETUNREACH', 'ESHUTDOWN']
+         .includes((error as NodeJS.ErrnoException | undefined)?.code ?? '')) {
+       throw new RemoteReadError('Remote input interrupted', { cause: error });
+     }
+-    await remoteRead(file, () => stat(file));
++    await remoteRead(file, async () => stat(await locate(file)));
+     throw error;
+   }
+ }
+@@ -304,6 +310,7 @@ async function materialize(source: string, target: string, size: number, video:
+ }
+ 
+ export async function remoteInput(source: string, video: boolean, last: boolean, rawFallback = false) {
++  source = await locate(source);
+   if (!isRemote(source) || (!rawFallback && mimeTypes.isRaw(source))) return;
+   const { size, mtimeMs } = await remoteRead(source, () => stat(source));
+   if (!size) throw new Error('Empty remote source');
+diff --git a/server/src/utils/windows-store.spec.ts b/server/src/utils/windows-store.spec.ts
+new file mode 100644
+--- /dev/null
++++ b/server/src/utils/windows-store.spec.ts
+@@ -0,0 +1,148 @@
++import { existsSync } from 'node:fs';
++import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
++import { tmpdir } from 'node:os';
++import { dirname, join } from 'node:path';
++import {
++  RemoteReadError,
++  farPath,
++  isFar,
++  locate,
++  recall,
++  removeStored,
++  removeStoredFolder,
++  renameStored,
++} from 'src/utils/windows-store.js';
++
++const mark = '.immich-windows-edition-store.json';
++
++describe('windows store', () => {
++  let root: string, media: string, store: string;
++  const put = async (path: string, text = path) => {
++    await mkdir(dirname(path), { recursive: true });
++    await writeFile(path, text);
++  };
++
++  beforeEach(async () => {
++    root = (await mkdtemp(join(tmpdir(), 'iwe-store-'))).replaceAll('\\', '/');
++    [media, store] = [`${root}/media`, `${root}/drive/Immich`];
++    await put(`${store}/${mark}`, JSON.stringify({ id: 'one' }));
++    vi.stubEnv('IMMICH_MEDIA_LOCATION', media);
++    vi.stubEnv('IWE_STORE', store);
++    vi.stubEnv('IWE_STORE_ID', 'one');
++  });
++
++  afterEach(async () => {
++    vi.unstubAllEnvs();
++    await rm(root, { recursive: true, force: true });
++  });
++
++  it('should only look far for what the host sends', () => {
++    for (const name of [
++      'upload/u/ab/cd/x.jpg',
++      'library/admin/2026/album/x.mp4',
++      'encoded-video/u/ab/cd/x.mp4',
++      'encoded-video/u/ab/cd/x-MP.mp4',
++      'thumbs/u/ab/cd/x_preview.jpeg',
++      'thumbs/u/ab/cd/x_fullsize_edited.webp',
++    ]) {
++      expect(farPath(`${media}/${name}`)).toBe(`${store}/${name}`);
++    }
++    for (const name of [
++      'upload/.immich',
++      'thumbs/u/ab/cd/x_thumbnail.webp',
++      'thumbs/u/ab/cd/person.jpeg',
++      'encoded-video/u/ab/cd/session/0/seg_1.m4s',
++      'encoded-video/u/ab/cd/session/0/init.mp4',
++      'profile/u/x.jpg',
++      'backups/x.sql.gz',
++      'upload/../../secret.jpg',
++    ]) {
++      expect(farPath(`${media}/${name}`)).toBeUndefined();
++    }
++    expect(farPath('D:/Photos/upload/u/x.jpg')).toBeUndefined();
++    vi.stubEnv('IWE_STORE', '');
++    expect(farPath(`${media}/upload/u/ab/cd/x.jpg`)).toBeUndefined();
++  });
++
++  it('should prefer the local file, then its remote copy', async () => {
++    const name = 'upload/u/ab/cd/x.jpg';
++    await put(`${store}/${name}`);
++    await expect(locate(`${media}/${name}`)).resolves.toBe(`${store}/${name}`);
++    expect(isFar(`${media}/${name}`)).toBe(true);
++    await put(`${media}/${name}`);
++    await expect(locate(`${media}/${name}`)).resolves.toBe(`${media}/${name}`);
++    expect(isFar(`${media}/${name}`)).toBe(false);
++  });
++
++  it('should tell an absent file from an absent or foreign drive', async () => {
++    const file = `${media}/upload/u/ab/cd/x.jpg`;
++    await expect(locate(file)).resolves.toBe(file);
++    vi.stubEnv('IWE_STORE_ID', 'two');
++    await expect(locate(file)).rejects.toThrow(RemoteReadError);
++    vi.stubEnv('IWE_STORE_ID', 'one');
++    await rename(`${root}/drive`, `${root}/unplugged`);
++    await expect(locate(file)).rejects.toThrow(RemoteReadError);
++    await expect(removeStored(file)).rejects.toThrow(RemoteReadError);
++    await put(file);
++    await expect(locate(file)).resolves.toBe(file);
++  });
++
++  it('should leave alone the file of another library that has the same name', async () => {
++    const name = 'library/admin/2026/x.jpg';
++    await put(`${store}/${name}`, 'of someone else');
++    await put(`${store}/${mark}`, JSON.stringify({ id: 'two' }));
++    vi.stubEnv('IWE_STORE_ID', 'three');
++    await expect(locate(`${media}/${name}`)).rejects.toThrow(RemoteReadError);
++    await expect(removeStored(`${media}/${name}`)).rejects.toThrow(RemoteReadError);
++    await expect(removeStoredFolder(`${media}/library/admin`)).rejects.toThrow(RemoteReadError);
++    await expect(readFile(`${store}/${name}`, 'utf8')).resolves.toBe('of someone else');
++  });
++
++  it('should rename whatever exists, and nothing without the drive', async () => {
++    const [from, to] = ['upload/u/ab/cd/x.jpg', 'library/admin/2026/x.jpg'];
++    await put(`${store}/${from}`, 'far');
++    await mkdir(`${media}/library/admin/2026`, { recursive: true });
++    await renameStored(`${media}/${from}`, `${media}/${to}`);
++    await expect(readFile(`${store}/${to}`, 'utf8')).resolves.toBe('far');
++    expect(existsSync(`${store}/${from}`)).toBe(false);
++
++    await put(`${media}/${to}`, 'near');
++    await mkdir(`${media}/upload/u/ab/cd`, { recursive: true });
++    await renameStored(`${media}/${to}`, `${media}/${from}`);
++    await expect(readFile(`${media}/${from}`, 'utf8')).resolves.toBe('near');
++    await expect(readFile(`${store}/${from}`, 'utf8')).resolves.toBe('far');
++
++    await expect(renameStored(`${media}/upload/u/ab/cd/none.jpg`, `${media}/${to}`)).rejects.toThrow('ENOENT');
++    await rename(`${root}/drive`, `${root}/unplugged`);
++    await expect(renameStored(`${media}/${from}`, `${media}/${to}`)).rejects.toThrow(RemoteReadError);
++    expect(existsSync(`${media}/${from}`)).toBe(true);
++  });
++
++  it('should remove both copies, and only the folders of a user', async () => {
++    const name = 'encoded-video/u/ab/cd/x.mp4';
++    for (const folder of [media, store]) await put(`${folder}/${name}`);
++    await expect(removeStored(`${media}/${name}`)).resolves.toBe(true);
++    expect([media, store].some((folder) => existsSync(`${folder}/${name}`))).toBe(false);
++    await expect(removeStored(`${media}/${name}`)).resolves.toBe(false);
++    await expect(removeStored(`${media}/profile/u/none.jpg`)).rejects.toThrow('ENOENT');
++
++    for (const user of ['u', 'v']) await put(`${store}/upload/${user}/ab/cd/x.jpg`);
++    for (const folder of ['upload', 'upload/v/ab', '', 'upload/..']) await removeStoredFolder(`${media}/${folder}`);
++    expect(existsSync(`${store}/upload/v/ab/cd/x.jpg`)).toBe(true);
++    await removeStoredFolder(`${media}/upload/u`);
++    expect(existsSync(`${store}/upload/u`)).toBe(false);
++    expect(existsSync(`${store}/upload/v`)).toBe(true);
++  });
++
++  it('should bring a file back before it is changed', async () => {
++    const name = 'library/admin/2026/x.jpg.xmp';
++    await put(`${store}/${name}`, 'far');
++    await recall(`${media}/${name}`);
++    await expect(readFile(`${media}/${name}`, 'utf8')).resolves.toBe('far');
++    await writeFile(`${media}/${name}`, 'near');
++    await recall(`${media}/${name}`);
++    await expect(readFile(`${media}/${name}`, 'utf8')).resolves.toBe('near');
++    await recall(`${media}/library/admin/2026/new.xmp`);
++    expect(existsSync(`${media}/library/admin/2026/new.xmp`)).toBe(false);
++  });
++});
+diff --git a/server/src/utils/windows-store.ts b/server/src/utils/windows-store.ts
+new file mode 100644
+--- /dev/null
++++ b/server/src/utils/windows-store.ts
+@@ -0,0 +1,168 @@
++import { HttpException, HttpStatus } from '@nestjs/common';
++import { existsSync } from 'node:fs';
++import { access, copyFile, mkdir, readFile, rename, rm, statfs, unlink, utimes } from 'node:fs/promises';
++import { dirname } from 'node:path';
++
++export class RemoteReadError extends Error {}
++
++// The host keeps a small local cache of the library and moves the files it has verified
++// to a folder of the user's choice, for instance a cloud drive. The database never
++// changes: a path names the file, wherever it is. The local file always wins, because
++// the host removes it only after reading its remote copy again.
++const slashed = (path: string) => path.replaceAll('\\', '/').replace(/\/+$/, '');
++const root = () => (process.env.IWE_STORE ? slashed(process.env.IWE_STORE) : undefined);
++
++// The same list as in host/src/store.rs. Thumbnails, faces, profiles and live playback stay local.
++const STORED = [
++  /^(?:upload|library)\/[^/]+\/.+$/i,
++  /^encoded-video\/[^/]+\/[^/]{2}\/[^/]{2}\/[^/]+\.mp4$/i,
++  /^thumbs\/[^/]+\/[^/]{2}\/[^/]{2}\/[^/]+_(?:preview|fullsize)(?:_edited)?\.[a-z0-9]+$/i,
++];
++
++function inside(file: string) {
++  const media = slashed(process.env.IMMICH_MEDIA_LOCATION ?? '') + '/';
++  const path = slashed(file);
++  return path.toLowerCase().startsWith(media.toLowerCase()) ? path.slice(media.length) : undefined;
++}
++
++/** Where the host puts this file once it leaves the cache. */
++export function farPath(file: string): string | undefined {
++  const store = root();
++  const name = store && inside(file);
++  return name && !name.split('/').includes('..') && STORED.some((kind) => kind.test(name)) ? `${store}/${name}` : undefined;
++}
++
++/** True when only the remote copy can exist. Costs one local lookup. */
++export function isFar(file: string) {
++  return !!farPath(file) && !existsSync(file);
++}
++
++const code = (error: unknown) => (error as NodeJS.ErrnoException | undefined)?.code;
++const absent = (error: unknown) => code(error) === 'ENOENT' || code(error) === 'ENOTDIR';
++
++async function present(file: string) {
++  try {
++    await access(file);
++    return true;
++  } catch (error) {
++    if (absent(error)) return false;
++    throw error;
++  }
++}
++
++// Age in milliseconds of a look at the mark that is still good enough to read, and to erase.
++const [READ, ERASE] = [60_000, 5000];
++let seen = { key: '', at: 0 };
++
++/**
++ * A missing drive looks like a missing file, and a letter can go to another drive, with files of the same name. The mark
++ * of the host tells them apart. `age`: a recent look is enough.
++ */
++async function requireStore(age = 0) {
++  const key = `${root()} ${process.env.IWE_STORE_ID}`;
++  if (seen.key === key && performance.now() - seen.at < age) return;
++  seen.key = '';
++  let mark: { id?: string };
++  try {
++    mark = JSON.parse(await readFile(`${root()}/.immich-windows-edition-store.json`, 'utf8'));
++  } catch (error) {
++    throw new RemoteReadError('Remote storage unavailable', { cause: error });
++  }
++  if (mark.id !== process.env.IWE_STORE_ID) throw new RemoteReadError('Remote storage replaced by another one');
++  seen = { key, at: performance.now() };
++}
++
++/** Asks the remote folder. An answer other than yes or no means that the drive is not there. */
++async function far<T>(age: number, operation: () => Promise<T>, missing: T): Promise<T> {
++  await requireStore(age);
++  try {
++    return await operation();
++  } catch (error) {
++    if (!absent(error)) throw new RemoteReadError('Remote storage unavailable', { cause: error });
++    await requireStore();
++    return missing;
++  }
++}
++
++/** Path to read: the local file, its remote copy, or the local name when neither exists. */
++export async function locate(file: string): Promise<string> {
++  const copy = farPath(file);
++  if (!copy || (await present(file))) return file;
++  return (await far(READ, async () => (await access(copy), true), false)) ? copy : file;
++}
++
++/** Brings a file back before changing it in place. */
++export async function recall(file: string): Promise<void> {
++  const source = await locate(file);
++  if (source === file) return;
++  await mkdir(dirname(file), { recursive: true });
++  const partial = file + '.partiel';
++  try {
++    await copyFile(source, partial);
++    await rename(partial, file);
++  } finally {
++    await rm(partial, { force: true });
++  }
++}
++
++/** Removes both copies. Throws if the drive is not there: the job is tried again later. */
++export async function removeStored(file: string): Promise<boolean> {
++  const copy = farPath(file);
++  const removed = await unlink(file).then(() => true, (error) => {
++    if (copy && absent(error)) return false;
++    throw error;
++  });
++  return copy ? (await far(ERASE, async () => (await unlink(copy), true), false)) || removed : removed;
++}
++
++/** Folder of a user who leaves. */
++export async function removeStoredFolder(folder: string): Promise<void> {
++  const name = root() && inside(folder);
++  if (!name || !/^(?:upload|library|encoded-video|thumbs)\/[^/.][^/]*$/i.test(name)) return;
++  await far(ERASE, () => rm(`${root()}/${name}`, { recursive: true, maxRetries: 5, retryDelay: 100 }), undefined);
++}
++
++/** Renames both copies. Nothing moves while the drive is not there. */
++export async function renameStored(source: string, target: string): Promise<void> {
++  const [from, to] = [farPath(source), farPath(target)];
++  if (!from || !to) return rename(source, target);
++  await requireStore();
++  const local = await rename(source, target).then(() => true, (error) => {
++    if (absent(error)) return false;
++    throw error;
++  });
++  const moved = await far(ERASE, async () => {
++    await access(from);
++    await mkdir(dirname(to), { recursive: true });
++    await rename(from, to);
++    return true;
++  }, false).catch(async (error) => {
++    if (!local) throw error;
++    // The local file is complete: the host sends it again under its new name.
++    await unlink(from).catch(() => {});
++    return false;
++  });
++  if (!local && !moved) {
++    throw Object.assign(new Error(`ENOENT: no such file or directory, rename '${source}'`), { code: 'ENOENT' });
++  }
++}
++
++export async function setStoredTimes(file: string, atime: Date, mtime: Date): Promise<void> {
++  return utimes(await locate(file), atime, mtime);
++}
++
++/** The space that counts is that of the remote folder. */
++export async function storeSpace() {
++  const store = root();
++  return store ? statfs(store).catch(() => undefined) : undefined;
++}
++
++/** A full drive would stop the database. Refuse the upload while there is still room for it. */
++export async function requireRoom(size: number) {
++  const reserve = Number(process.env.IWE_RESERVE_MB || 0) * 1024 * 1024;
++  if (!reserve) return;
++  const { bavail, bsize } = await statfs(process.env.IMMICH_MEDIA_LOCATION!);
++  if (bavail * bsize - (size || 0) < reserve) {
++    throw new HttpException('The drive of the server is almost full', HttpStatus.INSUFFICIENT_STORAGE);
++  }
++}

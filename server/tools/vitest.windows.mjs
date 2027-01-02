@@ -8,7 +8,7 @@ const paths = resolve(upstream.test.root, 'test/slash-path.mjs');
 export default {
   ...upstream,
   plugins: [{
-    name: 'vitrine-immich-path',
+    name: 'iwe-immich-path',
     enforce: 'pre',
     transform(code, id) {
       if (!id.replaceAll('\\','/').startsWith(src) || id.endsWith('.spec.ts')) return;

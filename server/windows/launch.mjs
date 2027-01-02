@@ -9,19 +9,19 @@ import { protectListeners } from './near.mjs';
 
 const role = process.argv[2];
 const env = process.env;
-if (!['api', 'microservices'].includes(role) || env.VITRINE_EMBEDDED !== '1') {
+if (!['api', 'microservices'].includes(role) || env.IWE_EMBEDDED !== '1') {
   throw new Error('Use node --import ./windows/preload.mjs ./windows/launch.mjs api|microservices');
 }
-if (role === 'api') protectListeners(env.VITRINE_NEAR);
+if (role === 'api') protectListeners(env.IWE_NEAR);
 for (const name of ['DB_USERNAME', 'DB_DATABASE_NAME', 'DB_PASSWORD', 'REDIS_PASSWORD']) {
   if (!env[name]) throw new Error('Missing ' + name);
 }
 for (const name of ['IMMICH_MEDIA_LOCATION', 'PG_BIN', 'FFMPEG_PATH', 'FFPROBE_PATH']) {
   if (!isAbsolute(env[name] ?? '') || !/^[a-z]:[\\/]/i.test(env[name])) throw new Error('Invalid ' + name);
 }
-const drives = env.VITRINE_LOCAL_DRIVES;
+const drives = env.IWE_LOCAL_DRIVES;
 if (drives !== undefined && (!/^[A-Z]{1,26}$/.test(drives) || new Set(drives).size !== drives.length)) {
-  throw new Error('Invalid VITRINE_LOCAL_DRIVES');
+  throw new Error('Invalid IWE_LOCAL_DRIVES');
 }
 if (env.IMMICH_CONFIG_FILE && !/^[a-z]:[\\/]/i.test(env.IMMICH_CONFIG_FILE)) throw new Error('Invalid IMMICH_CONFIG_FILE');
 for (const name of ['IMMICH_PORT', 'DB_PORT', 'REDIS_PORT']) {
@@ -35,7 +35,7 @@ if (env.IMMICH_MACHINE_LEARNING_URL) {
   }
   env.IMMICH_CONFIG_MACHINE_LEARNING_URLS = JSON.stringify([url.origin]);
   delete env.IMMICH_MACHINE_LEARNING_URL;
-} else if (env.VITRINE_ML === '1') {
+} else if (env.IWE_ML === '1') {
   throw new Error('Missing local ML relay');
 }
 env.NODE_ENV = env.IMMICH_ENV = 'production';
@@ -68,7 +68,7 @@ async function status(periodic = false) {
   let counts;
   if (jobs) {
     try {
-      counting ??= jobs.vitrineCounts().finally(() => { counting = undefined; });
+      counting ??= jobs.windowsCounts().finally(() => { counting = undefined; });
       counts = await counting;
     } catch (error) {
       if (!closing) console.warn('Windows Edition queues', error?.name, error?.code);
@@ -97,7 +97,7 @@ function stop(code) {
     await jobs?.drainWorkers();
     await app.close();
     await (await import('./images.mjs')).exiftool.end();
-    await (await import('../app/dist/utils/vitrine-remote.js')).clearRemoteCopies();
+    await (await import('../app/dist/utils/windows-remote.js')).clearRemoteCopies();
     await closePools();
     process.exit(exitCode);
   })().catch(fail);
@@ -163,7 +163,7 @@ async function start() {
   if (exitCode !== undefined) process.exit(exitCode);
   if (active && role === 'microservices') process.exit(75);
   if (role === 'microservices') {
-    await (await import('../app/dist/utils/vitrine-remote.js')).recoverRemoteScratch();
+    await (await import('../app/dist/utils/windows-remote.js')).recoverRemoteScratch();
   }
   const worker = active ? 'maintenance' : role;
   const { AppRepository } = await import('../app/dist/repositories/app.repository.js');
