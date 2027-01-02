@@ -418,7 +418,7 @@ diff --git a/immich_ml/models/base.py b/immich_ml/models/base.py
  from typing import Any, ClassVar, Self
  
 -from huggingface_hub import snapshot_download
-+from vitrine_models import ensure_model
++from local_models import ensure_model
  
  import immich_ml.sessions.ann.loader
  import immich_ml.sessions.rknn as rknn

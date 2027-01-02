@@ -1,4 +1,4 @@
-"""The Vitrine Windows host owns the port, process lifetime and CPU budget."""
+"""The Windows host owns the port, process lifetime and CPU budget."""
 import os
 import sys
 from pathlib import Path

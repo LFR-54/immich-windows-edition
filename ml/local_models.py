@@ -29,13 +29,13 @@ def valid(file: Path, expected: str, length: int) -> bool:
 def fetch(url: str, target: Path, expected: str, length: int) -> None:
     if valid(target, expected, length):
         return
-    if os.environ.get("VITRINE_ML_OFFLINE") == "1":
+    if os.environ.get("IWE_ML_OFFLINE") == "1":
         raise RuntimeError("Missing or invalid model in offline cache")
     target.parent.mkdir(parents=True, exist_ok=True)
     # Exclusive random name prevents following a pre-existing partial-file link.
-    with tempfile.NamedTemporaryFile(dir=target.parent, prefix="vitrine-", suffix=".partial", delete=False) as file:
+    with tempfile.NamedTemporaryFile(dir=target.parent, prefix="iwe-", suffix=".partial", delete=False) as file:
         tmp = Path(file.name)
-    request = urllib.request.Request(url, headers={"User-Agent": "Vitrine-models/1"})
+    request = urllib.request.Request(url, headers={"User-Agent": "ImmichWindowsEdition-models/1"})
     try:
         opener = urllib.request.build_opener(
             SecureRedirect(), urllib.request.HTTPSHandler(context=ssl.create_default_context())
@@ -68,7 +68,7 @@ def ensure_model(name: str, task: str, part: str, directory: Path) -> None:
         for folder in (directory, directory / part):
             if not folder.resolve().is_relative_to(root):
                 raise ValueError("Model path leaves the cache")
-            for stale in folder.glob("vitrine-*.partial"):
+            for stale in folder.glob("*.partial"):
                 stale.unlink(missing_ok=True)
         for filename, (sha, size) in model["files"].items():
             if "/" in filename and not filename.startswith(part + "/"):

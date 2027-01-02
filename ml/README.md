@@ -18,7 +18,7 @@ From PowerShell, with a destination that does not exist and short paths for the 
 
 [The relay of the host](../host/src/ml.rs) runs `python\python.exe -I start.py` from `ml` with `IMMICH_HOST=127.0.0.1`, an ephemeral `IMMICH_PORT`, `MACHINE_LEARNING_WORKERS=1` and an absolute, persistent `MACHINE_LEARNING_CACHE_FOLDER`. It keeps the service off the local network, controls its Windows job and closes it when idle. Only the Immich server should be published. `GET /ping` on the process returns `pong` after startup. `POST /predict` inference requests are handled one at a time. Text search and visual analysis take turns in memory. The multilingual vocabulary is loaded before the ONNX session of the text model, so that their allocation peaks do not overlap. The integrity of the vocabulary and the weights is checked before loading.
 
-On first use, [vitrine_models.py](vitrine_models.py) downloads only the components needed, from the Immich repositories on Hugging Face. [models.json](models.json) pins the revision, path, length and SHA-256 of each file. Transfers go through a private temporary file, which replaces the old one once validated. Every cold load checks the digests. During a repair, leave room for the file under way on top of the existing cache.
+On first use, [local_models.py](local_models.py) downloads only the components needed, from the Immich repositories on Hugging Face. [models.json](models.json) pins the revision, path, length and SHA-256 of each file. Transfers go through a private temporary file, which replaces the old one once validated. Every cold load checks the digests. During a repair, leave room for the file under way on top of the existing cache.
 
 | Function | Accepted model | Bytes of the complete cache |
 | --- | --- | ---: |
@@ -28,7 +28,7 @@ On first use, [vitrine_models.py](vitrine_models.py) downloads only the componen
 
 The weights are not part of the installation. Check your rights before use. [InsightFace](https://github.com/deepinsight/insightface#license) reserves its pretrained models for non-commercial research, unless separately authorized. Leave face recognition off outside that scope. Custom models, GPUs and the older Immich weights are outside the CPU profile shipped here.
 
-An installation without later access to the Internet can receive a prepared copy of the files under `<cache>\<task>\<name>\v2\<path in the manifest>`. The process accepts `VITRINE_ML_OFFLINE=1` to forbid downloads and reject any missing or wrong file. This variable applies to the Python process started by the bench. The current host filters its environment.
+An installation without later access to the Internet can receive a prepared copy of the files under `<cache>\<task>\<name>\v2\<path in the manifest>`. The process accepts `IWE_ML_OFFLINE=1` to forbid downloads and reject any missing or wrong file. This variable applies to the Python process started by the bench. The current host filters its environment.
 
 ## Checking
 

@@ -71,7 +71,7 @@ def assemble(source: Path, cache: Path, dest: Path, git: Path) -> None:
     shutil.copyfile(source.parent / "LICENSE", dest / "LICENSE")
     for args in (["--check"], []):
         subprocess.run([git, "apply", *args, HERE / "windows.patch"], cwd=dest, check=True)
-    for item in ("start.py", "vitrine_models.py", "models.json"):
+    for item in ("start.py", "local_models.py", "models.json"):
         shutil.copyfile(HERE / item, dest / item)
     files = [p for p in dest.rglob("*") if p.is_file()]
     print(f"ML files {len(files)} bytes {sum(p.stat().st_size for p in files)}")

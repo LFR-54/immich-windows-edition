@@ -76,7 +76,7 @@ def worker(port, models):
         env.update(
             PATH=str(Path(env["SystemRoot"]) / "System32"), NO_COLOR="1", IMMICH_HOST="127.0.0.1",
             IMMICH_PORT=str(port), MACHINE_LEARNING_WORKERS="1",
-            MACHINE_LEARNING_CACHE_FOLDER=str(models), VITRINE_ML_OFFLINE="1",
+            MACHINE_LEARNING_CACHE_FOLDER=str(models), IWE_ML_OFFLINE="1",
         )
         flags = 4 | subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS
         args = subprocess.list2cmdline([sys.executable, "-I", "start.py"])
