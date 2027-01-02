@@ -32,15 +32,18 @@ Immich Windows Edition fait tourner le serveur [Immich](https://immich.app) dire
 ## Fonctions
 
 - **Le vrai serveur Immich.** Le même site, les mêmes applications mobiles et la même base de données qu'Immich 4.0.1.
-- **Un seul installateur.** PostgreSQL, Valkey, FFmpeg et Node sont fournis. Aucun droit d'administrateur nécessaire.
+- **Un seul installateur.** PostgreSQL, Valkey, FFmpeg et Node sont fournis. L'installation ne demande pas de droits d'administrateur.
 - **Près de l'horloge.** Ouvrir, démarrer, arrêter ou redémarrer le serveur, ou suspendre les travaux de fond, depuis la zone de notification.
 - **Des ressources maîtrisées.** Limites de processeur et de mémoire, heures de travail, et pause automatique quand le PC manque de mémoire ou de place.
-- **Une sauvegarde par jour.** Albums, visages, comptes et réglages chaque nuit, à restaurer depuis le panneau. Une sauvegarde peut être exportée, chiffrée, vers un autre PC.
+- **Une sauvegarde par jour.** Albums, visages, comptes et réglages chaque nuit, et avant chaque mise à jour. À restaurer depuis le panneau, ou à exporter, chiffrée, vers un autre PC.
 - **Une copie ailleurs.** Photos et sauvegardes copiées chaque jour sur un autre disque, ou sur un cloud monté comme un disque.
 - **Des mises à jour signées.** Trouvées et installées depuis le panneau. La nouvelle version est d'abord essayée ; si elle échoue, la précédente revient avec vos données.
 - **Clouds et NAS.** Un dossier de RaiDrive ou d'un disque réseau devient une bibliothèque externe. Les originaux ne sont jamais modifiés, et le programme en lit le moins possible.
+- **Des photos rangées sur un cloud.** Ce que vous envoyez à Immich, et les vidéos converties, peuvent vivre sur ce disque. Le PC n'en garde qu'un cache, dont vous choisissez la taille.
+- **Une vue claire de ce qui se passe.** Chaque étape d'un démarrage, d'un arrêt ou d'une mise à jour, avec sa durée.
+- **Repartir de zéro.** Immich se réinitialise depuis Réglages, après une sauvegarde, en gardant ou non les photos.
 - **Des alertes Windows.** Disque presque plein, copie incomplète, nouvelle version.
-- **Français ou anglais.** La langue de Windows, ou celle choisie dans Réglages.
+- **Français ou anglais.** Au choix à l'installation, puis à tout moment dans Réglages.
 - **Privé.** Pas de compte en ligne, pas de serveur intermédiaire, pas de télémétrie.
 
 ## Ce qu'il contient
@@ -56,6 +59,22 @@ Immich Windows Edition fait tourner le serveur [Immich](https://immich.app) dire
 ## Captures d'écran
 
 <table>
+  <tr>
+    <td width="50%" align="center" valign="top">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/fr/setup-dark.png">
+  <img src="docs/images/fr/setup-light.png" alt="Installateur : dossier des données, dossier du programme, démarrage avec Windows">
+</picture>
+      <p align="center"><b>Installateur</b><br><sub>Une seule page, en français ou en anglais</sub></p>
+    </td>
+    <td width="50%" align="center" valign="top">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/fr/start-dark.png">
+  <img src="docs/images/fr/start-light.png" alt="Page Accueil pendant le démarrage d'Immich">
+</picture>
+      <p align="center"><b>Démarrage</b><br><sub>Chaque étape d'un démarrage ou d'un arrêt, avec sa durée</sub></p>
+    </td>
+  </tr>
   <tr>
     <td width="50%" align="center" valign="top">
 <picture>
@@ -101,46 +120,69 @@ Immich Windows Edition fait tourner le serveur [Immich](https://immich.app) dire
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/fr/restore-dark.png">
   <img src="docs/images/fr/restore-light.png" alt="Restauration d'une sauvegarde">
 </picture>
-      <p align="center"><b>Restaurer une sauvegarde</b><br><sub>L'état actuel est d'abord sauvegardé</sub></p>
+      <p align="center"><b>Restaurer une sauvegarde</b><br><sub>La base actuelle est d'abord sauvegardée</sub></p>
     </td>
   </tr>
 </table>
 
-Sur ces images, le panneau tourne avec des données d'exemple.
+Les courbes viennent d'un vrai serveur : dix minutes, pendant lesquelles il a reçu 40 photos, 10 RAW et 4 vidéos. Les autres valeurs sont des exemples.
 
 ## Configuration requise
 
 - Windows 11, 64 bits.
-- 3 Go d'espace disque, plus la place de vos photos.
+- 2 Go d'espace disque pour le programme et 3 Go pour les données, plus la place de vos photos.
 - 0,5 à 1 Go de mémoire pour le serveur au repos, davantage quand il convertit des vidéos ou analyse des photos.
 - [Visual C++ (x64)](https://learn.microsoft.com/fr-fr/cpp/windows/latest-supported-vc-redist), seulement pour les visages et la recherche par description. S'il manque, le panneau propose de le télécharger.
 
 ## Installation
 
-1. Téléchargez `Immich-Windows-Edition-4.0.1.6-x64.exe` dans la [dernière version](https://github.com/LFR-54/immich-windows-edition/releases/latest) et lancez-le.
-2. Windows peut dire qu'il a protégé votre ordinateur, car l'installateur n'a pas de certificat payant. Cliquez sur **Informations complémentaires**, puis sur **Exécuter quand même**.
-3. Choisissez où ranger votre photothèque : un disque de ce PC, pas un cloud ni un disque réseau.
+1. Téléchargez `Immich-Windows-Edition-4.0.1.1-x64.exe` dans la [dernière version](https://github.com/LFR-54/immich-windows-edition/releases/latest) et lancez-le.
+2. Windows peut dire qu'il a protégé votre ordinateur : il ne connaît pas encore ce programme. Cliquez sur **Informations complémentaires**, puis sur **Exécuter quand même**.
+3. Choisissez votre langue, puis où ranger les données : un disque NTFS de ce PC, pas un cloud ni un disque réseau. Les photos pourront partir sur un cloud ensuite.
+
+La version 4.0.1.1 est plus récente que la 4.0.1-5 et la 4.0.1.6 : le dernier numéro repart de 1 avec elle. Ces deux versions ne la voient pas dans **Mises à jour**. Lancez une fois son installateur par-dessus : votre photothèque reste en place.
 
 ## Premiers pas
 
 1. Cliquez sur l'icône Immich près de l'horloge : le panneau s'ouvre.
-2. Cliquez sur **Créer le compte**. Ce premier compte est l'administrateur. Tant qu'il n'existe pas, Immich reste fermé aux autres appareils.
-3. Pour l'utiliser depuis un téléphone, activez **Autres appareils du réseau** dans la page **Partage**, puis tapez l'adresse affichée dans l'application Immich.
-4. Dans la page **Sauvegardes**, choisissez un **Dossier de copie** sur un autre disque ou un cloud. Sans copie, une panne de disque emporte vos photos.
+2. Cliquez sur **Créer le compte**. Ce premier compte est l'administrateur. Tant qu'il n'existe pas, Immich reste fermé au réseau local.
+3. Pour l'utiliser depuis un téléphone, activez **Autres appareils du réseau** dans la page **Partage**, puis tapez dans l'application Immich l'adresse **Réseau local**.
+4. Dans la page **Sauvegardes**, choisissez un **Dossier de la copie** sur un autre disque ou un cloud. Sans copie, une panne de disque emporte vos photos.
 
-Le [guide d'utilisation](docs/guide/index.html) explique le reste. Il s'ouvre depuis **Réglages**.
+Le [guide d'utilisation](docs/guide/index.html) explique le reste. Il s'ouvre depuis **Réglages**, **Mode d'emploi**.
 
 ## Photos sur un cloud ou un NAS
 
-Montez le cloud comme un disque, avec RaiDrive par exemple, puis ajoutez un de ses dossiers dans Immich : **Administration**, **Bibliothèques externes**, **Créer une bibliothèque**. Sur ces disques, le programme :
+Montez le cloud comme un disque, avec RaiDrive par exemple. Il peut alors servir de deux façons, ensemble ou non.
+
+**Montrer les photos qui y sont déjà.** Dans Immich, ouvrez **Administration**, **Bibliothèques externes**, **Créer une bibliothèque**, et ajoutez un dossier de ce disque. Le programme :
 
 - lit l'aperçu contenu dans les RAW et le début des vidéos quand il le peut, au lieu des fichiers entiers ;
 - ne modifie et n'efface jamais un original, même quand la photo est supprimée dans Immich ;
 - garde les miniatures visibles quand le disque est débranché.
 
+**Y ranger ce que vous envoyez à Immich.** Dans **Réglages**, sous **Photos et vidéos**, choisissez le **Dossier de stockage**.
+
+<p align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/fr/storage-dark.png">
+  <img src="docs/images/fr/storage-light.png" alt="Réglages : dossier de stockage, fichiers à envoyer, cache sur ce PC">
+</picture>
+</p>
+
+Le programme :
+
+- garde d'abord une nouvelle photo ou une vidéo convertie sur le PC, pour qu'elle se regarde tout de suite, puis l'envoie, la relit et la compare ;
+- ne libère la place sur le PC qu'ensuite, quand le cache dépasse la taille choisie ;
+- garde la base de données et les petites miniatures sur le PC, et copie les sauvegardes du jour sur le disque, ou dans le dossier de la copie s'il y en a un ;
+- efface aussi du disque ce que vous supprimez pour de bon dans Immich ;
+- continue quand le disque est absent ; les originaux reviennent avec lui.
+
+Avec cette deuxième façon, le disque contient le seul exemplaire de vos photos. Pour en garder un deuxième, choisissez un dossier d'un autre cloud dans **Sauvegardes** : tout y est copié, même ce qui a déjà quitté le PC. Le programme vérifie ce que le disque lui rend. Il ne peut pas savoir quand RaiDrive a fini d'envoyer un fichier dans le cloud.
+
 ## Accès à distance
 
-N'ouvrez pas le port d'Immich sur votre box. La page **Partage** donne la commande à copier pour [Tailscale](https://tailscale.com), [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/) ou [Caddy](https://caddyserver.com), qui chiffrent la connexion.
+N'ouvrez pas le port d'Immich sur votre box. La page **Partage** donne la ligne à copier pour [Tailscale](https://tailscale.com), [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/) ou [Caddy](https://caddyserver.com), qui chiffrent la connexion.
 
 ## À savoir
 
@@ -170,10 +212,19 @@ Compilez-les dans cet ordre, avec des outils portables : Node 26.15.1, pnpm, MSY
 ## Contributeurs
 
 - **[LFR-54](https://github.com/LFR-54)** : l'idée, les décisions et les essais sur un vrai serveur.
-- **[Claude](https://github.com/claude)**, d'Anthropic : le superviseur, le panneau et leurs essais.
+- **[Claude](https://github.com/claude)**, d'Anthropic : le superviseur, le panneau, le stockage sur un cloud et leurs essais.
 - **[Codex](https://github.com/codex)**, d'OpenAI : les correctifs du serveur, la reconnaissance d'images, l'installateur et les essais du site.
 
-Le projet Immich n'accepte pas de code écrit par une IA : rien d'ici ne lui est envoyé.
+## Fait avec l'IA
+
+Le code, les essais et la documentation de cette édition sont écrits par deux modèles d'IA, qui relisent aussi le travail l'un de l'autre. LFR-54 décide de ce qu'elle fait, et s'en sert.
+
+| Modèle | Temps de travail |
+| --- | --- |
+| **Claude Opus 5.6** | environ 30 heures |
+| **GPT-6.3 Astra** | environ 16 heures |
+
+Ces temps viennent des journaux de session, du début du projet à la version 4.0.1.1. Les pauses de plus de 15 minutes ne sont pas comptées.
 
 ## Licence
 
