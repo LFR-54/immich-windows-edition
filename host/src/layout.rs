@@ -11,6 +11,9 @@ use serde::{Deserialize, Serialize};
 use std::io;
 use std::path::{Path, PathBuf};
 
+/// Settings of the program, in `config`.
+pub const SETTINGS: &str = "settings.json";
+
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Install {
@@ -67,7 +70,7 @@ impl Layout {
   }
 
   pub fn config_file(&self) -> PathBuf {
-    self.dir("config").join(format!("{}.json", product::ID))
+    self.dir("config").join(SETTINGS)
   }
 
   pub fn secrets_file(&self) -> PathBuf {
@@ -85,9 +88,14 @@ impl Layout {
 
   /// Short and stable identifier of an installation: two data folders never get in each other's way.
   pub fn instance(&self) -> String {
-    let text = self.data.to_string_lossy().to_lowercase().replace('/', "\\");
-    format!("{}-{:016x}", product::ID, digest::of(text.trim_end_matches('\\').as_bytes()))
+    instance_of(product::ID, &self.data)
   }
+}
+
+/// Identifier of a data folder, after `name`.
+pub fn instance_of(name: &str, data: &Path) -> String {
+  let text = data.to_string_lossy().to_lowercase().replace('/', "\\");
+  format!("{name}-{:016x}", digest::of(text.trim_end_matches('\\').as_bytes()))
 }
 
 /// Path in the form Immich, PostgreSQL and Valkey expect.

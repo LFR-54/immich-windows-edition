@@ -18,6 +18,7 @@ pub struct Settings {
   pub ml: Ml,
   pub backup: Backup,
   pub copy: Copy,
+  pub store: Store,
   pub update: Update,
 }
 
@@ -96,6 +97,25 @@ pub struct Copy {
   pub folder: Option<PathBuf>,
 }
 
+/// Folder, often a cloud mounted by RaiDrive, where the library lives. This computer only keeps a cache of it.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Store {
+  /// Chosen with the `store` command, which prepares it. Empty: everything stays in the data folder.
+  pub folder: Option<PathBuf>,
+  /// Identifier written in this folder: the same letter can one day be given to another drive.
+  pub id: String,
+  /// Everything is coming back to this computer, before the folder is given up.
+  #[serde(skip_serializing_if = "std::ops::Not::not")]
+  pub returning: bool,
+  /// Beyond this size, what has been sent and checked leaves the cache.
+  pub cache_mb: u64,
+  /// A file is sent once nothing has changed in it for this long.
+  pub settle_seconds: u32,
+  /// A file stays in the cache at least this long.
+  pub keep_minutes: u32,
+}
+
 #[derive(Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Update {
@@ -116,6 +136,7 @@ impl Default for Settings {
       ml: Ml::default(),
       backup: Backup::default(),
       copy: Copy::default(),
+      store: Store::default(),
       update: Update::default(),
     }
   }
@@ -171,6 +192,12 @@ impl Default for Copy {
   }
 }
 
+impl Default for Store {
+  fn default() -> Self {
+    Self { folder: None, id: String::new(), returning: false, cache_mb: 5120, settle_seconds: 120, keep_minutes: 60 }
+  }
+}
+
 impl Default for Update {
   fn default() -> Self {
     Self { check: true, feed: String::new() }
@@ -192,6 +219,16 @@ impl Settings {
   /// All the ports in use, always in the same order.
   pub fn all_ports(&self) -> [u16; 4] {
     [self.web.port, self.ports.postgres, self.ports.valkey, self.ports.ml]
+  }
+
+  /// Where the copy goes, and whether it only takes the backups: with a remote storage and no other folder, the photos are
+  /// already far from here.
+  pub fn copy_goal(&self) -> Option<(PathBuf, bool)> {
+    match (&self.copy.folder, &self.store.folder) {
+      (Some(folder), _) => Some((folder.clone(), false)),
+      (None, Some(folder)) if !self.store.returning => Some((folder.clone(), true)),
+      _ => None,
+    }
   }
 
   /// Refuses a value that would prevent the server from starting or would choke the computer.
@@ -236,6 +273,9 @@ impl Settings {
         "Le nombre de sauvegardes conservées doit être compris entre 1 et 365.",
         "The number of backups kept must be between 1 and 365.",
       ).into());
+    }
+    if self.store.cache_mb > 1 << 24 || self.store.settle_seconds > 86_400 || self.store.keep_minutes > 525_600 {
+      return Err(pick("La taille ou les délais du cache sont trop grands.", "The size or the delays of the cache are too large.").into());
     }
     if !(1..=1440).contains(&self.ml.idle_minutes) {
       return Err(pick(

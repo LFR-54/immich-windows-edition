@@ -5,6 +5,8 @@ use crate::machine::{Disk, Machine};
 use serde::Serialize;
 use serde_json::{Map, Value};
 use std::collections::VecDeque;
+use std::path::PathBuf;
+use std::time::Instant;
 
 /// Measurements kept for the panel's graphs: ten minutes, one every two seconds.
 const HISTORY: usize = 300;
@@ -93,12 +95,77 @@ pub struct Component {
   pub cpu_percent: f32,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum StepState {
+  Waiting,
+  Running,
+  Done,
+  Failed,
+}
+
+/// Part of a start, of a stop or of a longer operation, in the order the panel shows them.
+#[derive(Clone, Serialize)]
+pub struct Step {
+  pub name: &'static str,
+  pub label: &'static str,
+  pub state: StepState,
+  /// Time it took, or has taken so far.
+  pub seconds: f32,
+  #[serde(skip)]
+  since: Option<Instant>,
+}
+
+/// What the steps shown belong to.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Plan {
+  Start,
+  Stop,
+  Update,
+  Restore,
+  Reset,
+}
+
+impl Plan {
+  fn steps(self) -> &'static [&'static str] {
+    match self {
+      Plan::Start => &["checks", "database", "queue", "loading", "library", "web"],
+      Plan::Stop => &["jobs", "close-web", "close-queue", "close-database"],
+      Plan::Update => &["backup", "copy"],
+      Plan::Restore => &["backup", "restore"],
+      Plan::Reset => &["backup", "reset"],
+    }
+  }
+}
+
+fn step(name: &str) -> &'static str {
+  match name {
+    "checks" => pick("Vérifications", "Checks"),
+    "database" => pick("Base de données", "Database"),
+    "creation" => pick("Création de la base de données", "Creating the database"),
+    "queue" => pick("File des tâches", "Job queue"),
+    "loading" => pick("Chargement d'Immich", "Loading Immich"),
+    "library" => pick("Préparation de la bibliothèque", "Preparing the library"),
+    "web" => pick("Interface web", "Web interface"),
+    "jobs" => pick("Fin des traitements en cours", "Finishing background work"),
+    "close-web" => pick("Fermeture de l'interface web", "Closing the web interface"),
+    "close-queue" => pick("Enregistrement de la file des tâches", "Saving the job queue"),
+    "close-database" => pick("Enregistrement de la base de données", "Saving the database"),
+    "backup" => pick("Sauvegarde de la base de données", "Backing up the database"),
+    "copy" => pick("Copie de la base de données", "Copying the database"),
+    "restore" => pick("Restauration de la sauvegarde", "Restoring the backup"),
+    _ => pick("Réinitialisation", "Reset"),
+  }
+}
+
 #[derive(Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Status {
   pub phase: Phase,
   /// Current step or cause of the failure, in plain words.
   pub message: String,
+  /// Steps of the start or of the stop under way, or of the last one.
+  pub steps: Vec<Step>,
   /// Chosen language, or that of Windows: the panel follows it.
   pub language: Language,
   pub url: String,
@@ -124,12 +191,15 @@ pub struct Status {
   pub queues: Map<String, Value>,
   pub backup: BackupState,
   pub copy: CopyState,
+  pub store: StoreState,
   /// More recent version, if the daily search found one.
   pub available: Option<String>,
   /// No account exists yet: the server stays closed to the local network.
   pub setup_needed: bool,
   /// Backup whose restore is waiting for consent: the current database could not be copied first.
   pub blocked_restore: Option<String>,
+  /// The settings were asked for too.
+  pub blocked_settings: bool,
   /// The AI cannot work, for example because its port is taken.
   pub ml_problem: Option<String>,
   /// The cause is the absence of Visual C++: the panel offers to download it.
@@ -157,6 +227,29 @@ pub struct CopyState {
   pub error: Option<String>,
 }
 
+/// Remote storage, as `mover.rs` last described it.
+#[derive(Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StoreState {
+  /// Chosen folder; absent, everything stays in the data folder.
+  pub folder: Option<PathBuf>,
+  /// The files are coming back to this computer.
+  pub returning: bool,
+  /// The folder does not answer.
+  pub away: bool,
+  /// Files and bytes still to be sent.
+  pub waiting: u64,
+  pub waiting_bytes: u64,
+  pub cache_bytes: u64,
+  /// Files the cache keeps until they are in the copy.
+  pub held: u64,
+  /// Files still to be brought back.
+  pub left: u64,
+  /// Photos and videos that the last return did not find anywhere.
+  pub lost: u64,
+  pub error: Option<String>,
+}
+
 #[derive(Clone, PartialEq, Serialize)]
 pub struct Notice {
   pub date: String,
@@ -168,7 +261,7 @@ pub struct Notice {
 #[derive(Clone, Copy, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Sample {
-  /// Millisecondes depuis 1970.
+  /// Milliseconds since 1970.
   pub time: i64,
   pub cpu: f32,
   pub own_cpu: f32,
@@ -193,6 +286,19 @@ impl History {
   }
 }
 
+impl Step {
+  fn measure(&mut self) {
+    if let Some(since) = self.since {
+      self.seconds = since.elapsed().as_secs_f32();
+    }
+  }
+
+  fn close(&mut self, state: StepState) {
+    self.measure();
+    (self.state, self.since) = (state, None);
+  }
+}
+
 impl Status {
   pub fn private_mb(&self) -> u64 {
     self.components.iter().map(|component| component.private_mb).sum()
@@ -205,6 +311,57 @@ impl Status {
   pub fn sample(&self, time: i64) -> Sample {
     let Machine { cpu_percent: cpu, free_mb, .. } = self.machine;
     Sample { time, cpu, own_cpu: self.cpu_percent(), own_mb: self.private_mb(), free_mb }
+  }
+
+  pub fn plan(&mut self, plan: Plan) {
+    let new = |name: &&'static str| Step { name, label: step(name), state: StepState::Waiting, seconds: 0.0, since: None };
+    self.steps = plan.steps().iter().map(new).collect();
+  }
+
+  /// Begins a step. One that is not in the list shown is part of a longer operation: nothing changes.
+  pub fn begin(&mut self, name: &str) {
+    if let Some(step) = self.steps.iter_mut().find(|step| step.name == name && step.state == StepState::Waiting) {
+      (step.state, step.since) = (StepState::Running, Some(Instant::now()));
+    }
+  }
+
+  /// The step under way turns out to be another one, longer.
+  pub fn turn(&mut self, from: &str, to: &'static str) {
+    if let Some(step) = self.steps.iter_mut().find(|step| step.name == from) {
+      (step.name, step.label) = (to, self::step(to));
+    }
+  }
+
+  /// Ends a step, even if it had no time to begin.
+  pub fn end(&mut self, name: &str) {
+    if let Some(step) = self.steps.iter_mut().find(|step| step.name == name && step.state != StepState::Done) {
+      step.close(StepState::Done);
+    }
+  }
+
+  /// Ends the steps under way and those before this one, then begins it.
+  pub fn reach(&mut self, name: &str) {
+    let Some(index) = self.steps.iter().position(|step| step.name == name) else { return };
+    for step in self.steps[..index].iter_mut().filter(|step| step.state != StepState::Done) {
+      step.close(StepState::Done);
+    }
+    self.begin(name);
+  }
+
+  /// The operation has ended, well or badly: no step stays under way.
+  pub fn conclude(&mut self, well: bool) {
+    let over = if well { StepState::Done } else { StepState::Failed };
+    for step in self.steps.iter_mut().filter(|step| step.state == StepState::Running || well && step.state == StepState::Waiting) {
+      step.close(over);
+    }
+  }
+
+  /// Brings the texts up to date with the language, and the times with the clock.
+  pub fn refresh(&mut self) {
+    for step in &mut self.steps {
+      step.label = self::step(step.name);
+      step.measure();
+    }
   }
 
   /// Single sentence for the tooltip and the first line of the menu.
@@ -226,6 +383,32 @@ impl Status {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn steps_follow_one_another_and_none_stays_under_way() {
+    let mut status = Status::default();
+    let states = |status: &Status| status.steps.iter().map(|step| step.state).collect::<Vec<_>>();
+    use StepState::{Done, Failed, Running, Waiting};
+    status.plan(Plan::Stop);
+    // Two processes stop at the same time, in any order.
+    status.begin("jobs");
+    status.begin("close-web");
+    status.end("close-web");
+    assert_eq!(states(&status), [Running, Done, Waiting, Waiting]);
+    status.reach("close-queue");
+    assert_eq!(states(&status), [Done, Done, Running, Waiting]);
+    status.conclude(true);
+    assert_eq!(states(&status), [Done; 4]);
+
+    status.plan(Plan::Start);
+    status.reach("queue");
+    // Part of another operation: the list shown does not change.
+    status.reach("backup");
+    status.conclude(false);
+    assert_eq!(states(&status), [Done, Done, Failed, Waiting, Waiting, Waiting]);
+    status.begin("queue");
+    assert_eq!(states(&status)[2], Failed);
+  }
 
   #[test]
   fn only_the_last_minutes_are_kept_and_only_the_new_ones_are_given() {

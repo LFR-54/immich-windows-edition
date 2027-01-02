@@ -5,7 +5,7 @@ use crate::language::pick;
 use crate::layout::{Layout, slashed};
 use crate::process::{Environment, FIRST_RUN, Launch, environment};
 use crate::secrets::Secrets;
-use crate::{access, alias, files};
+use crate::{access, alias, files, former, product};
 use std::ffi::OsString;
 use std::fs;
 use std::io;
@@ -15,12 +15,30 @@ use windows::Win32::System::Pipes::CallNamedPipeW;
 use windows::core::HSTRING;
 
 /// Immich's account and database; `postgres` stays reserved to the host.
-pub const ROLE: &str = "vitrine";
+const ROLE: &str = "immich";
 pub const DATABASE: &str = "immich";
 const ADMIN: &str = "postgres";
-const FILE: &str = "vitrine.conf";
+const FILE: &str = "host.conf";
 /// Database set aside during a restore.
 const ASIDE: &str = "immich_avant";
+/// Where Immich keeps its files. Those of the external libraries never move.
+const PLACES: &str = r#"SELECT 'asset', id, '', false, "originalPath" FROM asset WHERE NOT "isExternal" UNION ALL SELECT 'file', "assetId", type, "isEdited", path FROM asset_file UNION ALL SELECT 'person', "personGroupId", "ownerId"::text, false, "thumbnailPath" FROM person WHERE "thumbnailPath" <> ''"#;
+const PLACE: &str = "CREATE TEMP TABLE place (what text, id uuid, kind text, edited boolean, path text);";
+/// Whose file it is.
+pub struct Owner<'a> {
+  /// The photo or video itself, not one of the files made from it.
+  pub original: bool,
+  pub id: &'a str,
+}
+
+/// Exchanged with `psql`, in the `tmp` folder.
+const FOUND: &str = "tmp/places.txt";
+
+/// Account of Immich, as the server of this version knows it.
+pub fn role(version: &str) -> &'static str {
+  if former::spoken_by(version) { former::ROLE } else { ROLE }
+}
+
 /// A large library can take long; this limit only avoids waiting forever.
 const LONG: Duration = Duration::from_secs(4 * 3600);
 
@@ -72,7 +90,7 @@ impl<'a> Postgres<'a> {
   }
 
   fn owner_env(&self) -> Environment {
-    self.account_env(ROLE, &self.secrets.database, DATABASE)
+    self.account_env(role(&self.layout.version), &self.secrets.database, DATABASE)
   }
 
   fn account_env(&self, user: &str, password: &str, database: &str) -> Environment {
@@ -84,7 +102,7 @@ impl<'a> Postgres<'a> {
       ("PGPASSWORD", password),
       ("PGDATABASE", database),
       ("PGCLIENTENCODING", "UTF8"),
-      ("PGAPPNAME", "vitrine"),
+      ("PGAPPNAME", product::ID),
     ] {
       env.insert(name.into(), value.into());
     }
@@ -170,7 +188,9 @@ impl<'a> Postgres<'a> {
     let include = format!("include_if_exists = '{FILE}'");
     let text = fs::read_to_string(&main)?;
     if !text.lines().any(|line| line.trim() == include) {
-      fs::write(&main, format!("{include}\n{text}"))?;
+      let others: String = text.split_inclusive('\n').filter(|line| !line.contains(former::DATABASE_SETTINGS)).collect();
+      fs::write(&main, format!("{include}\n{others}"))?;
+      let _ = fs::remove_file(folder.join(former::DATABASE_SETTINGS));
     }
     Ok(())
   }
@@ -191,11 +211,21 @@ impl<'a> Postgres<'a> {
 
   /// Account, database and extensions: script shipped with the server, with no effect if they already exist.
   pub fn prepare(&self) -> io::Result<()> {
+    let old = former::spoken_by(&self.layout.version);
+    self.sql("postgres", &former::take_role(old))?;
     let mut env = self.client_env("postgres");
-    env.insert("VITRINE_DATABASE_PASSWORD".into(), (&self.secrets.database).into());
+    env.insert("IWE_DATABASE_PASSWORD".into(), (&self.secrets.database).into());
+    if old {
+      former::translate(&mut env);
+    }
     let script = self.layout.part("server").join("bootstrap.sql");
     let launch = self.launch("psql", ["-X", "-q", "-v", "ON_ERROR_STOP=1", "-f"].map(OsString::from).to_vec(), env);
-    with_file(launch, &script).run(FIRST_RUN).map(drop)
+    with_file(launch, &script).run(FIRST_RUN)?;
+    self.adopt_keys()
+  }
+
+  fn adopt_keys(&self) -> io::Result<()> {
+    if former::spoken_by(&self.layout.version) { Ok(()) } else { self.sql(DATABASE, former::ADOPT_KEYS).map(drop) }
   }
 
   /// Runs SQL passed through the standard input: nothing sensitive on the command line.
@@ -226,6 +256,31 @@ impl<'a> Postgres<'a> {
     self.ask(DATABASE, r#"EXISTS (SELECT FROM "user" WHERE "isAdmin" AND "deletedAt" IS NULL)"#)
   }
 
+  /// Files that Immich is still receiving.
+  pub fn uploads(&self) -> io::Result<Vec<String>> {
+    let text = self.sql(DATABASE, r#"SELECT path FROM asset_upload UNION ALL SELECT "sidecarPath" FROM asset_upload WHERE "sidecarPath" IS NOT NULL;"#)?;
+    Ok(text.lines().map(str::to_owned).collect())
+  }
+
+  /// Size of the photos and videos sent to Immich, in bytes.
+  pub fn library_size(&self) -> io::Result<u64> {
+    let text = self.sql(DATABASE, r#"SELECT coalesce(sum("fileSizeInByte"), 0) FROM asset_exif JOIN asset ON asset.id = "assetId" WHERE NOT "isExternal";"#)?;
+    text.trim().parse().map_err(io::Error::other)
+  }
+
+  /// Reads the path of every file Immich keeps, with its owner: the photo, or the person.
+  pub fn each_file(&self, read: &mut dyn FnMut(Owner, &str)) -> io::Result<()> {
+    self.sql(DATABASE, &format!("\\copy ({PLACES}) TO '{FOUND}'"))?;
+    let file = self.layout.data.join(FOUND);
+    let text = fs::read_to_string(&file)?;
+    for line in text.lines() {
+      if let [what, id, _, _, path] = line.splitn(5, '\t').collect::<Vec<_>>()[..] {
+        read(Owner { original: what == "asset", id }, path);
+      }
+    }
+    fs::remove_file(file)
+  }
+
   /// Exports Immich's database, with its own account, to a file that is read back at once.
   pub fn dump(&self, target: &Path) -> io::Result<()> {
     let args = ["-Fc", "--compress=zstd:3", "--no-owner", "--no-privileges", "--exclude-extension=*", "-f"];
@@ -240,7 +295,9 @@ impl<'a> Postgres<'a> {
   }
 
   /// Replaces the database with that of a backup. The current one is set aside until success, then erased.
-  pub fn restore(&self, dump: &Path) -> io::Result<()> {
+  ///
+  /// `exists`: whether a file of Immich is still at this place. `note`: what the log should keep.
+  pub fn restore(&self, dump: &Path, exists: &dyn Fn(&str) -> bool, note: &dyn Fn(&str)) -> io::Result<()> {
     self.undo_restore()?;
     fs::write(self.marker(), "")?;
     self.sql("postgres", &format!("ALTER DATABASE {DATABASE} RENAME TO {ASIDE};"))?;
@@ -248,16 +305,56 @@ impl<'a> Postgres<'a> {
       self.prepare()?;
       let args = ["--exit-on-error", "--no-owner", "--no-privileges", "--dbname", DATABASE];
       with_file(self.launch("pg_restore", args.map(OsString::from).to_vec(), self.owner_env()), dump).run(LONG)?;
+      self.adopt_keys()?;
       self.launch("vacuumdb", ["--analyze-only", "--quiet"].map(OsString::from).to_vec(), self.owner_env()).run(LONG)
     };
     if let Err(error) = load() {
       self.undo_restore()?;
       return Err(error);
     }
+    match self.follow_files(exists) {
+      Ok(0) => {}
+      Ok(count) => note(&say!(
+        "{count} fichiers rangés ailleurs depuis cette sauvegarde ont été retrouvés",
+        "{count} files filed elsewhere since this backup were found again",
+      )),
+      Err(error) => note(&say!(
+        "fichiers rangés ailleurs depuis cette sauvegarde non recherchés : {error}",
+        "files filed elsewhere since this backup not looked for: {error}",
+      )),
+    }
+    let _ = fs::remove_file(self.layout.data.join(FOUND));
     // This change of name validates the new database. The old one is no longer needed: failing that, it will be erased at the next start.
     files::rename(&self.marker(), &self.leftover())?;
     let _ = self.undo_restore();
     Ok(())
+  }
+
+  /// Immich files a photo in another folder when its settings ask for it. A backup made before that knows only the old
+  /// place: the database it replaces, still there, knows the present one. Changes only what is no longer where the
+  /// backup says, and is where the other database says.
+  fn follow_files(&self, exists: &dyn Fn(&str) -> bool) -> io::Result<usize> {
+    if self.ask(ASIDE, "to_regclass('public.asset_file') IS NULL")? {
+      return Ok(0);
+    }
+    self.sql(ASIDE, &format!("\\copy ({PLACES}) TO '{FOUND}'"))?;
+    let changed = format!("SELECT place.*, old.path FROM place JOIN ({PLACES}) AS old (what, id, kind, edited, path) USING (what, id, kind, edited) WHERE place.path <> old.path");
+    self.sql(DATABASE, &format!("{PLACE}\n\\copy place FROM '{FOUND}'\n\\copy ({changed}) TO '{FOUND}'"))?;
+    let file = self.layout.data.join(FOUND);
+    let text = fs::read_to_string(&file)?;
+    let moved: Vec<&str> = text.lines().filter_map(|line| moved(line, exists)).collect();
+    if moved.is_empty() {
+      return Ok(0);
+    }
+    fs::write(&file, moved.iter().flat_map(|line| [line, "\n"]).collect::<String>())?;
+    self.sql(DATABASE, &format!(r#"{PLACE}
+\copy place FROM '{FOUND}'
+BEGIN;
+UPDATE asset SET "originalPath" = path FROM place WHERE what = 'asset' AND asset.id = place.id;
+UPDATE asset_file SET path = place.path FROM place WHERE what = 'file' AND "assetId" = place.id AND type::text = kind AND "isEdited" = edited;
+UPDATE person SET "thumbnailPath" = path FROM place WHERE what = 'person' AND "personGroupId" = place.id AND "ownerId"::text = kind;
+COMMIT;"#))?;
+    Ok(moved.len())
   }
 
   /// At startup: finishes what a cut left undone. True if a restore was cancelled.
@@ -290,13 +387,20 @@ impl<'a> Postgres<'a> {
 
   /// Present as long as a restore has not reached the end.
   fn marker(&self) -> PathBuf {
-    self.folder().join("vitrine.restauration")
+    self.folder().join("host.restoring")
   }
 
   /// Present as long as the old database of a successful restore still takes up space.
   fn leftover(&self) -> PathBuf {
-    self.folder().join("vitrine.menage")
+    self.folder().join("host.leftover")
   }
+}
+
+/// The first five columns of a line of `follow_files`, if the file did move. A path with a backslash is not one of Immich's.
+fn moved<'a>(line: &'a str, exists: &dyn Fn(&str) -> bool) -> Option<&'a str> {
+  let (place, old) = line.rsplit_once('\t')?;
+  let new = place.rsplit_once('\t')?.1;
+  (!line.contains('\\') && !exists(old) && exists(new)).then_some(place)
 }
 
 /// Asks the server to close cleanly, through the same pipe as `pg_ctl stop -m fast`, but without starting a

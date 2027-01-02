@@ -76,14 +76,28 @@ for (const [name, state] of Object.entries(states)) {
   writeFileSync(join(here, `${name}.ico`), pack(images));
 }
 
-// Setup wizard: large image of the last page, small image of the others, transparent backgrounds.
-const wizard = (width, height, scale, top) => {
-  const left = (width - scale * FRAME.size) / 2;
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
-  <g transform="translate(${left} ${top}) scale(${scale}) translate(${-FRAME.x} ${-FRAME.y})">${flower(false)}</g>
+// Setup wizard: the background of its pages, with a card on the left, drawn for a window of 720 x 450 and for a scale
+// of 200 %. `setup.iss` places the texts on it.
+const [WIDTH, HEIGHT] = [720, 450];
+const place = (x, y, size) => `translate(${x} ${y}) scale(${size / FRAME.size}) translate(${-FRAME.x} ${-FRAME.y})`;
+const wizard = ({ page, top, bottom, petals }) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${WIDTH} ${HEIGHT}">
+  <defs>
+    <linearGradient id="card" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${top}"/><stop offset="1" stop-color="${bottom}"/></linearGradient>
+    <clipPath id="edge"><rect x="12" y="12" width="212" height="${HEIGHT - 24}" rx="14"/></clipPath>
+  </defs>
+  <rect width="${WIDTH}" height="${HEIGHT}" fill="${page}"/>
+  <g clip-path="url(#edge)">
+    <rect width="${WIDTH}" height="${HEIGHT}" fill="url(#card)"/>
+    <g transform="${place(52, 232, 300)}" opacity="${petals}">${flower(false)}</g>
+  </g>
+  <g transform="${place(34, 36, 60)}">${flower(false)}</g>
 </svg>`;
-};
 const installer = join(here, '..', '..', 'installer', 'images');
 mkdirSync(installer, { recursive: true });
-writeFileSync(join(installer, 'large.png'), render('large', wizard(656, 1256, 0.72, 415), 656, 1256));
-writeFileSync(join(installer, 'small.png'), render('small', wizard(232, 232, 0.29, 30), 232, 232));
+for (const [name, look] of Object.entries({
+  light: { page: '#ffffff', top: '#f4f6fc', bottom: '#e9edfa', petals: 0.3 },
+  dark: { page: '#202020', top: '#2c2d33', bottom: '#26272e', petals: 0.28 },
+})) {
+  writeFileSync(join(installer, `${name}.png`), render(name, wizard(look), 2 * WIDTH, 2 * HEIGHT));
+}
+writeFileSync(join(installer, 'logo.png'), render('logo', draw({}, 192), 192, 192));

@@ -6,8 +6,8 @@
 //! devices of the same network get in.
 
 use crate::language::pick;
-use crate::layout::Layout;
-use crate::product;
+use crate::layout::{Layout, instance_of};
+use crate::{former, product};
 use std::io;
 use std::net::Ipv4Addr;
 use std::time::Duration;
@@ -39,10 +39,14 @@ pub fn near() -> String {
   NEAR.map(|(network, bits)| format!("{network}/{bits}")).join(",")
 }
 
-/// One rule per installation: removing one does not close another's door. The second spelling is that of the
-/// versions before 4.0.1.4: their rule is still good, and making it again would ask for the user's consent once more.
-fn names(layout: &Layout) -> [String; 2] {
-  [product::NAME, "Vitrine"].map(|name| layout.instance().replacen(product::ID, name, 1))
+/// One rule per installation: removing one does not close another's door.
+fn name(layout: &Layout) -> String {
+  instance_of(product::NAME, &layout.data)
+}
+
+/// The same, then those of the earlier versions.
+fn names(layout: &Layout) -> Vec<String> {
+  [name(layout)].into_iter().chain(former::firewall_rules(layout)).collect()
 }
 
 /// Asks the firewall, which needs no right.
@@ -99,10 +103,9 @@ pub fn open(layout: &Layout, port: u16) -> io::Result<()> {
   if allows(layout, port) {
     return Ok(());
   }
-  let [name, _] = names(layout);
   let target = match names(layout).into_iter().find(|name| exists(name.clone())) {
     Some(known) => format!("set rule name=\"{known}\" new"),
-    None => format!("add rule name=\"{name}\""),
+    None => format!("add rule name=\"{}\"", name(layout)),
   };
   elevated(&format!(
     "advfirewall firewall {target} enable=yes dir=in action=allow protocol=tcp localport={port} remoteip={} profile=any",
@@ -174,15 +177,6 @@ mod tests {
       assert!(!near(address), "{address}");
     }
     assert_eq!(super::near(), "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,100.64.0.0/10");
-  }
-
-  #[test]
-  fn the_rule_of_an_older_version_is_still_known() {
-    let folder = std::env::temp_dir().join("regle");
-    let layout = Layout::find(Some(folder.join("programme")), Some(folder.join("donnees"))).unwrap();
-    let suffix = layout.instance().trim_start_matches(product::ID).to_owned();
-    assert!(suffix.len() > 1);
-    assert_eq!(names(&layout), [format!("{}{suffix}", product::NAME), format!("Vitrine{suffix}")]);
   }
 
   #[test]

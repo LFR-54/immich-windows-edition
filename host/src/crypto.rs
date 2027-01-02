@@ -4,14 +4,14 @@
 //! mark of the last one go into its nonce: a moved or missing block and a truncated file are refused.
 
 use crate::language::pick;
-use crate::secrets;
+use crate::{former, secrets};
 use std::ffi::c_void;
 use std::io::{self, Read, Write};
 use std::mem::size_of;
 use windows::Win32::Security::Cryptography::*;
 
 /// First name of the project: it stays, so that backups already exported can still be read.
-const MAGIC: &[u8; 8] = b"VITRINE\x01";
+const MAGIC: &[u8; 8] = b"IWEDITN\x01";
 const ITERATIONS: u32 = 600_000;
 const SALT: usize = 16;
 const PREFIX: usize = 7;
@@ -97,7 +97,7 @@ impl Sealer {
   fn new(passphrase: &str, header: [u8; HEADER]) -> io::Result<Self> {
     let (iterations, rest) = header[MAGIC.len()..].split_at(4);
     let iterations = u32::from_le_bytes(iterations.try_into().unwrap_or_default());
-    if &header[..MAGIC.len()] != MAGIC || !(100_000..=10_000_000).contains(&iterations) {
+    if ![MAGIC, former::MAGIC].iter().any(|magic| header.starts_with(*magic)) || !(100_000..=10_000_000).contains(&iterations) {
       return Err(io::Error::other(pick(
         "ce fichier n'est pas une sauvegarde d'Immich Windows Edition",
         "this file is not an Immich Windows Edition backup",

@@ -12,12 +12,12 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-fn folder(layout: &Layout) -> io::Result<PathBuf> {
+fn folder(instance: &str) -> io::Result<PathBuf> {
   let base = std::env::var_os("ProgramData").ok_or_else(|| io::Error::other(pick(
     "ProgramData absent",
     "ProgramData is missing",
   )))?;
-  Ok(Path::new(&base).join(layout.instance()))
+  Ok(Path::new(&base).join(instance))
 }
 
 /// Returns `path` as is if every program can read it, otherwise a link called `name` that leads to it.
@@ -25,7 +25,7 @@ pub fn plain(layout: &Layout, path: &Path, name: &str) -> io::Result<PathBuf> {
   if path.to_str().is_some_and(str::is_ascii) {
     return Ok(path.to_owned());
   }
-  let folder = folder(layout)?;
+  let folder = folder(&layout.instance())?;
   if !folder.exists() {
     access::create_private_dir(&folder)?;
   }
@@ -52,8 +52,8 @@ pub fn plain(layout: &Layout, path: &Path, name: &str) -> io::Result<PathBuf> {
 }
 
 /// Removes the links of this installation, without touching what they point to.
-pub fn remove(layout: &Layout) -> io::Result<()> {
-  let folder = folder(layout)?;
+pub fn remove(instance: &str) -> io::Result<()> {
+  let folder = folder(instance)?;
   for link in fs::read_dir(&folder).into_iter().flatten().flatten() {
     fs::remove_dir(link.path())?;
   }
@@ -69,7 +69,7 @@ mod tests {
 
   #[test]
   fn only_a_path_with_accents_gets_a_link_and_the_link_follows_its_target() {
-    let root = std::env::temp_dir().join(format!("vitrine-lien-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("iwe-lien-{}", std::process::id()));
     let layout = Layout { root: root.clone(), data: root.join("données"), version: "1".into() };
     let (first, second) = (root.join("été ł 1"), root.join("été ł 2"));
     for (path, text) in [(&first, "one"), (&second, "two")] {
@@ -82,8 +82,8 @@ mod tests {
       assert!(link.to_str().unwrap().is_ascii());
       assert_eq!(fs::read_to_string(link.join("contenu")).unwrap(), text);
     }
-    remove(&layout).unwrap();
-    assert!(first.join("contenu").exists() && second.join("contenu").exists() && !folder(&layout).unwrap().exists());
+    remove(&layout.instance()).unwrap();
+    assert!(first.join("contenu").exists() && second.join("contenu").exists() && !folder(&layout.instance()).unwrap().exists());
     fs::remove_dir_all(&root).unwrap();
   }
 }

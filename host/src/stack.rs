@@ -1,6 +1,7 @@
 //! Supervisor: starts, watches, regulates and stops the whole stack, on a single thread.
 
 mod errands;
+mod storage;
 mod upkeep;
 
 use crate::backup::{self, Reason as BackupReason};
@@ -16,8 +17,8 @@ use crate::postgres::{self, Postgres};
 use crate::process::{FIRST_RUN, Launch, Process};
 use crate::secrets::Secrets;
 use crate::settings::{Limits, Settings, Web, in_window};
-use crate::status::{self, Component, History, Notice, Phase, Reason, Sample, Status};
-use crate::{firewall, http, ml, product, update, valkey};
+use crate::status::{self, Component, History, Notice, Phase, Plan, Reason, Sample, Status, StoreState};
+use crate::{firewall, former, http, ml, product, update, valkey};
 use serde_json::{Value, json};
 use std::fs::{self, File};
 use std::io;
@@ -69,8 +70,15 @@ pub enum Order {
   Copy(bool),
   StopCopy,
   CopyDone(u64, Result<copies::Report, String>),
-  /// Last published version, or the reason why it is not known.
-  /// Address asked, and what it answered.
+  /// Remote storage: a question of the process that sends the files, the end of its work, or its last words.
+  StoreAsks(u64),
+  StoreReturned(u64),
+  StoreEnded(u64, String),
+  /// The files of the remote storage must come back to this computer. True: even if some of them are nowhere.
+  BringBack(bool),
+  /// Starts Immich again from scratch.
+  Reset { keep_photos: bool, settings: bool },
+  /// Address asked for the last published version, and what it answered.
   Found(String, Result<String, String>),
   /// Puts a backup back: the database, the settings, or both.
   /// `replace`: even if the current database cannot be backed up first.
@@ -119,7 +127,9 @@ impl Shared {
   }
 
   pub fn status(&self) -> Status {
-    lock(&self.status).clone()
+    let mut status = lock(&self.status).clone();
+    status.refresh();
+    status
   }
 
   /// Measurements taken after this moment, in milliseconds since 1970.
@@ -147,8 +157,12 @@ impl Shared {
   fn adopt(&self, settings: Settings) {
     language::apply(settings.language);
     *lock(&self.settings) = settings;
+    let store = StoreState::of(&self.settings());
     self.update(|status| {
       status.settings_changes += 1;
+      if (&status.store.folder, status.store.returning) != (&store.folder, store.returning) {
+        status.store = store;
+      }
       status.language = language::current();
       for component in &mut status.components {
         component.label = status::service(component.name);
@@ -360,6 +374,8 @@ struct Stack {
   watching: bool,
   /// Number of processes started.
   launches: u64,
+  /// The steps shown are those of a longer operation: stopping the database in the middle of it does not replace them.
+  operation: bool,
   /// Last backup attempted, successful or not.
   last_attempt: Option<String>,
   /// Folder whose last backup is shown.
@@ -369,8 +385,11 @@ struct Stack {
   /// When the server was started. The Windows time can change, not this duration.
   up_since: Option<Instant>,
   copying: Option<errands::Copying>,
+  storage: storage::Storage,
   /// Last copy attempted, successful or not.
   last_copy: Option<String>,
+  /// A backup was made during the last copy: another one takes it.
+  copy_again: bool,
   /// Folder whose copy state is shown.
   copied_to: Option<PathBuf>,
   /// No search for a new version before this moment.
@@ -381,10 +400,10 @@ struct Stack {
 pub fn spawn(mut layout: Layout) -> io::Result<Arc<Shared>> {
   layout.create_dirs()?;
   let failed = update::recover(&mut layout)?;
+  former::rename_files(&layout)?;
   let settings = Settings::load(&layout)?;
   language::apply(settings.language);
-  // Up to 4.0.1.3, the log had the internal name.
-  logs::carry(&layout.dir("logs"), product::ID, product::LOG);
+  logs::carry(&layout.dir("logs"), former::LOG, product::LOG);
   let (orders, receiver) = channel();
   let status = Status {
     language: language::current(),
@@ -411,7 +430,8 @@ pub fn spawn(mut layout: Layout) -> io::Result<Arc<Shared>> {
   });
   let settings = shared.settings();
   shared.update(|status| {
-    status.copy = errands::last_copy(&layout, settings.copy.folder.as_deref());
+    status.copy = errands::last_copy(&layout, settings.copy_goal().map(|(folder, _)| folder).as_deref());
+    status.store = StoreState::of(&settings);
     status.available = errands::known_version(&layout);
   });
   if let Some(failed) = failed {
@@ -424,6 +444,7 @@ pub fn spawn(mut layout: Layout) -> io::Result<Arc<Shared>> {
   if let Some(version) = update::load(&layout.root)?.pending {
     shared.send(Order::Update(version));
   }
+  let copy_again = copies::State::load(&layout).again;
   let mut stack = Stack {
     shared: shared.clone(),
     backed_to: backup::folder(&layout, &settings),
@@ -439,10 +460,13 @@ pub fn spawn(mut layout: Layout) -> io::Result<Arc<Shared>> {
     shortages: Shortages::default(),
     watching: false,
     launches: 0,
+    operation: false,
     last_attempt: None,
     copying: None,
+    storage: storage::Storage::default(),
     last_copy: None,
-    copied_to: settings.copy.folder,
+    copy_again,
+    copied_to: settings.copy_goal().map(|(folder, _)| folder),
     next_search: None,
   };
   stack.ask_backups();
@@ -498,8 +522,16 @@ impl Stack {
       Order::BackupDone(folder, result) => self.backed_up(&folder, result),
       Order::BackupKnown(folder, last) => self.backup_known(&folder, last),
       Order::Copy(complete) => self.start_copy(complete),
-      Order::StopCopy => self.stop_copy(),
+      Order::StopCopy => {
+        self.stop_copy();
+        self.forget_catching_up();
+      }
       Order::CopyDone(launch, result) => self.copied(launch, result),
+      Order::StoreAsks(launch) => self.store_asks(launch),
+      Order::StoreReturned(launch) => self.store_returned(launch),
+      Order::StoreEnded(launch, said) => self.store_ended(launch, &said),
+      Order::BringBack(partial) => self.bring_back(partial),
+      Order::Reset { keep_photos, settings } => self.reset(keep_photos, settings),
       Order::Found(feed, result) => self.found(&feed, result),
       Order::Restore { name, database, settings, replace } => self.restore(&name, database, settings, replace),
       Order::Update(version) => self.update(&version),
@@ -522,8 +554,24 @@ impl Stack {
     });
   }
 
+  /// Shows the steps of a longer operation, until the start that follows it.
+  fn plan(&mut self, plan: Plan, first: &str) {
+    self.operation = true;
+    self.shared.update(|status| {
+      status.plan(plan);
+      status.begin(first);
+    });
+  }
+
+  fn reach(&self, step: &str) {
+    self.shared.update(|status| status.reach(step));
+  }
+
   fn fail(&mut self, message: &str) {
+    self.shared.update(|status| status.conclude(false));
+    let before = std::mem::replace(&mut self.operation, true);
     self.stop(IMPATIENCE);
+    self.operation = before;
     if self.trial.is_some() {
       self.cancel_update(message);
     } else {
@@ -534,9 +582,14 @@ impl Stack {
   // ----- Start -----
 
   fn start(&mut self) {
+    self.operation = false;
     if self.running.is_some() || self.cancelled() {
       return;
     }
+    self.shared.update(|status| {
+      status.plan(Plan::Start);
+      status.begin("checks");
+    });
     self.step(Phase::Starting, pick("préparation", "preparing"));
     if let Err(error) = self.try_start() {
       if self.cancelled() {
@@ -548,9 +601,11 @@ impl Stack {
   }
 
   fn try_start(&mut self) -> io::Result<()> {
+    self.finish_reset()?;
     self.open_base()?;
     self.start_valkey()?;
     self.start_ml();
+    self.reach("loading");
     self.step(Phase::Starting, "Immich");
     // Background work follows when the web interface is ready: only one application prepares the database.
     self.start_role("api")
@@ -587,7 +642,7 @@ impl Stack {
       }
     }
     // Present when the database is ready for this version and knows our passwords.
-    let marker = layout.dir("db").join("vitrine.prepared");
+    let marker = layout.dir("db").join("host.prepared");
     let secrets = match Secrets::load(layout)? {
       Some(secrets) => secrets,
       None => {
@@ -611,6 +666,7 @@ impl Stack {
     let jobs = [&*root, &job];
     let postgres = Postgres::new(layout, settings.ports.postgres, &secrets, &jobs)?;
     let created = self.created_file();
+    self.reach("database");
     if !postgres.exists() {
       if created.exists() {
         // Starting again from an empty database would make it look as if every photo had disappeared.
@@ -621,6 +677,7 @@ impl Stack {
           folder.display(),
         )));
       }
+      self.shared.update(|status| status.turn("database", "creation"));
       self.step(Phase::Starting, pick(
         "création de la base de données, quelques minutes la première fois",
         "creating the database, a few minutes the first time",
@@ -684,6 +741,7 @@ impl Stack {
   }
 
   fn start_valkey(&mut self) -> io::Result<()> {
+    self.reach("queue");
     self.step(Phase::Starting, pick("file des tâches", "job queue"));
     let Some(running) = self.running.as_ref() else { return Ok(()) };
     let (port, password) = (running.settings.ports.valkey, running.secrets.valkey.clone());
@@ -831,7 +889,12 @@ impl Stack {
         }
         match event {
           // Read during a stop too, when the supervisor no longer listens to commands.
-          Some(Event::Migration { active }) => shared.migrating.store(active, Ordering::SeqCst),
+          Some(Event::Migration { active }) => {
+            shared.migrating.store(active, Ordering::SeqCst);
+            if !active {
+              shared.update(|status| status.reach("web"));
+            }
+          }
           Some(event) => shared.send(Order::Event(name, launch, event)),
           None => log.write(line),
         }
@@ -844,24 +907,36 @@ impl Stack {
   // ----- Stop -----
 
   fn stop(&mut self, patience: Duration) {
+    self.stop_moving();
     let Some(mut running) = self.running.take() else {
       self.shared.update(|status| (status.phase, status.message) = (Phase::Stopped, String::new()));
       return;
     };
-    self.step(Phase::Stopping, "");
     let mut roles: Vec<Service> = [running.worker.take(), running.api.take()].into_iter().flatten().collect();
+    if !self.operation {
+      self.shared.update(|status| {
+        status.plan(Plan::Stop);
+        for name in ["microservices", "api"] {
+          let started = roles.iter().any(|service| service.name == name);
+          if started { status.begin(closing(name)) } else { status.end(closing(name)) }
+        }
+      });
+    }
+    self.step(Phase::Stopping, "");
     for service in &mut roles {
       service.tell(json!({ "op": "stop" }));
     }
     self.wait_roles(roles, patience);
     running.ml = None;
     running.heavy.terminate();
+    self.reach("close-queue");
     if let Some(valkey) = running.valkey.take() {
       valkey::shutdown(running.settings.ports.valkey, &running.secrets.valkey);
       if valkey.process.wait(Duration::from_secs(10)).is_none() {
         self.shared.log.note(pick("valkey ne s'arrête pas, arrêt forcé", "valkey does not stop, forcing it"));
       }
     }
+    self.reach("close-database");
     let base = &running.postgres.process;
     if base.exited().is_none() {
       if let Err(error) = postgres::interrupt(base.id) {
@@ -889,6 +964,9 @@ impl Stack {
       (status.ml_problem, status.ml_runtime_missing) = (None, false);
       status.backup.running = false;
     });
+    if !self.operation {
+      self.shared.update(|status| status.conclude(true));
+    }
     self.step(Phase::Stopped, "");
   }
 
@@ -915,12 +993,13 @@ impl Stack {
         };
         self.shared.log.note(&format!("{} {outcome} {:.1} s", service.name, asked.elapsed().as_secs_f32()));
         service.job.terminate();
+        self.shared.update(|status| status.end(closing(service.name)));
         false
       });
     }
   }
 
-  // ----- Surveillance -----
+  // ----- Watch -----
 
   fn event(&mut self, name: &'static str, launch: u64, event: Event) {
     let Some(running) = self.running.as_mut() else { return };
@@ -933,6 +1012,7 @@ impl Stack {
       return;
     }
     match (name, event) {
+      ("api", Event::Opening) => self.reach("library"),
       ("api", Event::Ready { maintenance }) if self.trial.is_some() => {
         if maintenance {
           self.fail(pick(
@@ -947,6 +1027,7 @@ impl Stack {
         running.health = (Instant::now(), 0);
         let door = running.door;
         let idle = running.worker.is_none();
+        self.shared.update(|status| status.conclude(true));
         self.step(if maintenance { Phase::Maintenance } else { Phase::Running }, "");
         self.up_since.get_or_insert_with(Instant::now);
         if idle && !maintenance {
@@ -1062,6 +1143,7 @@ impl Stack {
     }
     if code == immich::EXIT_RESTART || reopening {
       if role == "api" {
+        self.restarting();
         self.step(Phase::Starting, pick("Immich redémarre", "Immich is restarting"));
       } else if running.api.is_none() || lock(&self.shared.status).phase != Phase::Running {
         // They will come back with the web interface, unless it goes into maintenance.
@@ -1074,6 +1156,7 @@ impl Stack {
     let retrying = retry.failed(Instant::now());
     if role == "api" {
       if retrying {
+        self.restarting();
         self.step(Phase::Starting, pick(
           "Immich s'est arrêté, reprise automatique",
           "Immich stopped, restarting automatically",
@@ -1088,6 +1171,14 @@ impl Stack {
         "background work keeps stopping: the interface stays open, background work is suspended",
       ));
     }
+  }
+
+  /// The web interface starts again alone: the database and the queue are already there.
+  fn restarting(&self) {
+    self.shared.update(|status| {
+      status.plan(Plan::Start);
+      status.reach("loading");
+    });
   }
 
   fn relaunch(&mut self, role: &'static str) {
@@ -1124,6 +1215,7 @@ impl Stack {
     }
     self.plan_backup();
     self.plan_copy();
+    self.plan_store();
     self.plan_search();
     self.check_health(now);
     self.regulate();
@@ -1295,7 +1387,8 @@ impl Stack {
       }
       let current = &mut running.settings;
       current.limits = settings.limits.clone();
-      restart_needed = settings.web.public_url != current.web.public_url || settings.ports != current.ports || settings.ml != current.ml;
+      restart_needed = settings.web.public_url != current.web.public_url || settings.ports != current.ports || settings.ml != current.ml
+        || (&settings.store.folder, &settings.store.id) != (&current.store.folder, &current.store.id);
       // While a version is on trial, the web interface stays hidden: it will follow these settings when it opens again.
       let moved = |web: &Web| (web.port, web.lan, web.check_firewall);
       let same = moved(&current.web) == moved(&settings.web);
@@ -1313,6 +1406,11 @@ impl Stack {
     });
     self.regulate();
   }
+}
+
+/// Step of a stop that waits for this process.
+fn closing(role: &str) -> &'static str {
+  if role == "api" { "close-web" } else { "jobs" }
 }
 
 /// Immich's answer to a password change, as it should be shown.

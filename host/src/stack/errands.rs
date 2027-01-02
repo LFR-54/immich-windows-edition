@@ -1,11 +1,13 @@
 //! Work given to another process: copy to a chosen folder, search for a new version.
 
 use super::{Order, Stack, lock};
-use crate::copies::{self, Report, State};
+use crate::copies::{self, Report, Scope, State};
 use crate::job::Job;
 use crate::language::pick;
+use crate::layout::slashed;
 use crate::process::{Launch, Process, environment};
 use crate::status::{CopyState, Phase};
+use crate::store::{self, Kind, MEDIA};
 use crate::{backup, json, logs, panel, product};
 use serde::{Deserialize, Serialize};
 use std::io;
@@ -28,6 +30,9 @@ pub(super) struct Copying {
   job: Job,
   folder: PathBuf,
   complete: bool,
+  scope: Scope,
+  /// What was copied just before, when this one only takes up what was missing.
+  earlier: Option<Report>,
   heard: Arc<Mutex<Instant>>,
 }
 
@@ -65,18 +70,20 @@ pub(super) fn known_version(layout: &crate::layout::Layout) -> Option<String> {
 }
 
 impl Stack {
-  // ----- Copie -----
+  // ----- Copy -----
 
   /// Starts the daily copy at the time of the backups, once the one of the day is done.
   pub(super) fn plan_copy(&mut self) {
     let settings = self.shared.settings();
     let status = self.shared.status();
-    if !settings.copy.daily || settings.copy.folder.is_none() || !self.settled(&status) || status.backup.running || self.awaits_backups() {
+    let daily = settings.copy_goal().is_some_and(|(_, only_backups)| only_backups || settings.copy.daily);
+    if !daily || !self.settled(&status) || status.backup.running || self.awaits_backups() || self.owes_backup(&status) {
       return;
     }
     // After a failure, the next try waits for the next day or for a request from the user.
     let due = |last: Option<&str>| backup::due(&logs::timestamp(), &settings.backup.time, last);
-    if self.copying.is_none() && due(status.copy.last.as_deref()) && due(self.last_copy.as_deref()) {
+    let due = self.copy_again || due(status.copy.last.as_deref()) && due(self.last_copy.as_deref());
+    if self.copying.is_none() && due {
       self.start_copy(false);
     }
   }
@@ -84,7 +91,7 @@ impl Stack {
   /// After a change of settings: another folder starts from zero, and no copy goes on to the old one.
   pub(super) fn follow_folders(&mut self) {
     self.follow_backups();
-    let chosen = self.shared.settings().copy.folder;
+    let chosen = self.shared.settings().copy_goal().map(|(folder, _)| folder);
     if self.copying.as_ref().is_some_and(|copying| chosen.as_ref() != Some(&copying.folder)) {
       self.stop_copy();
     }
@@ -101,13 +108,20 @@ impl Stack {
     if self.copying.is_some() {
       return;
     }
-    let Some(folder) = self.shared.settings().copy.folder else {
+    let settings = self.shared.settings();
+    let Some((folder, only_backups)) = settings.copy_goal() else {
       self.shared.tell(false, pick("Choisissez d'abord le dossier de la copie.", "Choose the copy folder first."));
       return;
     };
-    self.last_copy = Some(logs::timestamp());
+    let scope = if only_backups { Scope::Backups } else if settings.store.folder.is_some() { Scope::Everywhere } else { Scope::Here };
+    if scope == Scope::Everywhere && self.running.is_none() {
+      // The list of the originals comes from the database.
+      self.shared.tell(false, pick("Immich doit être en marche.", "Immich must be running."));
+      return;
+    }
+    (self.last_copy, self.copy_again) = (Some(logs::timestamp()), false);
     let complete = complete || State::load(&self.layout).stale(&folder, &logs::timestamp());
-    match self.launch_copy(folder, complete) {
+    match self.launch_copy(folder, complete, scope, None) {
       Ok(copying) => {
         self.copying = Some(copying);
         self.shared.log.note(pick("copie commencée", "copy started"));
@@ -119,7 +133,16 @@ impl Stack {
     }
   }
 
-  fn launch_copy(&mut self, folder: PathBuf, complete: bool) -> io::Result<Copying> {
+  fn launch_copy(&mut self, folder: PathBuf, complete: bool, scope: Scope, earlier: Option<Report>) -> io::Result<Copying> {
+    if scope == Scope::Everywhere {
+      let mut list = String::new();
+      self.each_original(&mut |owner, name| {
+        if let Ok(name) = name {
+          list.extend([owner, "\t", name, "\n"]);
+        }
+      })?;
+      json::replace(&copies::originals(&self.layout), list.as_bytes())?;
+    }
     self.launches += 1;
     let launch = self.launches;
     let job = Job::new()?;
@@ -132,9 +155,10 @@ impl Stack {
       copies::TARGET.into(),
       folder.clone().into(),
     ];
-    if complete {
+    if complete && earlier.is_none() {
       args.push(copies::COMPLETE.into());
     }
+    args.extend(scope.flag().map(Into::into));
     let (process, streams) = Launch {
       program: std::env::current_exe()?,
       args,
@@ -163,7 +187,30 @@ impl Stack {
       });
       shared.send(Order::CopyDone(launch, last.ok_or(said)));
     })?;
-    Ok(Copying { launch, process, job, folder, complete, heard })
+    Ok(Copying { launch, process, job, folder, complete, scope, earlier, heard })
+  }
+
+  /// Reads the originals: the photo, then its path in `media`, or its whole path if it is somewhere else.
+  fn each_original(&self, read: &mut dyn FnMut(&str, Result<&str, &str>)) -> io::Result<()> {
+    let media = slashed(&self.layout.dir(MEDIA));
+    self.with_base(|postgres| postgres.each_file(&mut |owner, path| match store::inside(path, &media) {
+      Some(name) if store::kind(name) == Some(Kind::Original) => read(owner.id, Ok(name)),
+      None if owner.original => read(owner.id, Err(path)),
+      _ => {}
+    }))
+  }
+
+  /// Originals that are not in the copy and nowhere to be found, then those still on this computer. Immich may have renamed
+  /// them while the copy was under way.
+  fn uncopied(&self, folder: &Path) -> io::Result<(Vec<String>, usize)> {
+    let (media, copied) = (self.layout.dir(MEDIA), copies::known(&self.layout, folder));
+    let (mut missing, mut here) = (Vec::new(), 0);
+    self.each_original(&mut |owner, name| match name {
+      Ok(name) if copied.get(name).is_some_and(|copied| copied.belongs_to(owner)) => {}
+      Ok(name) if media.join(name).is_file() => here += 1,
+      Ok(name) | Err(name) => missing.push(name.to_owned()),
+    })?;
+    Ok((missing, here))
   }
 
   pub(super) fn copied(&mut self, launch: u64, result: Result<Report, String>) {
@@ -184,13 +231,41 @@ impl Stack {
       };
       return self.copy_failed(&error);
     }
+    let Copying { folder, complete, scope, earlier, .. } = copying;
     let now = logs::timestamp();
-    let before = State::load(&self.layout);
-    let checked = if copying.complete { Some(now.clone()) } else { before.checked };
-    let state = State { folder: copying.folder, finished: Some(now), files: report.files, bytes: report.bytes, checked };
-    if let Err(error) = state.save(&self.layout) {
-      self.shared.log.note(&say!("état de la copie non enregistré : {error}", "copy state not saved: {error}"));
+    let before = Some(State::load(&self.layout)).filter(|before| before.folder == folder).unwrap_or_default();
+    let checked = if complete { Some(now.clone()) } else { before.checked.clone() };
+    if scope == Scope::Everywhere {
+      match self.uncopied(&folder) {
+        // After the second pass, those still here have just arrived: they are for the next copy.
+        Ok((missing, here)) if missing.is_empty() && (here == 0 || earlier.is_some()) => {}
+        Ok(_) if earlier.is_none() => match self.launch_copy(folder, complete, scope, Some(report)) {
+          Ok(copying) => {
+            self.copying = Some(copying);
+            return;
+          }
+          Err(error) => return self.copy_failed(&error.to_string()),
+        },
+        Ok((missing, _)) => {
+          // Everything else is there: the folder was read, and does not have to be again every day.
+          self.keep_copy_state(&State { folder, checked, ..before });
+          return self.copy_failed(&say!(
+            "introuvables sur ce PC et dans le stockage distant : {}, dont {}",
+            "not found on this computer or in the remote storage: {}, including {}",
+            missing.len(),
+            missing[0],
+          ));
+        }
+        Err(error) => return self.copy_failed(&say!("vérification impossible ({error})", "cannot be checked ({error})")),
+      }
     }
+    // The backup of the day came too late for this copy.
+    let status = self.shared.status();
+    self.copy_again |= status.backup.running || self.owes_backup(&status);
+    let earlier = earlier.unwrap_or_default();
+    let (files, bytes) = (earlier.files + report.files, earlier.bytes + report.bytes);
+    let state = State { folder, finished: Some(now), files, bytes, checked, again: self.copy_again };
+    self.keep_copy_state(&state);
     self.shared.log.note(&say!(
       "copie terminée : {} fichiers, {} Mo",
       "copy finished: {} files, {} MB",
@@ -202,20 +277,36 @@ impl Stack {
     });
   }
 
+  fn keep_copy_state(&self, state: &State) {
+    if let Err(error) = state.save(&self.layout) {
+      self.shared.log.note(&say!("état de la copie non enregistré : {error}", "copy state not saved: {error}"));
+    }
+  }
+
   fn copy_failed(&mut self, error: &str) {
+    self.copy_again = false;
     self.shared.tell(false, &say!("Copie incomplète : {error}", "Copy incomplete: {error}"));
-    let before = last_copy(&self.layout, self.shared.settings().copy.folder.as_deref());
+    let before = last_copy(&self.layout, self.copied_to.as_deref());
     self.shared.update(|status| status.copy = CopyState { error: Some(error.to_owned()), ..before });
+  }
+
+  /// The user stopped the copy that was to take the last backup: it does not start again at the next opening.
+  pub(super) fn forget_catching_up(&mut self) {
+    let state = State::load(&self.layout);
+    if state.again {
+      self.keep_copy_state(&State { again: false, ..state });
+    }
   }
 
   /// At the user's request or at closing. Files already copied stay so, and the rest will resume where it was.
   pub(super) fn stop_copy(&mut self) {
     let Some(copying) = self.copying.take() else { return };
+    self.copy_again = false;
     copying.job.terminate();
     // A stuck drive can hold its last call: the host does not wait for it.
     copying.process.wait(Duration::from_secs(5));
     self.shared.log.note(pick("copie arrêtée", "copy stopped"));
-    let before = last_copy(&self.layout, self.shared.settings().copy.folder.as_deref());
+    let before = last_copy(&self.layout, self.copied_to.as_deref());
     self.shared.update(|status| status.copy = before);
   }
 
@@ -227,7 +318,7 @@ impl Stack {
     }
   }
 
-  // ----- Nouvelle version -----
+  // ----- New version -----
 
   /// Once a day, asks the panel whether a more recent version exists: only the panel can check the signature.
   pub(super) fn plan_search(&mut self) {

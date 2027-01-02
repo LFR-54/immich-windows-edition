@@ -8,6 +8,10 @@
 //! (`swap.rs`). Nothing is written through a link. A file that changes while being copied is done again, and the old one
 //! stays meanwhile. The copy compares sizes and dates, not contents, otherwise it would have to fetch the whole library
 //! back from the cloud.
+//!
+//! With a remote storage, most originals are no longer on this computer. They only leave it after being copied (`mover.rs`),
+//! except those that left before this copy was chosen. The host gives the list of all the originals, from the database: what
+//! is not in the copy yet is fetched from there, and the host looks at the end whether anything is missing.
 
 use crate::backup::Listed;
 use crate::json::{self, write_line};
@@ -15,15 +19,16 @@ use crate::language::pick;
 use crate::layout::Layout;
 use crate::machine::{stay_behind, tightest};
 use crate::settings::Settings;
+use crate::files::{Mark, overlap};
 use crate::swap::{Swaps, pending, taken};
-use crate::{backup, drives, files, logs};
+use crate::{backup, drives, files, logs, store};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::os::windows::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 /// Internal command with which the host starts this work.
 pub const COMMAND: &str = "copy-files";
@@ -31,6 +36,32 @@ pub const COMMAND: &str = "copy-files";
 pub const COMPLETE: &str = "--complete";
 /// Folder of the copy, as the host noted it when starting it: the settings can change in the meantime.
 pub const TARGET: &str = "--to";
+
+/// What a copy takes.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Scope {
+  /// The backups only: the photos already live in the remote storage.
+  Backups,
+  /// And the photos of this computer.
+  Here,
+  /// And the originals the host listed, wherever they are.
+  Everywhere,
+}
+
+impl Scope {
+  /// How the host asks for it.
+  pub fn flag(self) -> Option<&'static str> {
+    match self {
+      Self::Backups => Some("--backups-only"),
+      Self::Here => None,
+      Self::Everywhere => Some("--everywhere"),
+    }
+  }
+
+  pub fn asked(has: impl Fn(&str) -> bool) -> Self {
+    [Self::Backups, Self::Everywhere].into_iter().find(|scope| scope.flag().is_some_and(&has)).unwrap_or(Self::Here)
+  }
+}
 
 const MEDIA: &str = "media";
 const BACKUPS: &str = "backups";
@@ -52,6 +83,8 @@ const ROOM: Duration = Duration::from_secs(3600);
 const CALM: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 300 });
 const CALM_STEP: Duration = Duration::from_millis(if cfg!(test) { 100 } else { 10_000 });
 const TELL_EVERY: Duration = Duration::from_secs(2);
+/// Gathering a large library takes days: what arrives on this computer meanwhile is copied in between.
+const ROUND: Duration = Duration::from_secs(if cfg!(test) { 0 } else { 3600 });
 
 /// Last successful copy, kept in `config\copie.json`.
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -64,6 +97,8 @@ pub struct State {
   pub bytes: u64,
   /// Last complete reading of the folder.
   pub checked: Option<String>,
+  /// A backup came too late for it: another copy is due.
+  pub again: bool,
 }
 
 impl State {
@@ -86,6 +121,7 @@ impl State {
     // A date in the future comes from a wrong clock.
     self.folder != folder || age.is_none_or(|age| !(-1440..CHECK_EVERY).contains(&age))
   }
+
 }
 
 /// What the process tells the host, one line at a time.
@@ -119,24 +155,27 @@ pub fn suitable(layout: &Layout, settings: &Settings) -> Result<(), String> {
       "The copy folder and the backup folder must be separate.",
     ).into());
   }
+  if settings.store.folder.as_ref().is_some_and(|store| overlap(folder, store)) {
+    return Err(pick(
+      "Le dossier de la copie et le stockage distant doivent être séparés.",
+      "The copy folder and the remote storage must be separate.",
+    ).into());
+  }
   Ok(())
-}
-
-fn overlap(a: &Path, b: &Path) -> bool {
-  files::within(a, b) || files::within(b, a)
 }
 
 /// The same refusals, with links followed: a junction to the data would read like another folder. Left to the copy,
 /// because a remote drive can be slow to answer. Returns where `target` really leads, as it was just checked.
-fn check_links(layout: &Layout, settings: &Settings, target: &Path) -> io::Result<PathBuf> {
+fn check_links(layout: &Layout, settings: &Settings, target: &Path, scope: Scope) -> io::Result<PathBuf> {
   let root = real(target);
-  let sources = [layout.data.clone(), layout.dir(MEDIA), backup::folder(layout, settings)].map(|folder| real(&folder));
+  let store = settings.store.folder.clone().filter(|_| scope != Scope::Backups);
+  let sources: Vec<_> = [layout.data.clone(), layout.dir(MEDIA), backup::folder(layout, settings)].iter().chain(&store).map(|folder| real(folder)).collect();
   for folder in [target.to_owned(), target.join(MEDIA), target.join(BACKUPS)] {
     let there = if folder == target { root.clone() } else { real(&folder) };
     if sources.iter().any(|source| overlap(source, &there)) {
       return Err(io::Error::other(say!(
-        "{} mène au dossier des données ou à celui des sauvegardes",
-        "{} leads to the data folder or to the backup folder",
+        "{} mène au dossier des données, à celui des sauvegardes ou au stockage distant",
+        "{} leads to the data folder, to the backup folder or to the remote storage",
         folder.display(),
       )));
     }
@@ -154,30 +193,70 @@ fn real(path: &Path) -> PathBuf {
   }
 }
 
-/// Size and date of a file, in milliseconds since 1970.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-struct Mark {
-  size: u64,
-  modified: i64,
-}
-
-impl Mark {
-  /// No file has this date: the one that carries it in the list must be done again.
-  const NEVER: Self = Self { size: 0, modified: i64::MIN };
-
-  fn of(data: &fs::Metadata) -> Self {
-    let modified = data.modified().map_or(0, |date| match date.duration_since(UNIX_EPOCH) {
-      Ok(after) => after.as_millis() as i64,
-      Err(before) => -(before.duration().as_millis() as i64),
-    });
-    Self { size: data.len(), modified }
-  }
-}
-
 /// True if the file is missing from the copy or has changed. `known`: what it was when we copied it.
 fn needed(source: Mark, known: Option<Mark>, there: Option<Mark>) -> bool {
   let Some(there) = there.filter(|there| there.size == source.size) else { return true };
   known.map_or(there.modified + ROUNDING < source.modified, |known| known != source)
+}
+
+fn list(layout: &Layout) -> PathBuf {
+  layout.dir("config").join("copie.liste")
+}
+
+/// Every original Immich knows: the photo, a tab, and its path in `media`. Written by the host before it asks for
+/// `Scope::Everywhere`.
+pub fn originals(layout: &Layout) -> PathBuf {
+  layout.dir("tmp").join("originals.txt")
+}
+
+/// Forgets what was copied: the next copy will recognise each file by its size and its two ends.
+pub fn forget(layout: &Layout) -> io::Result<()> {
+  match files::patiently(|| fs::remove_file(list(layout))) {
+    Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+    _ => Ok(()),
+  }
+}
+
+/// A file of the copy.
+#[derive(Clone)]
+pub struct Copied {
+  /// What it was here when it was copied.
+  pub mark: Mark,
+  /// Photo it belonged to. Immich can give its name to another one later.
+  owner: Option<String>,
+}
+
+impl Copied {
+  /// Line of the list: that of the mark, then a tab and the photo if it is known.
+  fn parse(line: &str) -> Option<(String, Self)> {
+    let (name, mark) = Mark::parse(line)?;
+    Some(match name.split_once('\t') {
+      Some((name, owner)) => (name.to_owned(), Self { mark, owner: Some(owner.to_owned()) }),
+      None => (name, Self { mark, owner: None }),
+    })
+  }
+
+  fn line(&self, name: &str) -> String {
+    match &self.owner {
+      Some(owner) => self.mark.line(&format!("{name}\t{owner}")),
+      None => self.mark.line(name),
+    }
+  }
+
+  pub fn belongs_to(&self, owner: &str) -> bool {
+    self.owner.as_deref() == Some(owner)
+  }
+}
+
+/// Files the copy to this folder already has. Empty without a list.
+pub fn known(layout: &Layout, folder: &Path) -> HashMap<String, Copied> {
+  let text = fs::read(list(layout)).map(|bytes| String::from_utf8_lossy(&bytes).into_owned()).unwrap_or_default();
+  let mut lines = text.lines();
+  let ours = lines.next() == Some(&format!("1 {}", folder.display()));
+  let mut known: HashMap<_, _> = lines.filter(|_| ours).filter_map(Copied::parse).collect();
+  // The last line of a file is the one that counts.
+  known.retain(|_, copied| copied.mark != Mark::NEVER);
+  known
 }
 
 /// Files already copied to a folder. On a cloud, asking every night for the list of thousands of folders would take
@@ -185,9 +264,11 @@ fn needed(source: Mark, known: Option<Mark>, there: Option<Mark>) -> bool {
 struct Ledger {
   path: PathBuf,
   header: String,
-  known: HashMap<String, Mark>,
+  known: HashMap<String, Copied>,
   /// Those this copy has found again: the others have left the library.
-  seen: HashMap<String, Mark>,
+  seen: HashMap<String, Copied>,
+  /// Photo to which each original belongs today, when the host gave the list.
+  owners: HashMap<String, String>,
   /// Completed along the way: an interrupted copy resumes where it was.
   file: File,
   /// A complete reading has started and did not reach the end: the lines of this list no longer prove anything.
@@ -200,7 +281,7 @@ const REREADING: &str = "relecture";
 
 impl Ledger {
   fn open(layout: &Layout, folder: &Path) -> io::Result<Self> {
-    let path = layout.dir("config").join("copie.liste");
+    let path = list(layout);
     let header = format!("1 {}", folder.display());
     // Unreadable is not absent: it may say what is left to do again.
     let text = match files::patiently(|| fs::read(&path)) {
@@ -209,8 +290,8 @@ impl Ledger {
     };
     let mut lines = text.lines();
     let ours = lines.next() == Some(&header);
-    let unfinished = ours && lines.clone().any(|line| Self::parse(line).is_none());
-    let known = if ours { lines.filter_map(Self::parse).collect() } else { HashMap::new() };
+    let unfinished = ours && lines.clone().any(|line| Mark::parse(line).is_none());
+    let known = if ours { lines.filter_map(Copied::parse).collect() } else { HashMap::new() };
     if !ours {
       fs::write(&path, format!("{header}\n"))?;
     }
@@ -219,27 +300,35 @@ impl Ledger {
     if ours && !text.ends_with('\n') {
       file.write_all(b"\n")?;
     }
-    Ok(Self { path, header, known, seen: HashMap::new(), file, unfinished })
+    Ok(Self { path, header, known, seen: HashMap::new(), owners: HashMap::new(), file, unfinished })
   }
 
-  /// `size date path`. A line cut by a sudden stop is ignored, and the file looked at again.
-  fn parse(line: &str) -> Option<(String, Mark)> {
-    let (size, rest) = line.split_once(' ')?;
-    let (modified, name) = rest.split_once(' ')?;
-    Some((name.to_owned(), Mark { size: size.parse().ok()?, modified: modified.parse().ok()? }))
+  /// What this file was when it was copied. Under the name of another photo, it must be copied again.
+  fn find(&self, name: &str) -> Option<Mark> {
+    let copied = self.seen.get(name).or_else(|| self.known.get(name))?;
+    let other = copied.owner.as_ref().zip(self.owners.get(name)).is_some_and(|(before, now)| before != now);
+    Some(if other { Mark::NEVER } else { copied.mark })
   }
 
-  fn line(name: &str, mark: Mark) -> String {
-    format!("{} {} {name}\n", mark.size, mark.modified)
+  /// True if the list says whose file it is. Otherwise, only the file of this computer proves that the one of the copy is right.
+  fn names_owner(&self, name: &str) -> bool {
+    self.seen.get(name).or_else(|| self.known.get(name)).is_some_and(|copied| copied.owner.is_some())
+  }
+
+  /// True if this copy has already seen to this file.
+  fn is_done(&self, name: &str) -> bool {
+    self.seen.get(name).is_some_and(|copied| copied.mark != Mark::NEVER)
   }
 
   fn keep(&mut self, name: String, mark: Mark) {
     self.known.remove(&name);
-    self.seen.insert(name, mark);
+    let owner = self.owners.get(&name).cloned();
+    self.seen.insert(name, Copied { mark, owner });
   }
 
   fn add(&mut self, name: String, mark: Mark) {
-    let _ = self.file.write_all(Self::line(&name, mark).as_bytes());
+    let owner = self.owners.get(&name).cloned();
+    let _ = self.file.write_all(Copied { mark, owner }.line(&name).as_bytes());
     self.keep(name, mark);
   }
 
@@ -261,8 +350,8 @@ impl Ledger {
     if unfinished {
       text += &format!("{REREADING}\n");
     }
-    for (name, mark) in self.seen.iter().chain(self.known.iter().filter(|_| failed)) {
-      text += &Self::line(name, *mark);
+    for (name, copied) in self.seen.iter().chain(self.known.iter().filter(|_| failed)) {
+      text += &copied.line(name);
     }
     json::replace(&self.path, text.as_bytes())
   }
@@ -276,9 +365,15 @@ enum Sent {
   Gone,
 }
 
+struct Failure {
+  text: String,
+  apart: bool,
+}
+
 struct Work<'a> {
   layout: &'a Layout,
   settings: &'a Settings,
+  scope: Scope,
   target: &'a Path,
   /// Where `target` really leads, when the copy starts.
   real: PathBuf,
@@ -288,8 +383,13 @@ struct Work<'a> {
   ledger: Ledger,
   swaps: Swaps,
   report: Report,
+  failures: BTreeMap<PathBuf, Failure>,
+  /// The next round will not look at it again: a failure stays until the end.
+  apart: bool,
   /// Failures in a row.
   row: u32,
+  /// End of the last round.
+  rounded: Instant,
   /// Files that were changing while being copied, to take up at the end: from where, to where, and their name in the list.
   later: Vec<(PathBuf, PathBuf, String)>,
   buffer: Vec<u8>,
@@ -302,11 +402,11 @@ struct Work<'a> {
 }
 
 /// Entry point of the process: copies, then reports on the standard output.
-pub fn run(layout: &Layout, target: Option<PathBuf>, complete: bool) -> io::Result<()> {
+pub fn run(layout: &Layout, target: Option<PathBuf>, complete: bool, scope: Scope) -> io::Result<()> {
   let mut settings = Settings::load(layout)?;
   settings.copy.folder = target.or(settings.copy.folder);
   stay_behind();
-  let report = copy(layout, &settings, complete, &mut |report| {
+  let report = copy(layout, &settings, complete, scope, &mut |report| {
     // Nobody is listening any more: the host has closed, and this process with it.
     let _ = write_line(io::stdout(), &serde_json::json!(report));
   });
@@ -323,30 +423,38 @@ fn alone(layout: &Layout) -> io::Result<File> {
 }
 
 /// Copies everything that is missing and returns the final count.
-fn copy(layout: &Layout, settings: &Settings, complete: bool, tell: &mut dyn FnMut(&Report)) -> Report {
+fn copy(layout: &Layout, settings: &Settings, complete: bool, scope: Scope, tell: &mut dyn FnMut(&Report)) -> Report {
   let mut report = Report::default();
   let result = (|| {
     let Some(target) = settings.copy.folder.as_deref() else {
       return Err(io::Error::other(pick("aucun dossier n'est choisi", "no folder is chosen")));
     };
-    suitable(layout, settings).map_err(io::Error::other)?;
+    if scope == Scope::Backups {
+      // Another drive may have taken its letter.
+      store::check(&settings.store)?;
+    } else {
+      suitable(layout, settings).map_err(io::Error::other)?;
+    }
     let _alone = alone(layout)?;
     // Never created here: an unplugged cloud would leave its photos on the Windows drive.
     if !target.is_dir() {
       return Err(io::Error::other(say!("{} est introuvable", "{} cannot be found", target.display())));
     }
-    let real = check_links(layout, settings, target)?;
-    // Chosen beforehand: a backup made during the copy would speak of photos that are not there yet.
-    let backups = backup::read(&backup::folder(layout, settings));
+    let real = check_links(layout, settings, target, scope)?;
     let mut ledger = Ledger::open(layout, target)?;
     let emptied = !ledger.known.is_empty() && !target.join(MEDIA).is_dir();
     let complete = complete || emptied || ledger.unfinished;
     if complete {
       ledger.reread()?;
     }
+    if scope == Scope::Everywhere {
+      let text = fs::read_to_string(originals(layout))?;
+      ledger.owners = text.lines().filter_map(|line| line.split_once('\t')).map(|(owner, name)| (name.to_owned(), owner.to_owned())).collect();
+    }
     let mut work = Work {
       layout,
       settings,
+      scope,
       target,
       real,
       complete,
@@ -354,7 +462,10 @@ fn copy(layout: &Layout, settings: &Settings, complete: bool, tell: &mut dyn FnM
       ledger,
       swaps: Swaps::open(layout)?,
       report: Report::default(),
+      failures: BTreeMap::new(),
+      apart: true,
       row: 0,
+      rounded: Instant::now(),
       later: Vec::new(),
       buffer: vec![0; BLOCK],
       blind: GLANCE,
@@ -362,18 +473,9 @@ fn copy(layout: &Layout, settings: &Settings, complete: bool, tell: &mut dyn FnM
       tell,
       told: Instant::now(),
     };
-    // Backups last: in the copy, each one finds the photos it speaks of. A photo that does not go through does not hold
-    // them back: better a database far from here with one photo missing than no database at all.
     let waiting = work.swaps.sheltered(target);
     let told = waiting.iter().try_for_each(|old| work.missed(old, pending()));
-    let photos = told.and_then(|()| work.folder(&layout.dir(MEDIA), &target.join(MEDIA), "")).and_then(|()| work.catch_up());
-    let result = photos.and_then(|()| match backups {
-      Ok((backups, unreadable)) => {
-        unreadable.iter().try_for_each(|name| work.missed(&backup::folder(layout, settings).join(name), no_manifest()))?;
-        work.backups(&backups)
-      }
-      Err(error) => work.missed(&backup::folder(layout, settings), error),
-    });
+    let result = told.and_then(|()| work.round(complete)).and_then(|()| work.gather());
     report = std::mem::take(&mut work.report);
     result.and_then(|()| work.ledger.close(report.failed > 0, work.complete && work.blind_spot))
   })();
@@ -384,6 +486,105 @@ fn copy(layout: &Layout, settings: &Settings, complete: bool, tell: &mut dyn FnM
 }
 
 impl Work<'_> {
+  /// Copies what is on this computer. Backups last: in the copy, each one finds the photos it speaks of. A photo that does
+  /// not go through does not hold them back: better a database far from here with one photo missing than no database at all.
+  fn round(&mut self, complete: bool) -> io::Result<()> {
+    self.apart = false;
+    // What failed in the last round is tried again.
+    self.failures.retain(|_, failure| failure.apart);
+    self.count();
+    let folder = backup::folder(self.layout, self.settings);
+    // Chosen beforehand: a backup made during the copy would speak of photos that are not there yet.
+    let backups = backup::read(&folder);
+    if self.scope != Scope::Backups {
+      self.folder(&self.layout.dir(MEDIA), &self.target.join(MEDIA), "")?;
+      self.catch_up()?;
+    }
+    // Only a complete reading sees all that is wrong there.
+    self.apart = complete;
+    match backups {
+      Ok((backups, unreadable)) => {
+        unreadable.iter().try_for_each(|name| self.missed(&folder.join(name), no_manifest()))?;
+        self.backups(&backups, complete)?;
+      }
+      Err(error) => self.missed(&folder, error)?,
+    }
+    (self.rounded, self.apart) = (Instant::now(), true);
+    Ok(())
+  }
+
+  /// Copies the originals the rounds have not seen: most of them are only in the remote storage. Those that cannot be found
+  /// are not failures here. They may have just been erased or renamed: the host asks the database again at the end.
+  fn gather(&mut self) -> io::Result<()> {
+    if self.scope != Scope::Everywhere {
+      return Ok(());
+    }
+    let store = store::check(&self.settings.store)?;
+    // Folder by folder: each one of the copy is read once.
+    let mut names: Vec<String> = self.ledger.owners.keys().filter(|name| name.contains('/')).cloned().collect();
+    names.sort_unstable_by(|a, b| a.rsplit_once('/').cmp(&b.rsplit_once('/')));
+    let mut there: Option<(&str, Option<HashMap<String, Mark>>)> = None;
+    for name in names.iter().map(String::as_str) {
+      self.progress(false);
+      if self.rounded.elapsed() > ROUND {
+        self.round(false)?;
+      }
+      if self.ledger.is_done(name) {
+        continue;
+      }
+      let known = self.ledger.find(name).filter(|mark| *mark == Mark::NEVER || self.ledger.names_owner(name));
+      if let Some(mark) = known.filter(|mark| *mark != Mark::NEVER && !self.complete) {
+        self.ledger.keep(name.to_owned(), mark);
+        continue;
+      }
+      let (below, file) = name.rsplit_once('/').unwrap_or_default();
+      let folder = self.target.join(MEDIA).join(below);
+      if there.as_ref().is_none_or(|(known, _)| *known != below) {
+        let found = self.check_way(&folder).and_then(|()| listing(&folder).map_err(|error| (folder.clone(), error)));
+        there = Some((below, match found {
+          Ok(found) => Some(found),
+          Err((path, error)) => {
+            self.unseen(&path, error)?;
+            None
+          }
+        }));
+      }
+      let Some((_, Some(found))) = &there else { continue };
+      let arrived = found.get(&file.to_ascii_lowercase()).copied();
+      // It may have come back to this computer since the last round.
+      let (here, to) = (self.layout.dir(MEDIA).join(name), folder.join(file));
+      let from = if here.is_file() { here } else { store.join(name) };
+      match (known, arrived) {
+        (Some(mark), Some(there)) if mark != Mark::NEVER && mark.size == there.size => {
+          self.ledger.keep(name.to_owned(), mark);
+          self.row = 0;
+          continue;
+        }
+        (None, Some(there)) => if let Some(mark) = alike(&from, &to, there.size) {
+          self.ledger.add(name.to_owned(), mark);
+          self.row = 0;
+          continue;
+        },
+        _ => {}
+      }
+      match self.transfer(&from, &to, false) {
+        Ok(Sent::Whole(mark)) => self.ledger.add(name.to_owned(), mark),
+        Ok(Sent::Changed) => self.later.push((from, to, name.to_owned())),
+        Ok(Sent::Gone) if self.has_left(&from) => self.ledger.doubt(name.to_owned()),
+        failed => {
+          self.ledger.doubt(name.to_owned());
+          self.missed(&from, failed.err().unwrap_or_else(|| io::ErrorKind::NotFound.into()))?;
+        }
+      }
+    }
+    self.catch_up()
+  }
+
+  /// True if Immich has removed or renamed this. An absent drive gives the same answer, and proves nothing.
+  fn has_left(&self, path: &Path) -> bool {
+    store::check(&self.settings.store).is_ok() && matches!(path.try_exists(), Ok(false))
+  }
+
   /// Copies a folder and those inside it. A returned error stops everything; the others are counted.
   fn folder(&mut self, from: &Path, to: &Path, below: &str) -> io::Result<()> {
     // Nothing says where a link leads: what would be seen there might not be a copy.
@@ -408,8 +609,9 @@ impl Work<'_> {
       };
       let file = entry.file_name();
       let name = file.to_string_lossy();
-      let path = if below.is_empty() { name.to_string() } else { format!("{below}/{name}") };
-      if below.is_empty() && LEFT_OUT.contains(&&*name) {
+      // The database and the cache write the first folder in small letters.
+      let path = if below.is_empty() { name.to_ascii_lowercase() } else { format!("{below}/{name}") };
+      if below.is_empty() && LEFT_OUT.contains(&&*path) {
         continue;
       }
       if data.is_dir() {
@@ -423,8 +625,8 @@ impl Work<'_> {
       }
       self.progress(false);
       let mark = Mark::of(&data);
-      let known = self.ledger.known.get(&path).copied();
-      if !self.complete && known == Some(mark) {
+      let known = self.ledger.find(&path);
+      if known == Some(mark) && (!self.complete || self.ledger.is_done(&path)) {
         self.ledger.keep(path, mark);
         continue;
       }
@@ -437,7 +639,9 @@ impl Work<'_> {
           Err(error) => return self.unseen(to, error),
         }
       }
-      if !needed(mark, known, there.as_ref().and_then(|there| there.get(&name.to_ascii_lowercase())).copied()) {
+      let arrived = there.as_ref().and_then(|there| there.get(&name.to_ascii_lowercase())).copied();
+      // Never copied by us, a file of the same name and size may still be another one.
+      if !needed(mark, known, arrived) && (known.is_some() || alike(&entry.path(), &to.join(&file), mark.size).is_some()) {
         self.ledger.keep(path, mark);
         self.row = 0;
         continue;
@@ -446,7 +650,7 @@ impl Work<'_> {
       match self.transfer(&from, &to, false) {
         Ok(Sent::Whole(mark)) => self.ledger.add(path, mark),
         Ok(Sent::Changed) => self.later.push((from, to, path)),
-        Ok(Sent::Gone) => {}
+        Ok(Sent::Gone) => self.ledger.doubt(path),
         Err(error) => {
           self.ledger.doubt(path);
           self.missed(&from, error)?;
@@ -473,7 +677,7 @@ impl Work<'_> {
         match self.transfer(&from, &to, false) {
           Ok(Sent::Whole(mark)) => self.ledger.add(path, mark),
           Ok(Sent::Changed) if !last => self.later.push((from, to, path)),
-          Ok(Sent::Gone) => {}
+          Ok(Sent::Gone) => self.ledger.doubt(path),
           failed => {
             self.ledger.doubt(path);
             self.missed(&from, failed.err().unwrap_or_else(changed))?;
@@ -485,7 +689,7 @@ impl Work<'_> {
   }
 
   /// Backups that are not there yet, or not in full. Most recent first.
-  fn backups(&mut self, backups: &[Listed]) -> io::Result<()> {
+  fn backups(&mut self, backups: &[Listed], complete: bool) -> io::Result<()> {
     let (from, to) = (backup::folder(self.layout, self.settings), self.target.join(BACKUPS));
     if let Err((path, error)) = self.check_way(&to) {
       return self.missed(&path, error);
@@ -504,7 +708,7 @@ impl Work<'_> {
     }
     // The last one to arrive is the one that would be used: it must be whole and, once a week, be read to the end.
     let damaged = backup::newest(&there).and_then(|known| {
-      let read = self.complete || !known.is_whole(&to);
+      let read = complete || !known.is_whole(&to);
       Some((&known.name, read.then(|| backup::examine(&to, &known.name, &mut || self.progress(false)).err())??))
     });
     let newest = backup::newest(backups).map(|backup| &backup.name);
@@ -549,7 +753,7 @@ impl Work<'_> {
     }
     // Reading again all those that count is expensive on a cloud: the old ones are erased only once a week.
     // Those that are still here stay there.
-    if self.report.failed > 0 || !self.complete {
+    if self.report.failed > 0 || !complete {
       return Ok(());
     }
     let here = |name: &str| backups.iter().find(|backup| files::same_name(&backup.name, name));
@@ -666,6 +870,9 @@ impl Work<'_> {
     }
     self.row = 0;
     self.report.files += 1;
+    if self.failures.remove(from).is_some() {
+      self.count();
+    }
     Ok(Sent::Whole(Mark::of(&data)))
   }
 
@@ -741,15 +948,21 @@ impl Work<'_> {
 
   /// Counts a failure. Returns an error when there is no point in going on.
   fn missed(&mut self, path: &Path, error: io::Error) -> io::Result<()> {
-    self.report.failed += 1;
     self.row += 1;
     let text = say!("{} : {error}", "{}: {error}", path.display());
+    let apart = self.apart || self.failures.get(path).is_some_and(|failure| failure.apart);
+    self.failures.insert(path.to_owned(), Failure { text: text.clone(), apart });
+    self.count();
     if error.kind() == io::ErrorKind::StorageFull || self.row >= MAX_ROW {
       self.report.error = Some(text);
       return Err(error);
     }
-    self.report.error.get_or_insert(text);
     Ok(())
+  }
+
+  fn count(&mut self) {
+    self.report.failed = self.failures.len() as u64;
+    self.report.error = self.failures.values().next().map(|failure| failure.text.clone());
   }
 
   /// Tells the host where the copy is, now and then: silence would mean that the folder no longer answers.
@@ -759,6 +972,14 @@ impl Work<'_> {
       (self.tell)(&self.report);
     }
   }
+}
+
+/// What the file is now, if the one already in the copy is the same: same size and same two ends. Reading both in full would
+/// take as long as copying everything again.
+fn alike(from: &Path, there: &Path, size: u64) -> Option<Mark> {
+  let mark = fs::metadata(from).ok().map(|data| Mark::of(&data)).filter(|mark| mark.size == size)?;
+  let same = files::edges(from, size).and_then(|ends| Ok(ends == files::edges(there, size)?));
+  same.unwrap_or(false).then_some(mark)
 }
 
 fn changed() -> io::Error {
@@ -796,7 +1017,7 @@ mod tests {
 
   impl Bench {
     fn new(name: &str) -> Self {
-      let root = std::env::temp_dir().join(format!("vitrine-copie-{name}-{}", std::process::id()));
+      let root = std::env::temp_dir().join(format!("iwe-copie-{name}-{}", std::process::id()));
       let _ = fs::remove_dir_all(&root);
       let layout = Layout { root: root.clone(), data: root.join("données"), version: "4.0.1.1".into() };
       layout.create_dirs().unwrap();
@@ -831,7 +1052,7 @@ mod tests {
     }
 
     fn copy(&self, complete: bool) -> (u64, u64, Option<String>) {
-      let report = copy(&self.layout, &self.settings, complete, &mut |_| {});
+      let report = copy(&self.layout, &self.settings, complete, Scope::Here, &mut |_| {});
       (report.files, report.failed, report.error)
     }
   }
@@ -1093,7 +1314,7 @@ mod tests {
     // Shrunk while being copied: the old one stays, and the file is taken up at the end.
     let path = here.clone();
     let hand = during(bench.there("library/camille/2026"), move || fs::write(path, "courte").unwrap());
-    let report = copy(&bench.layout, &bench.settings, false, &mut |_| {});
+    let report = copy(&bench.layout, &bench.settings, false, Scope::Here, &mut |_| {});
     hand.join().unwrap();
     assert!(report.bytes > 6, "the first try was not interrupted");
     assert_eq!((report.files, report.failed, report.error), (1, 0, None));
@@ -1135,7 +1356,7 @@ mod tests {
     let hand = during(bench.there("library/a"), move || fs::write(path, "courte").unwrap());
     // The photo has changed: it waits to be taken up. Its folder, in the copy, then becomes a link to album B from here.
     let (album, goal, mut linked) = (bench.there("library/a"), media.join("library/b"), false);
-    let report = copy(&bench.layout, &bench.settings, false, &mut |_| {
+    let report = copy(&bench.layout, &bench.settings, false, Scope::Here, &mut |_| {
       if !linked && fs::metadata(&here).is_ok_and(|data| data.len() < 10) && fs::remove_dir(&album).is_ok() {
         link(&album, &goal);
         linked = true;
@@ -1179,7 +1400,7 @@ mod tests {
     // The drive is declared full: the copy waits, and the host can stop it at that moment.
     bench.settings.limits.min_disk_mb = u64::MAX;
     let seen = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-      copy(&bench.layout, &bench.settings, false, &mut |_| panic!("stop"));
+      copy(&bench.layout, &bench.settings, false, Scope::Here, &mut |_| panic!("stop"));
     }));
     assert!(seen.is_err());
     assert_eq!(fs::read_to_string(bench.there(photo)).unwrap(), "photo");
@@ -1327,7 +1548,7 @@ mod tests {
     // The drive is declared full: the copy waits, and the host stops it at that moment.
     bench.settings.limits.min_disk_mb = u64::MAX;
     let seen = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-      copy(&bench.layout, &bench.settings, false, &mut |_| panic!("stop"));
+      copy(&bench.layout, &bench.settings, false, Scope::Here, &mut |_| panic!("stop"));
     }));
     assert!(seen.is_err() && there.join(&name).exists());
     bench.settings.limits.min_disk_mb = 0;
@@ -1406,7 +1627,7 @@ mod tests {
     // The folder has disappeared from the copy. Its rebuilding is cut before the end.
     bench.settings.limits.min_disk_mb = u64::MAX;
     let seen = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-      copy(&bench.layout, &bench.settings, false, &mut |_| panic!("stop"));
+      copy(&bench.layout, &bench.settings, false, Scope::Here, &mut |_| panic!("stop"));
     }));
     assert!(seen.is_err());
     bench.settings.limits.min_disk_mb = 0;
@@ -1474,7 +1695,7 @@ mod tests {
     let hand = during(bench.there("z"), move || fs::write(path, "courte").unwrap());
     // The photo waits to be taken up. The copy folder then becomes a link to an album from here.
     let mut linked = false;
-    let report = copy(&bench.layout, &bench.settings, false, &mut |_| {
+    let report = copy(&bench.layout, &bench.settings, false, Scope::Here, &mut |_| {
       if !linked && fs::metadata(&here).is_ok_and(|data| data.len() < 10) && fs::rename(&cloud, bench.root.join("ancien")).is_ok() {
         link(&cloud, &media.join("album"));
         linked = true;
@@ -1520,13 +1741,236 @@ mod tests {
     let path = here.clone();
     let hand = during(bench.there("z"), move || fs::write(path, "courte").unwrap());
     let (cloud, mut away) = (bench.root.join("cloud"), false);
-    let report = copy(&bench.layout, &bench.settings, false, &mut |_| {
+    let report = copy(&bench.layout, &bench.settings, false, Scope::Here, &mut |_| {
       away = away || fs::metadata(&here).is_ok_and(|data| data.len() < 10) && fs::rename(&cloud, bench.root.join("débranché")).is_ok();
     });
     hand.join().unwrap();
     let error = report.error.unwrap();
     assert!(away && report.failed > 0 && !error.contains(&files::a_link().to_string()), "{error}");
     assert!(!cloud.exists(), "it is not created again on the drive");
+  }
+
+  #[test]
+  fn with_a_remote_storage_only_the_backups_are_copied() {
+    let mut bench = Bench::new("store");
+    bench.layout.root = bench.root.join("program");
+    let cloud = bench.settings.copy.folder.take().unwrap();
+    bench.settings.store = store::choose(&bench.layout, &bench.settings, &cloud, false).unwrap();
+    assert_eq!(bench.settings.copy_goal(), Some((cloud.clone(), true)));
+    let (here, there) = bench.backups();
+    let name = backup_of(&here, 1, "ours one");
+    let send = |bench: &Bench| {
+      let settings = Settings { copy: crate::settings::Copy { folder: Some(cloud.clone()), ..Default::default() }, ..bench.settings.clone() };
+      let report = copy(&bench.layout, &settings, false, Scope::Backups, &mut |_| {});
+      (report.files, report.failed, report.error)
+    };
+    assert_eq!(send(&bench), (2, 0, None));
+    assert!(backup::verify(&there, &name).is_ok() && !cloud.join(MEDIA).exists());
+    assert_eq!(send(&bench), (0, 0, None));
+    // The copy of the photos cannot go there as well.
+    bench.settings.copy.folder = Some(cloud.join("copie"));
+    assert!(suitable(&bench.layout, &bench.settings).unwrap_err().contains("stockage distant"));
+    fs::write(cloud.join(".immich-windows-edition-store.json"), r#"{"id":"another"}"#).unwrap();
+    assert!(send(&bench).2.unwrap().contains("autre installation"));
+  }
+
+  /// A library whose originals live in a remote storage, and the list the host would give.
+  fn bench_with_store(name: &str) -> (Bench, PathBuf) {
+    let mut bench = Bench::new(name);
+    bench.layout.root = bench.root.join("program");
+    let far = bench.root.join("storage");
+    fs::create_dir(&far).unwrap();
+    bench.settings.store = store::choose(&bench.layout, &bench.settings, &far, false).unwrap();
+    for (name, content) in [("upload/camille/cd/partie.rw2", "only there"), ("library/camille/2026/partie.mp4", "only there too")] {
+      bench.far(name, content);
+    }
+    bench.list(&["upload/camille/ab/été.rw2", "upload/camille/ab/plage.jpg", "library/camille/2026/vidéo.mp4", "upload/camille/cd/partie.rw2", "library/camille/2026/partie.mp4"]);
+    (bench, far)
+  }
+
+  impl Bench {
+    fn far(&self, name: &str, content: &str) {
+      let path = self.root.join("storage").join(name);
+      fs::create_dir_all(path.parent().unwrap()).unwrap();
+      fs::write(path, content).unwrap();
+    }
+
+    /// The list of the host: each photo is named after its place in it.
+    fn list(&self, names: &[&str]) {
+      let lines: String = names.iter().enumerate().map(|(id, name)| format!("{id}\t{name}\n")).collect();
+      fs::write(originals(&self.layout), lines).unwrap();
+    }
+
+    fn gather(&self, complete: bool) -> (u64, u64, Option<String>) {
+      let report = copy(&self.layout, &self.settings, complete, Scope::Everywhere, &mut |_| {});
+      (report.files, report.failed, report.error)
+    }
+  }
+
+  #[test]
+  fn originals_that_already_left_this_computer_are_gathered() {
+    let (bench, far) = bench_with_store("gather");
+    bench.far("library/camille/2026/vidéo.mp4", "also here");
+    bench.far("library/camille/2026/inconnue.jpg", "Immich does not know it");
+    let (here, there) = bench.backups();
+    let name = backup_of(&here, 1, "ours one");
+    let (photo, video) = (bench.there("upload/camille/cd/partie.rw2"), bench.there("library/camille/2026/partie.mp4"));
+    assert_eq!(bench.copy(false), (5, 0, None));
+    assert!(!video.exists());
+    assert_eq!(bench.gather(false), (2, 0, None));
+    assert_eq!((text(&video), text(&bench.there("library/camille/2026/vidéo.mp4"))), ("only there too".into(), "vidéo".into()));
+    assert!(!bench.there("library/camille/2026/inconnue.jpg").exists() && backup::verify(&there, &name).is_ok());
+    assert_eq!(known(&bench.layout, &bench.root.join("cloud")).len(), 5);
+    assert_eq!(bench.gather(false), (0, 0, None));
+    // Damaged there, then the whole folder lost.
+    fs::write(&video, "cut").unwrap();
+    assert_eq!(bench.gather(false), (0, 0, None), "an ordinary copy trusts its list");
+    assert_eq!(bench.gather(true), (1, 0, None));
+    fs::remove_dir_all(bench.there("")).unwrap();
+    assert_eq!(bench.gather(false), (5, 0, None));
+    assert_eq!((text(&video), text(&photo)), ("only there too".into(), "only there".into()));
+    // Renamed in the meantime: what is there follows, and what is nowhere is left to the host.
+    fs::rename(far.join("library/camille/2026/partie.mp4"), far.join("library/camille/2026/juin.mp4")).unwrap();
+    bench.list(&["library/camille/2026/juin.mp4", "library/camille/2026/perdue.mp4"]);
+    assert_eq!(bench.gather(false), (1, 0, None));
+    let known = known(&bench.layout, &bench.root.join("cloud"));
+    assert!(known.contains_key("library/camille/2026/juin.mp4") && !known.contains_key("library/camille/2026/perdue.mp4") && !known.contains_key("library/camille/2026/partie.mp4"));
+    // An absent drive is not an empty library.
+    fs::remove_dir_all(&far).unwrap();
+    assert!(bench.gather(false).2.unwrap().contains("introuvable"));
+  }
+
+  #[test]
+  fn a_name_given_to_another_photo_is_copied_again() {
+    let (bench, _far) = bench_with_store("taken-name");
+    let [first, second] = ["library/camille/2026/P1.rw2", "library/camille/2026/P1+1.rw2"];
+    bench.far(first, "first camera");
+    bench.far(second, "other camera");
+    bench.list(&[first, second]);
+    assert_eq!(bench.gather(false), (5, 0, None));
+    // The first one is deleted, and Immich gives its name to the second one: same name, same size, another photo.
+    bench.far(first, "other camera");
+    fs::remove_file(bench.root.join("storage").join(second)).unwrap();
+    fs::write(originals(&bench.layout), format!("1\t{first}\n")).unwrap();
+    assert_eq!(bench.gather(false), (1, 0, None));
+    assert_eq!(text(&bench.there(first)), "other camera");
+    assert!(known(&bench.layout, &bench.root.join("cloud"))[first].belongs_to("1"));
+    assert_eq!(bench.gather(false), (0, 0, None));
+    // The same on this computer, up to the date of the file.
+    let (photo, here) = ("upload/camille/ab/plage.jpg", bench.layout.dir(MEDIA).join("upload/camille/ab/plage.jpg"));
+    bench.list(&[photo]);
+    bench.gather(false);
+    let date = fs::metadata(&here).unwrap().modified().unwrap();
+    fs::write(&here, "PHOTO").unwrap();
+    File::options().write(true).open(&here).unwrap().set_modified(date).unwrap();
+    assert_eq!(bench.gather(false), (0, 0, None));
+    fs::write(originals(&bench.layout), format!("7\t{photo}\n")).unwrap();
+    assert_eq!(bench.gather(false), (1, 0, None));
+    assert_eq!(text(&bench.there(photo)), "PHOTO");
+  }
+
+  #[test]
+  fn a_list_that_does_not_name_the_photos_is_checked_once() {
+    let (bench, _far) = bench_with_store("no-owner");
+    let (right, wrong) = ("upload/camille/cd/partie.rw2", "library/camille/2026/partie.mp4");
+    bench.gather(false);
+    // As an earlier version wrote it. One of the two was replaced since then, over there.
+    let (list, cloud) = (list(&bench.layout), bench.root.join("cloud"));
+    let bare: String = fs::read_to_string(&list).unwrap().lines().map(|line| format!("{}\n", line.split('\t').next().unwrap())).collect();
+    fs::write(&list, bare).unwrap();
+    bench.far(wrong, "ONLY THERE TOO");
+    assert_eq!(bench.gather(false), (1, 0, None));
+    assert_eq!((text(&bench.there(right)), text(&bench.there(wrong))), ("only there".into(), "ONLY THERE TOO".into()));
+    let known = known(&bench.layout, &cloud);
+    assert!(known.len() == 5 && known.values().all(|copied| copied.owner.is_some()));
+  }
+
+  #[test]
+  fn a_photo_found_nowhere_is_no_longer_said_to_be_copied() {
+    let (bench, far) = bench_with_store("nowhere");
+    let video = "library/camille/2026/partie.mp4";
+    bench.gather(false);
+    let cloud = bench.root.join("cloud");
+    assert!(known(&bench.layout, &cloud).contains_key(video));
+    // Lost on both sides, while something else fails.
+    fs::remove_file(far.join(video)).unwrap();
+    fs::remove_file(bench.there(video)).unwrap();
+    let held = fs::OpenOptions::new().read(true).share_mode(0).open(bench.layout.dir(MEDIA).join("upload/camille/ab/plage.jpg")).unwrap();
+    fs::remove_file(bench.there("upload/camille/ab/plage.jpg")).unwrap();
+    assert_eq!(bench.gather(true).1, 1);
+    assert!(!known(&bench.layout, &cloud).contains_key(video));
+    drop(held);
+    bench.far(video, "found again");
+    assert_eq!(bench.gather(false), (2, 0, None));
+    assert_eq!(text(&bench.there(video)), "found again");
+  }
+
+  #[test]
+  fn the_last_line_of_a_file_is_the_one_that_counts() {
+    let bench = Bench::new("last-line");
+    let (cloud, mark) = (bench.root.join("cloud"), Mark { size: 1, modified: 1 });
+    fs::write(list(&bench.layout), format!("1 {}\n{}{}{}", cloud.display(), mark.line("a"), mark.line("b"), Mark::NEVER.line("a"))).unwrap();
+    assert_eq!(known(&bench.layout, &cloud).into_keys().collect::<Vec<_>>(), ["b"]);
+  }
+
+  #[test]
+  fn a_damaged_backup_is_still_told_after_the_next_rounds() {
+    let (bench, _far) = bench_with_store("damaged-backup");
+    let (_, there) = bench.backups();
+    let name = backup_of(&there, 5, "the last one");
+    fs::write(there.join(&name).join("base.dump"), "THE LAST ONE").unwrap();
+    // Here, another round follows each file.
+    let (_, failed, error) = bench.gather(true);
+    assert!(failed == 1 && error.as_ref().is_some_and(|error| error.contains("abîmée")), "{failed} {error:?}");
+  }
+
+  #[test]
+  fn what_was_already_in_the_folder_is_only_trusted_if_it_is_the_same() {
+    let (bench, _far) = bench_with_store("already-there");
+    let (left, here) = ("upload/camille/cd/partie.rw2", "upload/camille/ab/plage.jpg");
+    for (name, content) in [(left, "ONLY THERE"), (here, "PHOTO"), ("library/camille/2026/partie.mp4", "only there too")] {
+      fs::create_dir_all(bench.there(name).parent().unwrap()).unwrap();
+      fs::write(bench.there(name), content).unwrap();
+    }
+    assert_eq!(bench.gather(false), (4, 0, None));
+    assert_eq!((text(&bench.there(left)), text(&bench.there(here))), ("only there".into(), "photo".into()));
+    // Our list is lost: everything is recognised.
+    forget(&bench.layout).unwrap();
+    assert!(forget(&bench.layout).is_ok());
+    assert_eq!(bench.gather(false), (0, 0, None));
+    assert_eq!(known(&bench.layout, &bench.root.join("cloud")).len(), 5);
+  }
+
+  #[test]
+  fn the_remote_storage_is_never_taken_for_the_copy() {
+    let (bench, far) = bench_with_store("junction-store");
+    link(&bench.there(""), &far);
+    for complete in [false, true] {
+      assert!(bench.gather(complete).2.unwrap().contains("stockage distant"));
+    }
+    assert_eq!(text(&far.join("upload/camille/cd/partie.rw2")), "only there");
+  }
+
+  #[test]
+  fn a_failure_repaired_along_the_way_is_forgotten() {
+    let (bench, far) = bench_with_store("repaired");
+    let first = "library/camille/2027/longue.mp4";
+    bench.far(first, "");
+    File::options().write(true).open(far.join(first)).unwrap().set_len(64 << 20).unwrap();
+    bench.list(&[first, "upload/camille/ab/plage.jpg", "upload/camille/cd/partie.rw2"]);
+    // Held during the first round, free during the next one: here, another round follows each file.
+    let held = fs::OpenOptions::new().read(true).share_mode(0).open(bench.layout.dir(MEDIA).join("upload/camille/ab/plage.jpg")).unwrap();
+    let hand = during(bench.there("library/camille/2027"), move || drop(held));
+    assert_eq!(bench.gather(false), (5, 0, None));
+    hand.join().unwrap();
+    assert_eq!(text(&bench.there("upload/camille/ab/plage.jpg")), "photo");
+  }
+
+  #[test]
+  fn a_copy_is_asked_for_by_its_scope() {
+    for scope in [Scope::Backups, Scope::Here, Scope::Everywhere] {
+      assert_eq!(Scope::asked(|flag| scope.flag() == Some(flag)), scope);
+    }
   }
 
   #[test]

@@ -157,7 +157,7 @@ fn execute(shared: &Arc<Shared>, request: Request) -> Result<Value, String> {
     "save" => {
       let change = request.options.get("settings").cloned().unwrap_or_default();
       shared.change_settings(|settings| {
-        let (before, backups) = (settings.all_ports(), settings.backup.folder.clone());
+        let (before, backups, store) = (settings.all_ports(), settings.backup.folder.clone(), settings.store.clone());
         // An absent field keeps its current value.
         let mut value = serde_json::to_value(&*settings).map_err(|error| error.to_string())?;
         merge(&mut value, change);
@@ -166,6 +166,13 @@ fn execute(shared: &Arc<Shared>, request: Request) -> Result<Value, String> {
           "settings rejected: {error}",
         ))?;
         settings.check()?;
+        // Changing it is more than a setting: the files would no longer be found.
+        if (&settings.store.folder, &settings.store.id, settings.store.returning) != (&store.folder, &store.id, store.returning) {
+          return Err(pick(
+            "Le dossier du stockage distant se choisit avec la commande « store ».",
+            "The folder of the remote storage is chosen with the “store” command.",
+          ).into());
+        }
         copies::suitable(&shared.layout, settings)?;
         // The one of an earlier version is still accepted: refusing it would block every other setting.
         if settings.backup.folder != backups {
@@ -204,6 +211,16 @@ fn execute(shared: &Arc<Shared>, request: Request) -> Result<Value, String> {
     "backup" => order(Order::Backup(Reason::Manual)),
     "copy" => order(Order::Copy(flag("complete").unwrap_or(true))),
     "copy-stop" => order(Order::StopCopy),
+    "store" => {
+      let answer = shared.set_store(Path::new(needed("folder")?), flag("adopt").unwrap_or(false))?;
+      Ok(match answer {
+        Ok(folder) => json!({ "folder": folder }),
+        Err(folder) => json!({ "occupied": folder }),
+      })
+    }
+    "store-off" => shared.leave_store(flag("force").unwrap_or(false), flag("partial").unwrap_or(false)).map(|()| Value::Null),
+    "store-keep" => shared.keep_store().map(|()| Value::Null),
+    "reset" => order(Order::Reset { keep_photos: flag("keepPhotos").unwrap_or(true), settings: flag("settings").unwrap_or(false) }),
     "backups" => Ok(json!({ "folder": backups(), "items": backup::list(&backups()) })),
     "delete-backup" => {
       let _alone = alone()?;
@@ -317,7 +334,7 @@ mod tests {
   #[test]
   fn the_channel_is_restricted_to_its_user() {
     assert!(crate::access::user_sid().unwrap().starts_with("S-1-"));
-    let name = HSTRING::from(path(&format!("vitrine-test-{}", std::process::id())));
+    let name = HSTRING::from(path(&format!("iwe-test-{}", std::process::id())));
     let first = create(&name, true).unwrap();
     assert!(create(&name, true).is_err(), "a second instance must be refused");
     drop(first);
@@ -325,7 +342,7 @@ mod tests {
 
   #[test]
   fn the_channel_never_disappears_between_two_clients() {
-    let path = path(&format!("vitrine-test-suite-{}", std::process::id()));
+    let path = path(&format!("iwe-test-suite-{}", std::process::id()));
     let name = HSTRING::from(&path);
     let open = || File::options().read(true).write(true).open(&path);
     let mut pipe = create(&name, true).unwrap();

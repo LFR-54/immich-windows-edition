@@ -28,6 +28,9 @@ cargo build --release --target-dir C:\iwe\build\target-host
 | `language.rs` | French or English |
 | `backup.rs`, `crypto.rs`, `update.rs` | Backup, encrypted export, moving from one version to the next |
 | `copies.rs`, `swap.rs` | Copy of the photos and backups to another folder; replacing a file without ever losing the old one |
+| `store.rs`, `mover.rs`, `stack/storage.rs` | Library kept in a folder of another drive, with a small cache here |
+| `reset.rs` | Starting over: erasing the accounts and albums, setting the photos aside |
+| `former.rs` | Names used up to 4.0.1.6 |
 | `secrets.rs`, `access.rs`, `logs.rs` | Internal passwords, folder permissions, logs without secrets |
 | `layout.rs`, `alias.rs`, `files.rs`, `json.rs`, `http.rs`, `digest.rs`, `product.rs` | Locations, accent-free paths for PostgreSQL, small tools |
 
@@ -35,9 +38,9 @@ Always start a program through `process.rs`, never through `std::process::Comman
 
 ## The channel
 
-One JSON line per request, one per answer, on `\\.\pipe\vitrine-<digest of the data folder>`, reserved for the user's Windows account.
+One JSON line per request, one per answer, on `\\.\pipe\iwe-<digest of the data folder>`, reserved for the user's Windows account.
 
-"vitrine" is the first name of the project. It remains in this channel, in the PostgreSQL role, in `config\vitrine.json`, in the `VITRINE_…` variables and in the `@vitrine` events of the server: existing data and installed versions depend on it. `src/product.rs` separates this internal name from the one people see.
+Up to 4.0.1.6, the project was called "Vitrine" and that name was everywhere in the data folder: settings, PostgreSQL role, markers, log. `former.rs` is the only file that still knows it. It renames the files once and for all at the first start, and gives the PostgreSQL role the name that the server about to start expects: when an update fails, this same host runs the older server again, and speaks to it in its own words.
 
 ```json
 {"cmd":"save","settings":{"limits":{"cpuPercent":40}}}
@@ -50,7 +53,7 @@ The exchange with the Immich server is described in [server/README.md](../server
 
 ## Copying the photos
 
-Every day, after the backup, `copy.folder` receives the photos sent to Immich and the backups. Thumbnails and converted videos are left out: Immich makes them again.
+Every day, after the backup, even one put off until Immich is quiet, `copy.folder` receives the photos sent to Immich and the backups. Thumbnails and converted videos are left out: Immich makes them again.
 
 - **A separate process.** The host starts its own program again with `copy-files`. A cloud that stops answering only blocks that process, and the host stops it after two hours of silence. It runs at low priority.
 - **A photo deleted in Immich stays over there.** Only old automatic backups are erased, once a week, and only when the whole copy succeeded.
@@ -60,12 +63,31 @@ Every day, after the backup, `copy.folder` receives the photos sent to Immich an
 - **A file that changes while being copied** is tried again at the end, for five minutes. If it still changes, the copy is reported as incomplete.
 - **A backup arrives in a new folder.** It is checked against its digest before leaving, and its manifest arrives last, in one piece. An existing folder of that name is never filled: it is reported, unless it is empty. If interrupted, it is erased and made again, provided the randomly named proof file created with it is still there: a folder created by someone else under the same name is left alone. At the end, every backup from here must be over there, complete.
 - **Before erasing an old one**, all those to be kept are read in full, here and over there. A damaged one does not count and is reported. Reading seven backups on a cloud means downloading them, so this only happens once a week, and they pile up until then. Those still present here are not erased there. Whatever can be repaired is repaired first; a single failed repair suspends the erasing. The manifest goes last, so that an interrupted deletion finishes next time.
+- **With a [library on another drive](#the-library-on-another-drive)**, an original is copied before it leaves this computer. Those that had left before this copy was chosen are fetched from over there. Nothing remembers that this has been done: before each copy, the host lists every original from the database, and the copy takes those it does not have. On a large library this takes days: every hour, what has arrived here meanwhile is copied first. At the end, the host asks the database again. An original that is neither in the copy nor here causes a second pass, since Immich may have just renamed it; if it is still missing, the copy is reported as incomplete.
+- **Each line of `copie.liste` names the photo the file belongs to.** When a photo is deleted, Immich can give its name to another one: the file is then copied again.
+- **A file that we did not copy ourselves** and that has the right name and size, for example in the folder of an earlier installation, is only accepted if its first and last 64 KB are the same.
+- **A backup made during a long copy** is taken by another copy, started just after.
 - **Only one copy at a time**, through `config\copie.verrou`.
 - **A photo that cannot be copied does not hold back the backups**: a database stored elsewhere with one photo missing is better than no database. The copy is reported as incomplete and no old backup is erased.
 - **Over there, a photo is checked by its presence and size**, not by its content: reading the whole library again would mean downloading it. The date is used to see what changed here. A photo damaged over there without a change in size goes unnoticed.
-- **Links and junctions are not followed**, neither here nor over there. They are reported, and a copy folder leading to the data or the backups is refused. The check is repeated before each file is written. Only `media`, here, may be a junction: that is how photos are moved to another drive.
+- **Links and junctions are not followed**, neither here nor over there. They are reported, and a copy folder leading to the data, the backups or the remote storage is refused. The check is repeated before each file is written. Only `media`, here, may be a junction: that is how photos are moved to another drive.
 - **A missing folder is never created**, even if it disappears during a copy: a missing drive letter does not fill the Windows drive.
 - **A nearly full drive makes it wait**, one hour at most: a cloud keeps on the drive what it has not sent yet.
+
+## The library on another drive
+
+With `store.folder`, the library lives in a folder of another drive, usually a cloud mounted by RaiDrive, and this computer only keeps a cache of `store.cacheMb`.
+
+- **Immich always writes here.** A video being converted, a photo just received, are read from this computer. Nothing waits for the cloud.
+- **A separate process**, `mover.rs`, like the copy and for the same reason. It sends what is finished, reads it again over there and compares the digests. Only then is the file noted as sent.
+- **A file leaves only when the cache is too full**: converted videos and originals first, the oldest first, large previews last. Small thumbnails, faces, profiles and sidecars never leave.
+- **Same path over there.** The database does not know anything about it: the server looks here first, then there ([patch 32](../server/README.md#a-library-on-another-drive)).
+- **A mark**, `.immich-windows-edition-store.json`, carries the identifier of the library. A missing mark means that the drive is not there, never that the photos are gone. Nothing is written and nothing leaves without it.
+- **A folder that already has a mark** is only taken over if the user says so. This is how a library is found again after a reinstallation.
+- **The backups go there too**, through the daily copy, when no copy folder is chosen. The photos do not: they are already there. With a copy folder, on another drive, the copy is the usual one, and an original only leaves the cache once it is in it.
+- **Coming back** fetches everything into `media` and checks it, then asks the database whether an original is missing. If none is, the folder is forgotten. Otherwise the storage stays in use and the user decides: a file erased in the cloud must not pass for one erased in Immich. What is over there stays.
+
+What a provider has really sent is out of reach: the program reads back what the drive gives, and the drive may answer from its own cache.
 
 ## Looking for a new version
 
@@ -79,7 +101,7 @@ Each text is written in both languages where it is used: `pick("Arrêté", "Stop
 
 ## Settings without a page in the panel
 
-They are changed in `config\vitrine.json`, or with `ImmichWindowsEdition.exe set path=value` while the host is running.
+They are changed in `config\settings.json`, or with `ImmichWindowsEdition.exe set path=value` while the host is running.
 
 | Setting | Default | Effect |
 |---|---:|---|
@@ -92,7 +114,7 @@ They are changed in `config\vitrine.json`, or with `ImmichWindowsEdition.exe set
 
 ## Icons
 
-`assets/immich-logo.svg` is the official logo, copied as is from `design/` in the sources of Immich. `assets/make-icons.mjs` makes the five `.ico` files of the program and the two images of the installer from it. Change a color or a badge in this script, never in an image.
+`assets/immich-logo.svg` is the official logo, copied as is from `design/` in the sources of Immich. `assets/make-icons.mjs` makes the five `.ico` files of the program and the three images of the installer from it. Change a color or a badge in this script, never in an image.
 
 ```powershell
 $env:PATH = 'C:\iwe\msys64\clang64\bin;' + $env:PATH
@@ -117,11 +139,18 @@ node tests\host\stop.mjs C:\iwe\build\stage-dev C:\iwe\test-stop
 | `alerts` | Drive nearly full: one alert per episode, copy waiting |
 | `daily` | Backup, copy and search start on their own, in this order, only once. Twelve minutes |
 | `update` | Healthy new version adopted, bad version refused, return to the previous one |
+| `startup` | Times of the first start and of the next ones, and the steps announced |
+| `former` | Data of 4.0.1.6 taken over under the new names, and the way back |
+| `reset` | Start over, with the photos set aside or erased |
+| `storage` | Library on another drive: sent, verified, cache kept small, drive unplugged, library taken over, and back |
+| `rescue` | This computer lost: a new installation takes over the storage, another one starts from the copy |
 | `opening` | Icon and panel opened together while an update is waiting, as right after the installer |
 | `paths` | Program and data under accented names |
 | `network` | Closed without an administrator or without a firewall rule |
 | `icon`, `language` | The icon and every entry of its menu; switching between French and English while running |
 | `ai`, `ai-crashes` | AI on demand, stopped when idle, recovery after a failure |
 | `remote` | A small folder on a real remote drive: times, space used by its cache, originals untouched |
+
+`record` is not a test: it records ten minutes of real activity, which the screenshots of the panel show.
 
 The first comment of each file gives its arguments.

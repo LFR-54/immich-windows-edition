@@ -224,7 +224,7 @@ mod tests {
   impl Bench {
     /// Version A in place, version B next to it, database with the content "A".
     fn new(name: &str) -> Self {
-      let root = std::env::temp_dir().join(format!("vitrine-maj-{name}-{}", std::process::id()));
+      let root = std::env::temp_dir().join(format!("iwe-maj-{name}-{}", std::process::id()));
       let _ = fs::remove_dir_all(&root);
       let layout = Layout { data: root.join("données"), root, version: "A".into() };
       for version in ["A", "B", "ancienne"] {

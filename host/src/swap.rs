@@ -218,7 +218,7 @@ mod tests {
 
   impl Bench {
     fn new(name: &str) -> Self {
-      let root = std::env::temp_dir().join(format!("vitrine-remplacement-{name}-{}", std::process::id()));
+      let root = std::env::temp_dir().join(format!("iwe-remplacement-{name}-{}", std::process::id()));
       let _ = fs::remove_dir_all(&root);
       let layout = Layout { root: root.clone(), data: root.join("données"), version: "4.0.1.1".into() };
       layout.create_dirs().unwrap();

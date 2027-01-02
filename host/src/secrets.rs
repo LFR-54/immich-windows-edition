@@ -119,7 +119,7 @@ mod tests {
 
   #[test]
   fn unreadable_secrets_count_as_missing_but_a_busy_file_does_not() {
-    let root = std::env::temp_dir().join(format!("vitrine-secrets-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("iwe-secrets-{}", std::process::id()));
     let layout = Layout { data: root.clone(), root: root.clone(), version: String::new() };
     fs::create_dir_all(layout.dir("config")).unwrap();
     let file = layout.secrets_file();

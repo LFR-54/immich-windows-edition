@@ -14,6 +14,7 @@ mod digest;
 mod drives;
 mod files;
 mod firewall;
+mod former;
 mod http;
 mod immich;
 mod job;
@@ -22,15 +23,18 @@ mod layout;
 mod logs;
 mod machine;
 mod ml;
+mod mover;
 mod panel;
 mod pipe;
 mod postgres;
 mod process;
 mod product;
+mod reset;
 mod secrets;
 mod settings;
 mod stack;
 mod status;
+mod store;
 mod swap;
 mod tray;
 mod update;
@@ -71,7 +75,11 @@ fn main() -> ExitCode {
   let result = layout.and_then(|layout| match command.as_deref() {
     None => icon(layout, args.iter().any(|arg| arg == "--background")),
     Some("serve") => serve(layout),
-    Some(copies::COMMAND) => copies::run(&layout, target, args.iter().any(|arg| arg == copies::COMPLETE)),
+    Some(copies::COMMAND) => {
+      let has = |name: &str| args.iter().any(|arg| arg == name);
+      copies::run(&layout, target, has(copies::COMPLETE), copies::Scope::asked(has))
+    }
+    Some(mover::COMMAND) => mover::run(&layout),
     Some(command) => cli::run(&layout, command, &args),
   });
   match result {

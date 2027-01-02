@@ -37,10 +37,20 @@ pub fn help() -> &'static str {
                           remet la base en place, ou les réglages, ou les deux ;
                           --replace : même si la base actuelle ne peut pas être sauvegardée
   copy [--stop]           copie les photos et les sauvegardes dans le dossier copy.folder
+  store <dossier> [--adopt]
+                          range la photothèque dans ce dossier, par exemple un cloud monté comme un lecteur ;
+                          --adopt : reprend celle qui s'y trouve déjà
+  store --off [--partial | --lost]
+                          ramène tous les fichiers sur ce PC ; --partial : même si certains sont introuvables ;
+                          --lost : sans eux, si le dossier est perdu
+  store --keep            annule le retour des fichiers
   export <nom> <fichier>  sauvegarde chiffrée, utilisable sur un autre ordinateur
   import <fichier>        phrase secrète lue dans la variable IWE_PASSPHRASE
   update <version>        passe à une version déjà installée, ou revient à la précédente ;
                           si elle ne marche pas, l'actuelle revient d'elle-même
+  reset --yes [--erase-photos] [--settings]
+                          réinitialise Immich après une sauvegarde : comptes, albums et conversions ;
+                          --erase-photos : et les photos envoyées à Immich ; --settings : et les réglages
   cleanup                 avant une désinstallation : retire ce que le programme a posé hors de ses dossiers
 
   Options : --root <dossier du programme>  --data <dossier des données>",
@@ -70,10 +80,20 @@ pub fn help() -> &'static str {
                           restores the database, or the settings, or both;
                           --replace: even if the current database cannot be backed up
   copy [--stop]           copies the photos and the backups to the folder copy.folder
+  store <folder> [--adopt]
+                          keeps the library in this folder, for example a cloud mounted as a drive;
+                          --adopt: takes over the one already there
+  store --off [--partial | --lost]
+                          brings all the files back to this computer; --partial: even if some cannot be found;
+                          --lost: without them, if the folder is lost
+  store --keep            cancels the return of the files
   export <name> <file>    encrypted backup, usable on another computer
   import <file>           passphrase read from the variable IWE_PASSPHRASE
   update <version>        switches to a version already installed, or back to the previous one;
                           if it does not work, the current one comes back by itself
+  reset --yes [--erase-photos] [--settings]
+                          starts Immich from scratch after a backup: accounts, albums and conversions;
+                          --erase-photos: and the photos sent to Immich; --settings: and the settings
   cleanup                 before uninstalling: removes what the program put outside its own folders
 
   Options: --root <program folder>  --data <data folder>",
@@ -168,6 +188,30 @@ pub fn run(layout: &Layout, command: &str, args: &[String]) -> io::Result<()> {
       let (files, size) = (&copy["files"], copy["bytes"].as_u64().unwrap_or(0) >> 20);
       println!("{}", say!("copie terminée : {files} fichiers, {size} Mo", "copy finished: {files} files, {size} MB"));
     }
+    "store" if has("--off") => drop(ask(json!({ "cmd": "store-off", "force": has("--lost"), "partial": has("--partial") }))?),
+    "store" if has("--keep") => drop(ask(json!({ "cmd": "store-keep" }))?),
+    "store" => {
+      let folder = plain.first().ok_or_else(|| io::Error::other(pick("attendu : un dossier", "expected: a folder")))?;
+      let answer = ask(json!({ "cmd": "store", "folder": std::path::absolute(folder)?, "adopt": has("--adopt") }))?;
+      if let Some(folder) = answer["occupied"].as_str() {
+        return Err(io::Error::other(say!(
+          "{folder} contient déjà une photothèque. Pour la reprendre : --adopt",
+          "{folder} already holds a library. To take it over: --adopt",
+        )));
+      }
+      println!("{}", answer["folder"].as_str().unwrap_or_default());
+    }
+    "reset" => {
+      if !has("--yes") {
+        return Err(io::Error::other(pick(
+          "Cette commande efface les comptes, les albums et les conversions. Pour confirmer : --yes",
+          "This command erases the accounts, the albums and the conversions. To confirm: --yes",
+        )));
+      }
+      let order = json!({ "cmd": "reset", "keepPhotos": !has("--erase-photos"), "settings": has("--settings") });
+      println!("{}", outcome(&ask, order)?);
+      wait(&ask, "running")?;
+    }
     "backups" => {
       let backups = ask(json!({ "cmd": "backups" }))?;
       println!("{}", backups["folder"].as_str().unwrap_or_default());
@@ -210,7 +254,7 @@ pub fn run(layout: &Layout, command: &str, args: &[String]) -> io::Result<()> {
       if autostart::registered() {
         autostart::set(false)?;
       }
-      alias::remove(layout)?;
+      alias::remove(&layout.instance())?;
       if let Err(error) = firewall::close(layout) {
         // With no program behind it, this rule opens nothing: keeping it does not prevent the uninstall.
         println!("{}", say!("règle du pare-feu conservée : {error}", "firewall rule kept: {error}"));
@@ -287,6 +331,19 @@ fn print_status(status: &Value) {
   }
   if let Some(reason) = status["paused"].as_str() {
     println!("{:<14}{reason} {}", pick("En pause", "Paused"), text("pausedUntil"));
+  }
+  let store = &status["store"];
+  if let Some(folder) = store["folder"].as_str() {
+    let (waiting, left) = (&store["waiting"], &store["left"]);
+    let cache = store["cacheBytes"].as_u64().unwrap_or(0) >> 20;
+    println!("{:<14}{folder}", pick("Stockage", "Storage"));
+    println!("{:<14}{}", "", say!(
+      "à envoyer : {waiting}, à ramener : {left}, cache : {cache} Mo",
+      "to send: {waiting}, to bring back: {left}, cache: {cache} MB",
+    ));
+    if let Some(error) = store["error"].as_str() {
+      println!("{:<14}{error}", "");
+    }
   }
   let machine = &status["machine"];
   let (free, total) = (&machine["freeMb"], &machine["totalMb"]);

@@ -121,7 +121,7 @@ mod tests {
 
   #[test]
   fn a_private_folder_does_not_inherit_the_rights_of_its_parent() {
-    let path = std::env::temp_dir().join(format!("vitrine-prive-{}", std::process::id()));
+    let path = std::env::temp_dir().join(format!("iwe-prive-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&path);
     create_private_dir(&path).unwrap();
     std::fs::write(path.join("secret"), "x").unwrap();

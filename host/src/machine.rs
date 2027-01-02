@@ -135,7 +135,7 @@ mod tests {
   #[test]
   fn the_room_left_on_a_disk_is_known_and_a_missing_disk_is_an_error() {
     assert!(free_space(&std::env::temp_dir()).unwrap() > 0);
-    assert!(free_space(Path::new(r"C:\vitrine-absent\here")).is_err());
+    assert!(free_space(Path::new(r"C:\iwe-absent\here")).is_err());
     let found = disks(&std::env::temp_dir());
     assert!(!found.is_empty() && found.iter().all(|disk| disk.name.ends_with(':') && disk.free_mb <= disk.total_mb), "{found:?}");
     assert_eq!(disks(Path::new(r"C:\ProgramData")).iter().filter(|disk| disk.name == "C:").count(), 1);

@@ -1,12 +1,13 @@
 //! Upkeep: backups, restores and updates.
 
+use super::storage::{call_back_notes, is_idle};
 use super::{IMPATIENCE, Order, PATIENCE, Shared, Stack, lock};
 use crate::backup::{self, Reason};
 use crate::language::pick;
 use crate::postgres::Postgres;
-use crate::settings::{Copy, Settings};
-use crate::status::Phase;
-use crate::{copies, files, logs, machine, update, valkey};
+use crate::settings::{Copy, Settings, Store};
+use crate::status::{Phase, Plan, Status};
+use crate::{copies, files, former, logs, machine, reset, store, update, valkey};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -18,9 +19,15 @@ const TRIAL: Duration = Duration::from_secs(1800);
 pub(super) const SETTLE: Duration = Duration::from_secs(600);
 /// Time left for the backup folder to answer, when the server is waiting for what comes next.
 const ANSWER: Duration = Duration::from_secs(60);
+/// A photo just sent may still be changing folders: a backup lets Immich finish, if that is quick.
+const CALM: Duration = Duration::from_secs(60);
+/// The daily backup can wait longer, in minutes.
+const LATE: i64 = 120;
+/// First version whose server looks for its files in the remote storage.
+const WITH_STORE: &str = "4.0.1.1";
 
 impl Stack {
-  // ----- Sauvegardes -----
+  // ----- Backups -----
 
   /// Asks for the date of the last backup. The folder may be on a drive that no longer answers: the icon and the
   /// server do not wait for it.
@@ -57,14 +64,22 @@ impl Stack {
     self.asked.is_some_and(|asked| asked.elapsed() < ANSWER)
   }
 
+  /// True if the backup of the day is still to be made. After a failure, the next try waits for the next day or for a request
+  /// from the user.
+  pub(super) fn owes_backup(&self, status: &Status) -> bool {
+    let settings = self.shared.settings().backup;
+    let due = |last: Option<&str>| backup::due(&logs::timestamp(), &settings.time, last);
+    settings.daily && due(status.backup.last.as_deref()) && due(self.last_attempt.as_deref())
+  }
+
   /// Starts the daily backup at its time.
   pub(super) fn plan_backup(&mut self) {
-    let settings = self.shared.settings().backup;
     let status = self.shared.status();
-    let ready = self.settled(&status) && !status.backup.running && !self.awaits_backups();
-    // After a failure, the next try waits for the next day or for a request from the user.
-    let due = |last: Option<&str>| backup::due(&logs::timestamp(), &settings.time, last);
-    if settings.daily && ready && due(status.backup.last.as_deref()) && due(self.last_attempt.as_deref()) {
+    if !self.settled(&status) || status.backup.running || self.awaits_backups() || !self.owes_backup(&status) {
+      return;
+    }
+    let time = self.shared.settings().backup.time;
+    if status.paused.is_some() || is_idle(&status) || backup::lateness(&logs::timestamp(), &time).is_none_or(|late| late >= LATE) {
       self.back_up(Reason::Daily);
     }
   }
@@ -89,6 +104,10 @@ impl Stack {
     let folder = backup::folder(&layout, &settings);
     let target = folder.clone();
     let work = move || {
+      let (end, busy) = (Instant::now() + CALM, |status: Status| status.paused.is_none() && !is_idle(&status));
+      while Instant::now() < end && busy(shared.status()) {
+        std::thread::sleep(Duration::from_secs(1));
+      }
       let alone = lock(&shared.backups);
       let result = Postgres::new(&layout, port, &secrets, &[&root])
         .and_then(|postgres| backup::create(&postgres, &folder, reason))
@@ -105,6 +124,7 @@ impl Stack {
     if let Some(running) = self.running.as_mut() {
       running.backing_up = false;
     }
+    self.copy_again |= self.copying.is_some();
     if folder != self.backed_to {
       // The folder changed during the backup: the next one will go to the new folder.
       self.shared.log.note(&say!("sauvegarde faite dans l'ancien dossier, {}", "backup made in the previous folder, {}", folder.display()));
@@ -126,7 +146,7 @@ impl Stack {
     });
   }
 
-  // ----- Restauration -----
+  // ----- Restore -----
 
   pub(super) fn restore(&mut self, name: &str, database: bool, settings: bool, replace: bool) {
     let shared = self.shared.clone();
@@ -137,7 +157,7 @@ impl Stack {
       ));
       return;
     };
-    shared.update(|status| status.blocked_restore = None);
+    shared.update(|status| (status.blocked_restore, status.blocked_settings) = (None, settings));
     let folder = backup::folder(&self.layout, &shared.settings());
     let failed = |error: io::Error| shared.tell(false, &say!(
       "Restauration impossible : {error}. Vos données sont inchangées.",
@@ -194,6 +214,14 @@ impl Stack {
     if backup::suitable(wanted.backup.folder.as_deref()).is_err() {
       wanted.backup.folder = None;
     }
+    // The photos are where they are: a backup made before or after the choice of a remote storage does not move them.
+    let current = self.shared.settings().store;
+    wanted.store.returning = false;
+    if current.folder.is_some() {
+      wanted.store = current;
+    } else if wanted.store.folder.as_ref().is_some_and(|folder| store::suitable(&self.layout, &wanted, folder).is_err()) {
+      wanted.store = Store::default();
+    }
     if copies::suitable(&self.layout, &wanted).is_err() {
       wanted.copy = Copy::default();
     }
@@ -205,10 +233,15 @@ impl Stack {
     self.stop(PATIENCE);
     let mut without_media = false;
     if database {
+      self.plan(Plan::Restore, "backup");
       let aside = self.protect_base(name, replace)?;
+      self.reach("restore");
       self.step(Phase::Starting, pick("restauration de la sauvegarde", "restoring the backup"));
       // Waiting jobs are erased first: one of them could delete a file that the backup knows.
-      let restored = valkey::forget(&self.layout).and_then(|()| self.with_base(|postgres| postgres.restore(&path.join(backup::DUMP))));
+      let restored = valkey::forget(&self.layout).and_then(|()| {
+        let (finder, log) = (self.finder(), &self.shared.log);
+        self.with_base(|postgres| postgres.restore(&path.join(backup::DUMP), &finder, &|text| log.note(text)))
+      });
       self.stop(PATIENCE);
       if let Err(error) = restored {
         aside.map_or(Ok(()), |aside| self.put_base_back(&aside))?;
@@ -224,6 +257,11 @@ impl Stack {
         Err(error) if database => unchanged = Some(error),
         Err(error) => return Err(error),
       }
+    }
+    if database && self.shared.settings().store.folder.is_some() {
+      // The photos are in the remote storage, and not in the old data folder.
+      without_media = false;
+      call_back_notes(&self.layout)?;
     }
     // Written last: the settings put back may have changed the language.
     let mut text = String::from(pick("La sauvegarde a été remise en place.", "The backup has been restored."));
@@ -258,7 +296,7 @@ impl Stack {
     }
     backup::check_space(&self.layout.data, 2 << 30)?;
     self.stop(IMPATIENCE);
-    let aside = format!("db.illisible-{}", logs::timestamp().replace([':', ' '], "-"));
+    let aside = unreadable_name();
     self.shared.log.note(&say!(
       "base actuelle non sauvegardée ({error}), gardée dans {aside}",
       "current database not backed up ({error}), kept in {aside}",
@@ -308,6 +346,76 @@ impl Stack {
     self.with_base(|postgres| backup::create(postgres, &folder, Reason::Safety)).map(drop)
   }
 
+  // ----- Reset -----
+
+  /// Erases what Immich made, after a last backup. A database that cannot be backed up is kept next to the new one.
+  pub(super) fn reset(&mut self, keep_photos: bool, settings: bool) {
+    let shared = self.shared.clone();
+    let failed = |error: &dyn std::fmt::Display| shared.tell(false, &say!(
+      "Réinitialisation impossible : {error}. Rien n'a changé.",
+      "Reset failed: {error}. Nothing has changed.",
+    ));
+    if self.trial.is_some() {
+      return failed(&pick("une nouvelle version est à l'essai", "a new version is being tried"));
+    }
+    let Ok(alone) = shared.backups.try_lock() else {
+      return failed(&pick("une autre opération sur les sauvegardes est en cours", "another backup operation is in progress"));
+    };
+    let store = shared.settings().store;
+    if store.folder.is_some() && let Err(error) = store::check(&store) {
+      return failed(&error);
+    }
+    self.stop(PATIENCE);
+    self.plan(Plan::Reset, "backup");
+    self.step(Phase::Starting, pick("sauvegarde de la base actuelle", "backing up the current database"));
+    let result = self.save_or_keep_base().and_then(|()| reset::begin(&self.layout, keep_photos, settings));
+    self.stop(PATIENCE);
+    drop(alone);
+    if let Err(error) = result {
+      failed(&error);
+    }
+    // The start goes to the end of what was begun.
+    self.start();
+  }
+
+  fn save_or_keep_base(&mut self) -> io::Result<()> {
+    if !self.layout.dir("db").exists() {
+      return Ok(());
+    }
+    let Err(error) = self.open_base().and_then(|()| self.safety_copy()) else { return Ok(()) };
+    if self.cancelled() {
+      return Err(io::Error::other(pick("opération interrompue", "operation interrupted")));
+    }
+    self.stop(IMPATIENCE);
+    let aside = unreadable_name();
+    self.shared.log.note(&say!(
+      "base actuelle non sauvegardée ({error}), gardée dans {aside}",
+      "current database not backed up ({error}), kept in {aside}",
+    ));
+    files::rename(&self.layout.dir("db"), &self.layout.dir(&aside))
+  }
+
+  /// Before any start: a reset begun must be finished, otherwise the new library would mix with the old one.
+  pub(super) fn finish_reset(&mut self) -> io::Result<()> {
+    if !reset::pending(&self.layout) {
+      return Ok(());
+    }
+    self.shared.update(|status| {
+      status.plan(Plan::Reset);
+      status.reach("reset");
+    });
+    self.step(Phase::Starting, pick("réinitialisation", "resetting"));
+    let kept = reset::finish(&self.layout)?;
+    self.shared.adopt(Settings::load(&self.layout)?);
+    self.follow_folders();
+    self.shared.update(|status| {
+      status.plan(Plan::Start);
+      status.begin("checks");
+    });
+    self.shared.tell(true, &kept.unwrap_or_default().tell());
+    Ok(())
+  }
+
   // ----- Update -----
 
   /// Tries a version on the data, out of reach of visitors. `confirm_update` or `cancel_update` concludes.
@@ -322,6 +430,10 @@ impl Stack {
       _ if shared.status().phase == Phase::Maintenance => Some(pick(
         "une maintenance d'Immich est en cours, terminez-la d'abord",
         "an Immich maintenance is in progress, finish it first",
+      ).into()),
+      _ if shared.settings().store.folder.is_some() && newer(WITH_STORE, version) => Some(pick(
+        "elle ne connaît pas le stockage distant, faites d'abord revenir ses fichiers sur ce PC",
+        "it does not know the remote storage, bring its files back to this computer first",
       ).into()),
       Err(_) => Some(pick(
         "une opération sur les sauvegardes est en cours, attendez qu'elle finisse",
@@ -361,6 +473,7 @@ impl Stack {
   fn try_update(&mut self, version: &str) -> io::Result<()> {
     self.stop(PATIENCE);
     if self.layout.dir("db").exists() {
+      self.plan(Plan::Update, "backup");
       self.step(Phase::Starting, pick(
         "changement de version, sauvegarde de la base",
         "changing version, backing up the database",
@@ -368,6 +481,7 @@ impl Stack {
       self.open_base()?;
       self.safety_copy()?;
       self.stop(PATIENCE);
+      self.reach("copy");
       self.step(Phase::Starting, pick(
         "changement de version, copie de la base",
         "changing version, copying the database",
@@ -430,6 +544,11 @@ impl Stack {
   }
 }
 
+/// Name given to a database that could not be backed up.
+fn unreadable_name() -> String {
+  format!("db.illisible-{}", logs::timestamp().replace([':', ' '], "-"))
+}
+
 /// Removes the old backups, keeping `name`, and reports those that turn out to be damaged. An error if `name` is one of
 /// them: it has just been made, and cannot pass for a success.
 fn rotate(shared: &Shared, folder: &Path, keep: usize, name: &str) -> io::Result<()> {
@@ -453,17 +572,16 @@ fn mark_media(media: &Path) -> io::Result<bool> {
     let mark = media.join(name).join(".immich");
     if !mark.exists() {
       fs::create_dir_all(media.join(name))?;
-      fs::write(mark, "vitrine")?;
+      fs::write(mark, crate::product::ID)?;
       missing = true;
     }
   }
   Ok(missing)
 }
 
-/// Compares two versions such as `4.0.1.6` number by number. The first five were written `4.0.1-5`.
+/// Compares two versions such as `4.0.1.2` number by number.
 pub(super) fn newer(version: &str, than: &str) -> bool {
-  let numbers = |text: &str| text.split(['.', '-']).map(|part| part.parse().unwrap_or(0)).collect::<Vec<u32>>();
-  numbers(version) > numbers(than)
+  former::rank(version) > former::rank(than)
 }
 
 #[cfg(test)]
@@ -472,9 +590,13 @@ mod tests {
 
   #[test]
   fn versions_are_compared_by_number() {
-    for (version, than) in [("4.0.10.1", "4.0.9.3"), ("4.0.1.6", "4.0.1-5"), ("4.0.1.10", "4.0.1.9"), ("4.1.0.1", "4.0.9.9"), ("4.0.2.1", "4.0.1.14")] {
+    for (version, than) in [("4.0.10.1", "4.0.9.3"), ("4.0.1.10", "4.0.1.9"), ("4.1.0.1", "4.0.9.9"), ("4.0.2.1", "4.0.1.14")] {
       assert!(newer(version, than) && !newer(than, version), "{version} {than}");
     }
-    assert!(!newer("4.0.1.6", "4.0.1.6") && !newer("4.0.1.6", "4.0.1-6"));
+    // The count started again once, when the program took its present name.
+    let order = ["4.0.1-1", "4.0.1-5", "4.0.1.6", "4.0.1.1", "4.0.1.2", "4.0.1.7", "4.0.2.1"];
+    for (index, version) in order.iter().enumerate() {
+      assert!(!newer(version, version) && order[..index].iter().all(|than| newer(version, than) && !newer(than, version)), "{version}");
+    }
   }
 }

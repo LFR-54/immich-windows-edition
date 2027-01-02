@@ -230,7 +230,7 @@ mod tests {
     for useful in [
       "couldn't fetch token: invalid_grant: maybe token expired? - try refreshing",
       "code: 'ERR_HTTP_HEADERS_SENT', state: 'running'",
-      r#"password authentication failed for user "vitrine""#,
+      r#"password authentication failed for user "immich""#,
       "le code 3221225477 de ffmpeg",
     ] {
       assert_eq!(redact(useful), useful);
@@ -258,7 +258,7 @@ mod tests {
 
   #[test]
   fn a_log_turns_over_and_its_end_can_be_read() {
-    let folder = std::env::temp_dir().join(format!("vitrine-logs-{}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("iwe-logs-{}", std::process::id()));
     fs::create_dir_all(&folder).unwrap();
     let log = Log::new(&folder, "essai");
     let line = "x".repeat(1 << 16);

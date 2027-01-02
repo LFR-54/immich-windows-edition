@@ -5,11 +5,11 @@
 use crate::access::private_dir;
 use crate::crypto::{Decrypt, Encrypt, digest};
 use crate::language::pick;
-use crate::layout::Layout;
+use crate::layout::{Layout, SETTINGS};
 use crate::machine::free_space;
 use crate::postgres::Postgres;
 use crate::settings::{Settings, minutes};
-use crate::{drives, files, json, logs};
+use crate::{drives, files, former, json, logs};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::fs::{self, File};
@@ -26,7 +26,7 @@ const PARTIAL: &str = ".partiel-";
 const ABANDONED: Duration = Duration::from_secs(48 * 3600);
 const FORMAT: u32 = 1;
 /// Files of `config` copied as they are. The internal passwords are not among them: they are made again.
-const CONFIG: &[&str] = &["vitrine.json", IMMICH_CONFIG];
+const CONFIG: &[&str] = &[SETTINGS, IMMICH_CONFIG];
 /// Immich settings fixed by hand, if there are any.
 const IMMICH_CONFIG: &str = "immich.json";
 /// Backups kept before each update or restore.
@@ -234,7 +234,7 @@ pub fn erase(path: &Path) -> io::Result<()> {
   if files::is_link(path) || files::is_link(&config) {
     return Err(files::a_link());
   }
-  let content: Vec<PathBuf> = [path.join(DUMP)].into_iter().chain(CONFIG.iter().map(|name| config.join(name))).collect();
+  let content: Vec<PathBuf> = [path.join(DUMP)].into_iter().chain(known_config().map(|name| config.join(name))).collect();
   let manifest = [MANIFEST_DRAFT, MANIFEST].map(|name| path.join(name));
   if let Some(file) = content.iter().chain(&manifest).find(|file| files::is_read_only(file)) {
     return Err(files::read_only(file));
@@ -349,7 +349,11 @@ pub fn examine(folder: &Path, name: &str, beat: &mut dyn FnMut()) -> io::Result<
 
 /// Settings of a backup, if they are usable.
 pub fn settings(path: &Path) -> io::Result<Settings> {
-  let settings: Settings = json::load(&path.join("config/vitrine.json"))?.unwrap_or_default();
+  let config = path.join("config");
+  let settings: Settings = match json::load(&config.join(SETTINGS))? {
+    Some(settings) => settings,
+    None => json::load(&config.join(former::SETTINGS))?.unwrap_or_default(),
+  };
   settings.check().map_err(io::Error::other)?;
   Ok(settings)
 }
@@ -381,6 +385,11 @@ pub fn due(now: &str, time: &str, last: Option<&str>) -> bool {
   let expected = now - (now - i64::from(time)).rem_euclid(1440);
   // Dated in the future, the last one was made with a wrong clock: it does not count.
   last.and_then(logs::minutes).is_none_or(|last| last < expected || last > now + 1440)
+}
+
+/// Minutes since the last time the daily backup should have been made.
+pub fn lateness(now: &str, time: &str) -> Option<i64> {
+  Some((logs::minutes(now)? - i64::from(minutes(time)?)).rem_euclid(1440))
 }
 
 /// The chosen folder may be on a drive that no longer answers. Nothing essential must wait for it forever.
@@ -417,15 +426,20 @@ pub fn check_space(folder: &Path, needed: u64) -> io::Result<()> {
   Ok(())
 }
 
+/// Files of `config` that a backup may hold, whatever its age.
+fn known_config() -> impl Iterator<Item = &'static str> {
+  CONFIG.iter().copied().chain([former::SETTINGS])
+}
+
 fn check_name(name: &str) -> io::Result<()> {
-  let config = name.strip_prefix("config/").is_some_and(|name| CONFIG.contains(&name));
+  let config = name.strip_prefix("config/").is_some_and(|name| known_config().any(|known| known == name));
   if config || name == DUMP || name == MANIFEST {
     return Ok(());
   }
   Err(io::Error::other(say!("fichier inattendu dans la sauvegarde : {name}", "unexpected file in the backup: {name}")))
 }
 
-// ----- Export transportable -----
+// ----- Portable export -----
 
 /// Writes the backup to a single file encrypted with a passphrase, which can be used on another computer.
 pub fn export(folder: &Path, name: &str, target: &Path, passphrase: &str) -> io::Result<()> {
@@ -523,32 +537,16 @@ fn next(input: &mut impl Read) -> io::Result<Option<(String, u64)>> {
 #[cfg(test)]
 mod tests {
   use super::*;
+  use crate::files::tests::Folder;
   use std::os::windows::fs::OpenOptionsExt;
-
-  struct Folder(PathBuf);
-
-  impl Folder {
-    fn new(name: &str) -> Self {
-      let path = std::env::temp_dir().join(format!("vitrine-{name}-{}", std::process::id()));
-      let _ = fs::remove_dir_all(&path);
-      fs::create_dir_all(&path).unwrap();
-      Self(path)
-    }
-  }
-
-  impl Drop for Folder {
-    fn drop(&mut self) {
-      let _ = fs::remove_dir_all(&self.0);
-    }
-  }
 
   fn sample(folder: &Path, reason: Reason, day: u32) -> String {
     let name = format!("2026-01-{day:02}_033000_{}", reason.suffix());
     let path = folder.join(&name);
     fs::create_dir_all(path.join("config")).unwrap();
     fs::write(path.join(DUMP), format!("base {day}")).unwrap();
-    fs::write(path.join("config/vitrine.json"), r#"{"web":{"port":9000}}"#).unwrap();
-    let files = [DUMP, "config/vitrine.json"].map(str::to_owned).to_vec();
+    fs::write(path.join("config/settings.json"), r#"{"web":{"port":9000}}"#).unwrap();
+    let files = [DUMP, "config/settings.json"].map(str::to_owned).to_vec();
     seal(&path, files, reason, "4.0.1.1").unwrap();
     let mut manifest: Manifest = json::load(&path.join(MANIFEST)).unwrap().unwrap();
     manifest.created = format!("2026-01-{day:02} 03:30:00");
@@ -607,7 +605,7 @@ mod tests {
     let folder = Folder::new("erasing");
     let names: Vec<String> = (1..=2).map(|day| sample(&folder.0, Reason::Daily, day)).collect();
     let old = folder.0.join(&names[0]);
-    for held in [DUMP, "config/vitrine.json"] {
+    for held in [DUMP, "config/settings.json"] {
       let reader = fs::OpenOptions::new().read(true).share_mode(1).open(old.join(held)).unwrap();
       assert!(rotate(&folder.0, 1, |_| false).is_empty());
       assert!(old.join(MANIFEST).exists() && read(&folder.0).unwrap().1.is_empty(), "{held}");
@@ -697,9 +695,9 @@ mod tests {
     files::tests::link(&folder.0.join(&names[1]).join("config"), &other.0.join("config"));
     assert_eq!(list(&folder.0).len(), 2);
     rotate(&folder.0, 1, |_| false);
-    assert!(moved.join(DUMP).exists() && moved.join(MANIFEST).exists() && other.0.join("config/vitrine.json").exists());
+    assert!(moved.join(DUMP).exists() && moved.join(MANIFEST).exists() && other.0.join("config/settings.json").exists());
     assert!(delete(&folder.0, &names[0]).is_err() && delete(&folder.0, &names[1]).is_err());
-    assert!(moved.join(DUMP).exists() && other.0.join("config/vitrine.json").exists());
+    assert!(moved.join(DUMP).exists() && other.0.join("config/settings.json").exists());
   }
 
   #[test]
@@ -783,7 +781,7 @@ mod tests {
     assert_eq!(Settings::load(&layout).unwrap().web.port, 9000);
 
     // Taken before any setting, it has none: the original ones come back.
-    fs::remove_file(path.join("config/vitrine.json")).unwrap();
+    fs::remove_file(path.join("config/settings.json")).unwrap();
     restore_settings(&layout, &path, &settings(&path).unwrap()).unwrap();
     assert_eq!(Settings::load(&layout).unwrap().web.port, Settings::default().web.port);
   }
@@ -829,7 +827,7 @@ mod tests {
     assert_eq!(manifest.version, "4.0.1.1");
     assert_eq!(fs::read_to_string(path.join(DUMP)).unwrap(), "base 1");
     assert_eq!(settings(&path).unwrap().web.port, 9000);
-    for foreign in ["config/secrets.json", "config/../vitrine.json", "vitrine.json", "../base.dump"] {
+    for foreign in ["config/secrets.json", "config/../settings.json", "settings.json", "../base.dump"] {
       assert!(check_name(foreign).is_err(), "{foreign}");
     }
   }
@@ -845,6 +843,7 @@ mod tests {
     assert!(!due("2026-01-05 01:10:00", "2026-01-05 01:00:00"));
     assert!(due("2026-01-05 03:30:00", "2026-01-05 01:00:00"));
     assert!(super::due("2026-01-05 01:00:00", "03:30", None));
+    assert_eq!((lateness("2026-01-05 05:40:00", "03:30"), lateness("2026-01-05 03:29:00", "03:30")), (Some(130), Some(1439)));
     // The clock was a year ahead, then was set right.
     assert!(due("2026-01-05 01:00:00", "2027-01-04 03:31:00"));
     assert!(!due("2026-01-05 01:00:00", "2026-01-05 01:40:00"));

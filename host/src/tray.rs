@@ -82,7 +82,7 @@ pub fn run(shared: Arc<Shared>) -> windows::core::Result<()> {
     let class = WNDCLASSW {
       lpfnWndProc: Some(procedure),
       hInstance: instance.into(),
-      lpszClassName: w!("VitrineTray"),
+      lpszClassName: w!("ImmichWindowsEditionTray"),
       ..Default::default()
     };
     RegisterClassW(&class);

@@ -1,11 +1,11 @@
 //! Immich processes: environment variables, commands and events (contract described in server/README.md).
 
 use crate::layout::{Layout, slashed};
-use crate::postgres::{DATABASE, ROLE};
+use crate::postgres::{self, DATABASE};
 use crate::process::{Environment, environment};
 use crate::secrets::Secrets;
 use crate::settings::Settings;
-use crate::{alias, drives, firewall};
+use crate::{alias, drives, firewall, former};
 use serde::Deserialize;
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -16,9 +16,9 @@ pub const EXIT_RESTART: u32 = 7;
 pub const EXIT_MAINTENANCE: u32 = 75;
 
 /// Start of the output lines that carry an event.
-pub const EVENT_MARK: &str = "@vitrine ";
-/// Archive of our sources, placed next to the website. The second name is that of versions up to 4.0.1.3.
-const SOURCES: [&str; 2] = ["immich-windows-edition-sources.zip", "vitrine-sources.zip"];
+pub const EVENT_MARK: &str = "@iwe ";
+/// Archive of our sources, placed next to the website. The second name is that of the first versions.
+const SOURCES: [&str; 2] = ["immich-windows-edition-sources.zip", former::SOURCES];
 
 #[derive(Debug, Deserialize, PartialEq)]
 #[serde(tag = "event", rename_all = "lowercase")]
@@ -67,7 +67,7 @@ pub enum Event {
 }
 
 pub fn parse_event(line: &str) -> Option<Event> {
-  serde_json::from_str(line.strip_prefix(EVENT_MARK)?).ok()
+  serde_json::from_str(line.strip_prefix(EVENT_MARK).or_else(|| line.strip_prefix(former::EVENT_MARK))?).ok()
 }
 
 pub fn args(role: &str) -> Vec<OsString> {
@@ -85,8 +85,8 @@ pub struct Door {
 
 /// `ml`: our relay does hold the AI port; otherwise Immich would hand its previews to an unknown program.
 pub fn env(layout: &Layout, settings: &Settings, secrets: &Secrets, role: &str, door: Door, ml: bool) -> Environment {
-  let (postgres, ffmpeg) = (layout.part("postgres"), layout.part("ffmpeg"));
-  let postgres = alias::plain(layout, &postgres, "postgres").unwrap_or(postgres).join("bin");
+  let (binaries, ffmpeg) = (layout.part("postgres"), layout.part("ffmpeg"));
+  let binaries = alias::plain(layout, &binaries, "postgres").unwrap_or(binaries).join("bin");
   let folders: [PathBuf; 2] = [layout.part("node"), ffmpeg.clone()];
   let mut env = environment(&layout.dir("tmp"), &folders);
   let api = role == "api";
@@ -108,7 +108,7 @@ pub fn env(layout: &Layout, settings: &Settings, secrets: &Secrets, role: &str, 
     ("IMMICH_MEDIA_LOCATION", slashed(&layout.dir("media"))),
     ("IMMICH_MACHINE_LEARNING_URL", format!("http://127.0.0.1:{}", settings.ports.ml)),
     ("DB_PORT", settings.ports.postgres.to_string()),
-    ("DB_USERNAME", ROLE.into()),
+    ("DB_USERNAME", postgres::role(&layout.version).into()),
     ("DB_PASSWORD", secrets.database.clone()),
     ("DB_DATABASE_NAME", DATABASE.into()),
     // An idle connection holds about 24 MB on the PostgreSQL side.
@@ -118,15 +118,21 @@ pub fn env(layout: &Layout, settings: &Settings, secrets: &Secrets, role: &str, 
     ("VIPS_CONCURRENCY", "2".into()),
     ("FFMPEG_PATH", slashed(&ffmpeg.join("ffmpeg.exe"))),
     ("FFPROBE_PATH", slashed(&ffmpeg.join("ffprobe.exe"))),
-    ("PG_BIN", slashed(&postgres)),
-    ("VITRINE_ML", u8::from(ml).to_string()),
+    ("PG_BIN", slashed(&binaries)),
+    ("IWE_ML", u8::from(ml).to_string()),
     // The server cuts any connection that comes from elsewhere than these networks or this computer.
-    ("VITRINE_NEAR", firewall::near()),
-    ("VITRINE_PUBLIC_URL", settings.web.public_url.trim_end_matches('/').into()),
+    ("IWE_NEAR", firewall::near()),
+    ("IWE_PUBLIC_URL", settings.web.public_url.trim_end_matches('/').into()),
     // Anywhere but on these drives, the server reads as little as it can and never changes or erases an original.
-    ("VITRINE_LOCAL_DRIVES", drives::local()),
+    ("IWE_LOCAL_DRIVES", drives::local()),
   ] {
     env.insert(name.into(), value.into());
+  }
+  // Half of the space at which Immich pauses: beyond, a photo is refused rather than stopping the database.
+  env.insert("IWE_RESERVE_MB".into(), (settings.limits.min_disk_mb / 2).to_string().into());
+  if let Some(folder) = &settings.store.folder {
+    env.insert("IWE_STORE".into(), slashed(folder).into());
+    env.insert("IWE_STORE_ID".into(), (&settings.store.id).into());
   }
   // Optional, for those who prefer to fix Immich's configuration in a file.
   let fixed = layout.dir("config").join("immich.json");
@@ -139,6 +145,9 @@ pub fn env(layout: &Layout, settings: &Settings, secrets: &Secrets, role: &str, 
   if let Some(sources) = SOURCES.into_iter().find(|name| served.join(name).exists()) {
     env.insert("IMMICH_THIRD_PARTY_SOURCE_URL".into(), format!("/{sources}").into());
   }
+  if former::spoken_by(&layout.version) {
+    former::translate(&mut env);
+  }
   env
 }
 
@@ -148,28 +157,29 @@ mod tests {
 
   #[test]
   fn events_are_told_apart_from_log_lines() {
-    let ready = r#"@vitrine {"event":"ready","role":"api","port":2283,"maintenance":true}"#;
+    let ready = r#"@iwe {"event":"ready","role":"api","port":2283,"maintenance":true}"#;
     assert_eq!(parse_event(ready), Some(Event::Ready { maintenance: true }));
-    assert_eq!(parse_event(r#"@vitrine {"event":"ready"}"#), Some(Event::Ready { maintenance: false }));
-    assert_eq!(parse_event(r#"@vitrine {"event":"opening","role":"api"}"#), Some(Event::Opening));
-    assert_eq!(parse_event(r#"@vitrine {"event":"suspend","pid":12}"#), Some(Event::Suspend { pid: 12 }));
-    let migration = r#"@vitrine {"event":"migration","role":"api","active":true}"#;
+    assert_eq!(parse_event(r#"@iwe {"event":"ready"}"#), Some(Event::Ready { maintenance: false }));
+    assert_eq!(parse_event(r#"@iwe {"event":"opening","role":"api"}"#), Some(Event::Opening));
+    assert_eq!(parse_event(r#"@iwe {"event":"suspend","pid":12}"#), Some(Event::Suspend { pid: 12 }));
+    let migration = r#"@iwe {"event":"migration","role":"api","active":true}"#;
     assert_eq!(parse_event(migration), Some(Event::Migration { active: true }));
-    assert_eq!(parse_event(r#"@vitrine {"event":"nouveau","x":1}"#), Some(Event::Unknown));
-    assert_eq!(parse_event(r#"@vitrine {"event":"playback","active":true,"sessions":1}"#), Some(Event::Playback { active: true }));
-    assert_eq!(parse_event(r#"@vitrine {"event":"requeued","count":3}"#), Some(Event::Requeued { error: None }));
+    assert_eq!(parse_event(r#"@iwe {"event":"nouveau","x":1}"#), Some(Event::Unknown));
+    assert_eq!(parse_event(r#"@iwe {"event":"playback","active":true,"sessions":1}"#), Some(Event::Playback { active: true }));
+    assert_eq!(parse_event(r#"@iwe {"event":"requeued","count":3}"#), Some(Event::Requeued { error: None }));
     let changed = Event::Password { email: Some("a@b.fr".into()), login: true, error: None };
-    assert_eq!(parse_event(r#"@vitrine {"event":"password","role":"api","email":"a@b.fr","login":true}"#), Some(changed));
+    assert_eq!(parse_event(r#"@iwe {"event":"password","role":"api","email":"a@b.fr","login":true}"#), Some(changed));
     let refused = Event::Password { email: None, login: false, error: Some("no-admin".into()) };
-    assert_eq!(parse_event(r#"@vitrine {"event":"password","role":"api","error":"no-admin"}"#), Some(refused));
-    let Some(Event::Queues { counts }) = parse_event(r#"@vitrine {"event":"queues","active":2,"waiting":5}"#) else {
+    assert_eq!(parse_event(r#"@iwe {"event":"password","role":"api","error":"no-admin"}"#), Some(refused));
+    let Some(Event::Queues { counts }) = parse_event(r#"@iwe {"event":"queues","active":2,"waiting":5}"#) else {
       panic!("event not recognized")
     };
     assert_eq!((counts["active"].as_u64(), counts["waiting"].as_u64()), (Some(2), Some(5)));
     let url = Some("http://127.0.0.1:2283/maintenance?token=abc".to_owned());
-    let line = r#"@vitrine {"event":"maintenance","active":true,"url":"http://127.0.0.1:2283/maintenance?token=abc"}"#;
+    let line = r#"@iwe {"event":"maintenance","active":true,"url":"http://127.0.0.1:2283/maintenance?token=abc"}"#;
     assert_eq!(parse_event(line), Some(Event::Maintenance { url }));
     assert_eq!(parse_event(r#"[Nest] LOG {"event":"ready"}"#), None);
-    assert_eq!(parse_event("@vitrine abîmé"), None);
+    assert_eq!(parse_event("@iwe abîmé"), None);
+    assert_eq!(parse_event(r#"@vitrine {"event":"opening","role":"api"}"#), Some(Event::Opening));
   }
 }
