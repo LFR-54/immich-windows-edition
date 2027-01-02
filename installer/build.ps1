@@ -21,6 +21,7 @@ $ErrorActionPreference = 'Stop'
 if (!$Lock) { $Lock = Join-Path $PSScriptRoot 'versions.json' }
 [Diagnostics.Process]::GetCurrentProcess().PriorityClass = 'BelowNormal'
 $Version = (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'release.txt') -Raw).Trim()
+if ($Version -eq '4.0.1.6') { throw 'This number was published before 4.0.1.1: use 4.0.1.7.' }
 $ReleaseBuild = !$Freeze -and !$StageOnly -and !$TrialBuild
 if ($ReleaseBuild -and !$SourceCommit) {
     $SourceCommit = (& $Git -C $PSScriptRoot rev-parse --verify HEAD)

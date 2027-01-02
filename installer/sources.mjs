@@ -46,7 +46,7 @@ for (const entry of list) {
   const [, oid, path] = match;
   const name = basename(path);
   const guide = path.startsWith('docs/guide/') && guideFiles.has(path.slice('docs/guide/'.length));
-  const logo = /^installer\/images\/(?:large|small)\.png$/.test(path);
+  const logo = /^installer\/images\/(?:dark|light|logo)\.png$/.test(path);
   const top = path === 'SOURCES.md' || path === 'LICENSE';
   if (!guide && !logo && !top && (!paths.some(part => path.startsWith(part + '/')) || !allow.has(extname(path)) || name.startsWith('.') ||
       /^PLAN\.md$/i.test(name) || /(^|\/)(?:docs|obj|bin|target|node_modules|\.git)\//i.test(path))) {

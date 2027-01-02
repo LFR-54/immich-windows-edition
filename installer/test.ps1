@@ -5,8 +5,8 @@ param(
   [Parameter(Mandatory)][string]$Photo,
   [string]$Compiler = 'C:\iwe\tools\inno',
   [string]$Python = 'C:\iwe\astra\embed\python.exe',
-  # Program already delivered, from which the update will start. Without it, the three versions have the same content.
-  [string]$Previous,
+  # Program already delivered, from which the update will start.
+  [Parameter(Mandatory)][string]$Previous,
   [switch]$Reuse,
   [switch]$SkipCaptures
 )
@@ -34,24 +34,29 @@ foreach ($Entry in $Hashes.PSObject.Properties) {
 }
 & $Node "$PSScriptRoot\test-paths.mjs" $Work "$Bundle\ImmichWindowsEdition.exe"
 if ($LASTEXITCODE) { throw 'Path checks failed.' }
+$Delivered = (Get-ChildItem -LiteralPath "$Previous\versions" -Directory).Name
+$Next = $Release -replace '\d+$', ([int]$Release.Split('.')[-1] + 1)
+$Older = '4.0.1-1'
 if (!$Reuse) {
   # The delivered version installs with its own installer, taken from the sources that come with it.
-  if ($Previous) {
-    $Archive = Get-ChildItem -LiteralPath "$Previous\licences" -Filter '*-sources.zip'
-    Expand-Archive -LiteralPath $Archive.FullName -DestinationPath "$Work\precedent"
-  }
+  $Archive = Get-ChildItem -LiteralPath "$Previous\licences" -Filter '*-sources.zip'
+  Expand-Archive -LiteralPath $Archive.FullName -DestinationPath "$Work\precedent"
+  # The one that must be refused copies nothing: it only needs what the wizard runs.
+  $Small = "$Work\small"
+  foreach ($Folder in "$Small\licences", "$Small\versions\$Older\node") { [IO.Directory]::CreateDirectory($Folder) | Out-Null }
+  Copy-Item -LiteralPath $Node -Destination "$Small\versions\$Older\node"
+  Copy-Item -LiteralPath "$Bundle\licences\AGPL-3.0.txt" -Destination "$Small\licences"
+  Copy-Item -LiteralPath "$Bundle\ImmichWindowsEdition.exe" -Destination $Small
+  $Script = "$PSScriptRoot\setup.iss"
+  $Former = (Get-ChildItem -LiteralPath "$Work\precedent\installer" -Filter '*.iss').FullName
   # Together: each one only compresses on one core.
-  $Compilations = foreach ($Number in 1,2,3) {
-    $From, $Source, $Script, $Name = $Bundle, $Release, "$PSScriptRoot\setup.iss", "4.0.1.$Number"
-    if ($Number -eq 1 -and $Previous) {
-      $From, $Source = $Previous, (Get-ChildItem -LiteralPath "$Previous\versions" -Directory).Name
-      $Script = (Get-ChildItem -LiteralPath "$Work\precedent\installer" -Filter '*.iss').FullName
-      # Its number keeps its spelling: 4.0.1-5 and before, 4.0.1.6 and after.
-      if ($Source -match '-\d+$') { $Name = '4.0.1-1' }
-    }
-    $Settings = @('/Q', '/DTrialBuild', "/DSourceRelease=$Source", "/DRelease=$Name", "/DBundle=$From", "/DOutput=$Work")
-    if ($Number -eq 3) { $Settings += '/DBrokenBuild' }
-    $Line = ($Settings + $Script | ForEach-Object { '"' + $_ + '"' }) -join ' '
+  $Compilations = foreach ($Build in
+    @($Former, "/DBundle=$Previous", "/DSourceRelease=$Delivered", "/DRelease=$Delivered"),
+    @($Script, "/DBundle=$Bundle", "/DSourceRelease=$Release", "/DRelease=$Release"),
+    @($Script, "/DBundle=$Bundle", "/DSourceRelease=$Release", "/DRelease=$Next", '/DBrokenBuild'),
+    @($Script, "/DBundle=$Small", "/DSourceRelease=$Older", "/DRelease=$Older", '/DDraft')) {
+    $Settings = @('/Q', '/DTrialBuild', "/DOutput=$Work") + $Build[1..9]
+    $Line = ($Settings + $Build[0] | ForEach-Object { '"' + $_ + '"' }) -join ' '
     $Compilation = Start-Process "$Compiler\ISCC.exe" -ArgumentList $Line -WindowStyle Hidden -PassThru
     # Without this read, PowerShell 5.1 does not return the exit code.
     $null = $Compilation.Handle
@@ -60,14 +65,15 @@ if (!$Reuse) {
   $Compilations | ForEach-Object { $_.WaitForExit() }
   if ($Compilations | Where-Object ExitCode) { throw 'ISCC failed' }
 }
-& $Node "$PSScriptRoot\test-setup.mjs" $Work $Photo $Python $Bundle ([Environment]::GetFolderPath('Desktop'))
+& $Node "$PSScriptRoot\test-setup.mjs" $Work $Photo $Python $Bundle ([Environment]::GetFolderPath('Desktop')) $Delivered $Release $Next $Older
 if ($LASTEXITCODE) { throw 'Installation test failed.' }
 
 if (!$SkipCaptures) {
-  foreach ($Mode in 'light','dark') {
+  foreach ($Mode in 'light','dark','english') {
     $Out = Join-Path $Work "assistant-$Mode"
     [IO.Directory]::CreateDirectory($Out) | Out-Null
-    $Settings = @('/Q', '/NC', '/DTrialBuild', '/DCapture', "/DStyle=$Mode", "/DBundle=$Bundle", "/DOutput=$Out")
+    $Style = if ($Mode -eq 'english') { 'light' } else { $Mode }
+    $Settings = @('/Q', '/NC', '/DTrialBuild', '/DCapture', "/DStyle=$Style", "/DBundle=$Bundle", "/DOutput=$Out")
     & "$Compiler\ISCC.exe" @Settings "$PSScriptRoot\setup.iss"
     if ($LASTEXITCODE) { throw "ISCC $Mode failed" }
     & $Python -I -B "$PSScriptRoot\wizard.py" $Mode "$Out\Immich-Windows-Edition-Essai-$Release-x64.exe" $Work "$Work\Data $Mode"

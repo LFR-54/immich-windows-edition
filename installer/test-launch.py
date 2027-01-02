@@ -7,7 +7,7 @@ import re
 import sys
 
 instance, executable = sys.argv[1:]
-if not re.fullmatch(r"vitrine-[0-9a-f]{16}", instance):
+if not re.fullmatch(r"(immich-windows-edition|vitrine)-[0-9a-f]{16}", instance):
     raise ValueError("Invalid trial instance")
 kernel = c.WinDLL("kernel32", use_last_error=True)
 

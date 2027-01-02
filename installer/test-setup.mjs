@@ -1,70 +1,71 @@
+// Installs, updates, repairs and uninstalls the trial version, under the eyes of Windows. Started by test.ps1.
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { checkGuide } from './guide.mjs';
 import { Bench, NAME, PROGRAM, until } from '../tests/host/bench.mjs';
 
-const [folder, photo, python, bundle, desktop] = process.argv.slice(2);
+const [folder, photo, python, bundle, desktop, previous, current, broken, refused] = process.argv.slice(2);
 const work = resolve(folder);
-const app = join(work, 'Essai été', 'Programme');
-const data = join(work, 'Essai été', 'Photothèque');
-const state = () => JSON.parse(readFileSync(join(app, 'install.json'), 'utf8'));
+const home = join(work, 'Essai été');
+/** Up to 4.0.1.6, the program was called "Vitrine": Windows knew it by another key, in folders of that name. */
+const IDENTITIES = {
+  former: { key: 'Vitrine.Essai.15477944', app: join(home, 'Programmes', 'Vitrine'), data: join(home, 'Données', 'Vitrine') },
+  present: { key: `${NAME} Essai`, app: join(home, 'Programmes', NAME), data: join(home, 'Données', NAME) },
+};
+const present = IDENTITIES.present;
+const start = /-|^4\.0\.1\.6$/.test(previous) ? IDENTITIES.former : present;
 const temp = join(work, 'temp');
 const aliases = join(work, 'aliases');
 for (const path of [temp, aliases]) mkdirSync(path, { recursive: true });
-const env = { ...process.env, TEMP: temp, TMP: temp, ProgramData: aliases, VITRINE_TRIAL_APP: app };
+const env = { ...process.env, TEMP: temp, TMP: temp, ProgramData: aliases, IWE_TRIAL_APP: present.app, VITRINE_TRIAL_APP: start.app };
+const options = { windowsHide: true, env, timeout: 420000, encoding: 'utf8' };
 const registry = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\';
-const trial = registry + 'Uninstall\\Vitrine.Essai.15477944_is1';
 const approved = registry + 'Explorer\\StartupApproved\\Run';
-const programs = join(process.env.APPDATA, 'Microsoft/Windows/Start Menu/Programs');
-const NEW = { name: NAME + ' Essai', file: PROGRAM }, OLD = { name: 'Vitrine Essai', file: 'Vitrine.exe' };
-const shortcut = { menu: ({ name }) => join(programs, name + '.lnk'), desktop: ({ name }) => join(desktop, name + '.lnk') };
+const product = `${NAME} Essai`;
+const shortcut = {
+  menu: join(process.env.APPDATA, 'Microsoft/Windows/Start Menu/Programs', product + '.lnk'),
+  desktop: join(desktop, product + '.lnk'),
+};
 const LOOK = `[Console]::OutputEncoding = [Text.Encoding]::UTF8
 $shell = New-Object -ComObject WScript.Shell
 $target = { param($file) if (Test-Path -LiteralPath $file) { $shell.CreateShortcut($file).TargetPath } else { $null } }
 $run = Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run'
 @{ startup = $run.($env:LOOK_NAME); menu = & $target $env:LOOK_MENU; desktop = & $target $env:LOOK_DESKTOP } | ConvertTo-Json`;
-/** Traces of one of the two names, as Windows will follow them: program, startup, menu and desktop shortcuts. */
-function traces(product) {
-  const look = { LOOK_NAME: product.name, LOOK_MENU: shortcut.menu(product), LOOK_DESKTOP: shortcut.desktop(product) };
-  const seen = JSON.parse(execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', LOOK],
-    { ...options, env: { ...process.env, ...look } }));
-  const program = join(app, product.file);
-  return { ...seen, program: existsSync(program) ? program : null };
-}
-const absent = { program: null, startup: null, menu: null, desktop: null };
-function complete({ file }) {
-  const program = join(app, file);
-  return { program, startup: `"${program}" --background`, menu: program, desktop: program };
-}
-const options = { windowsHide: true, env, timeout: 420000, encoding: 'utf8' };
+/** What Windows will follow: startup, menu and desktop shortcuts. */
+const traces = () => JSON.parse(execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', LOOK],
+  { ...options, env: { ...process.env, LOOK_NAME: product, LOOK_MENU: shortcut.menu, LOOK_DESKTOP: shortcut.desktop } }));
 function reg(key, value) {
   const res = spawnSync('reg.exe',['query',key,...(value ? ['/v',value] : [])],options);
   if (res.error || ![0,1].includes(res.status)) throw res.error ?? Error('reg.exe');
   return res.status === 0;
 }
+const registered = ({ key }) => reg(`${registry}Uninstall\\${key}_is1`);
 function clean() {
-  assert(!reg(trial));
-  for (const each of [NEW, OLD]) {
-    assert.deepEqual(traces(each), absent, each.name);
-    assert(!reg(approved, each.name));
-  }
+  for (const identity of Object.values(IDENTITIES)) assert(!registered(identity), identity.key);
+  assert.deepEqual(traces(), { startup: null, menu: null, desktop: null });
+  assert(!reg(approved, product));
 }
 clean();
-assert(!existsSync(app) && !existsSync(data));
-const h = await Bench.create(app, data, { startup: { startServer: true }, limits: { cpuPercent: 25, playbackPercent: 25 } });
-/**
- * The three trial installers, by their exact name: a real one would go after the user's installation. A version
- * already delivered keeps the name it had, and the way its number is written: 4.0.1-1 instead of 4.0.1.1.
- */
-const trials = readdirSync(work).filter(name => name.endsWith('-x64.exe')).map(name => {
-  const [, product, version] = /^(Vitrine Essai|Immich-Windows-Edition-Essai)-(4\.0\.1[.-][123])-x64\.exe$/.exec(name) ?? assert.fail(name);
-  return { version, file: join(work, name), identity: product === OLD.name ? OLD : NEW };
-}).sort((a, b) => a.version.at(-1) - b.version.at(-1));
-assert.deepEqual(trials.map(({ version }) => version.at(-1)), ['1', '2', '3']);
-const identity = n => trials[n - 1].identity, installer = n => trials[n - 1].file, release = n => trials[n - 1].version;
+assert(!existsSync(home));
+
+const settings = { startup: { startServer: true }, limits: { cpuPercent: 25, playbackPercent: 25 } };
+/** Library of the previous version, with its settings under the name of that time. */
+async function library(data) {
+  const bench = await Bench.create(start.app, data, settings);
+  if (start === present) return bench;
+  const file = join(data, 'config', 'settings.json');
+  writeFileSync(join(data, 'config', 'vitrine.json'), readFileSync(file));
+  unlinkSync(file);
+  return Object.assign(new Bench(start.app, data, 'vitrine'), { port: bench.port });
+}
+/** The same library, once in the folder `data` and run by the present version. */
+const taken = (bench, data = present.data) => Object.assign(new Bench(present.app, data), { port: bench.port, token: bench.token });
+const installer = version => join(work, `Immich-Windows-Edition-Essai-${version}-x64.exe`);
+for (const version of [previous, current, broken, refused]) assert(existsSync(installer(version)), version);
+
 let sequence = 0;
 function checkLaunch(log) {
   const text = readFileSync(log, 'utf8');
@@ -72,30 +73,36 @@ function checkLaunch(log) {
   assert(committed !== -1 && text.search(/launcher started/i) > committed,
     'The launcher must be started after the manifest is published.');
 }
-function install(n, ...tasks) {
-  const result = spawnSync(installer(n), ['/LANG=fr','/SP-','/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',...tasks,
-    '/DIR='+app,'/DATA='+data,'/LOG='+join(work,'install-'+(++sequence)+'.log')],options);
-  console.log('install', n, result.status);
+function run(version, ...args) {
+  const log = join(work, `install-${++sequence}.log`);
+  const began = Date.now();
+  const result = spawnSync(installer(version), ['/LANG=fr','/SP-','/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',...args,'/LOG='+log],options);
   if (result.error) throw result.error;
-  assert.equal(result.status,0);
-  checkLaunch(join(work,'install-'+sequence+'.log'));
+  console.log('install', version, 'code', result.status, `${Math.round((Date.now() - began) / 1000)} s`);
+  return { status: result.status, log };
+}
+function install(version, ...args) {
+  const { status, log } = run(version, ...args);
+  assert.equal(status, 0);
+  checkLaunch(log);
 }
 const BOTH = '/TASKS=startup,desktopicon', REFUSED = '030000000000000000000000';
+const into = ({ app, data }) => ['/DIR='+app, '/DATA='+data];
 /** Like Task Manager: the registration stays, Windows no longer follows it. */
-const refuseStartup = ({ name }) =>
-  execFileSync('reg.exe', ['add', approved, '/v', name, '/t', 'REG_BINARY', '/d', REFUSED, '/f'], options);
-const isRefused = ({ name }) => spawnSync('reg.exe', ['query', approved, '/v', name], options).stdout.includes(REFUSED);
-function panelInstall(n, mode) {
-  execFileSync(python, ['-I', '-B', join(import.meta.dirname, 'wizard.py'), mode, installer(n), work, data],
+const refuseStartup = () =>
+  execFileSync('reg.exe', ['add', approved, '/v', product, '/t', 'REG_BINARY', '/d', REFUSED, '/f'], options);
+function panelInstall(version, mode) {
+  execFileSync(python, ['-I', '-B', join(import.meta.dirname, 'wizard.py'), mode, installer(version), work, present.data],
     { ...options, stdio: 'inherit', timeout: 570000 });
   if (mode !== 'refusal') checkLaunch(join(work, 'captures', mode, 'wizard.log'));
-  console.log(mode, n, 'language, options and folders taken over');
 }
-async function check(n, expected = {}) {
+const state = app => JSON.parse(readFileSync(join(app, 'install.json'), 'utf8'));
+/** The server of `version` answers, and Windows finds the program of `identity` where it is. */
+async function check(bench, version, identity = present, expected = {}) {
   let phase;
   const started = Date.now();
   const ok = await until(async () => {
-    const status = await h.status().catch(() => undefined);
+    const status = await bench.status().catch(() => undefined);
     if (!status) return false;
     if (phase !== status.phase) {
       phase = status.phase;
@@ -103,25 +110,32 @@ async function check(n, expected = {}) {
     }
     if (phase === 'failed') throw Error('Host failed: ' + status.message);
     try {
-      const current = state();
-      return current.current === release(n) && !current.pending && !current.trial && status.phase === 'running'
-        && (await h.api('GET','/server/ping')).res === 'pong';
+      const now = state(identity.app);
+      return now.current === version && !now.pending && !now.trial && status.phase === 'running'
+        && (await bench.api('GET','/server/ping')).res === 'pong';
     } catch { return false; }
   }, 600, 450);
   assert(ok, 'version or ping');
-  console.log('HTTP OK', state().current);
-  execFileSync(python, ['-I', '-B', join(import.meta.dirname, 'test-launch.py'), h.instance, join(app, identity(n).file)],
+  const program = join(identity.app, PROGRAM);
+  execFileSync(python, ['-I', '-B', join(import.meta.dirname, 'test-launch.py'), bench.instance, program],
     { ...options, stdio: 'inherit', timeout: 15000 });
-  assert(reg(trial));
-  const current = identity(n), other = current === NEW ? OLD : NEW;
-  assert.deepEqual(traces(current), { ...complete(current), ...expected }, current.name);
-  assert.deepEqual(traces(other), absent, other.name);
-  console.log('program, startup and shortcuts only under the name', current.name, Object.keys(expected).map(name => 'without ' + name).join(', '));
+  assert.equal(state(identity.app).data, bench.data);
+  for (const each of Object.values(IDENTITIES)) assert.equal(registered(each), each === identity, each.key);
+  assert.deepEqual(traces(), { startup: `"${program}" --background`, menu: program, desktop: program, ...expected });
+  console.log('HTTP, registration, startup and shortcuts OK', version, Object.keys(expected).map(name => 'without ' + name).join(', '));
 }
-/** Digest of each file of the panel and the guide. */
+/** The photo of the account, its preview and its original. */
+async function intact(bench, id) {
+  assert.equal((await bench.api('GET','/assets/'+id)).id, id);
+  assert(await until(() => bench.thumbnail(id), 60), 'preview');
+  const answer = await fetch(`http://127.0.0.1:${bench.port}/api/assets/${id}/original`, { headers: { authorization: `Bearer ${bench.token}` } });
+  assert.deepEqual(Buffer.from(await answer.arrayBuffer()), readFileSync(photo));
+  console.log('account, photo, preview and original OK');
+}
+/** Digest of each file of the panel, the guide and the licenses. */
 function contents(root) {
   const files = {};
-  for (const part of ['panel', 'guide']) {
+  for (const part of ['panel', 'guide', 'licences']) {
     for (const entry of readdirSync(join(root, part), { recursive: true, withFileTypes: true })) {
       if (!entry.isFile()) continue;
       const file = join(entry.parentPath, entry.name);
@@ -131,105 +145,120 @@ function contents(root) {
   return files;
 }
 /** Puts an extra file in each folder: the next installation must leave exactly those of the assembled program. */
-function replacedFiles() {
+function replacedFiles(app) {
   const before = contents(app);
-  writeFileSync(join(app, 'panel', 'obsolete-test.dll'), 'test', { flag: 'wx' });
-  writeFileSync(join(app, 'guide', 'old-page-test.html'), 'test', { flag: 'wx' });
+  for (const part of ['panel', 'guide', 'licences']) writeFileSync(join(app, part, 'obsolete-test.txt'), 'test', { flag: 'wx' });
   return () => {
     const expected = contents(bundle);
     checkGuide(Object.keys(expected).filter(name => name.startsWith('guide')).map(name => name.slice(6).replaceAll('\\', '/')));
-    assert.deepEqual(contents(app), expected);
+    assert.deepEqual(contents(present.app), expected);
     const changed = Object.keys(expected).filter(name => expected[name] !== before[name]).length;
     console.log('replacement checked', Object.keys(expected).length, 'matching files, of which', changed, 'new or changed');
   };
 }
-async function uninstall(remove) {
-  const file = join(app,'setup',readdirSync(join(app,'setup')).find(f => /^unins\d+\.exe$/i.test(f)));
+const uninstaller = app => readdirSync(join(app, 'setup')).filter(name => /^unins\d+\.exe$/i.test(name)).map(name => join(app, 'setup', name));
+async function uninstall(bench, { app }, remove = false) {
+  const [file, ...others] = uninstaller(app);
+  assert.deepEqual(others, [], 'a single uninstaller');
   if (remove) {
-    execFileSync(python,['-I','-B',join(import.meta.dirname,'wizard.py'),'remove',file,work,data],
+    execFileSync(python,['-I','-B',join(import.meta.dirname,'wizard.py'),'remove',file,work,bench.data],
       { ...options, stdio: 'inherit' });
   } else {
-    execFileSync(file, ['/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/LOG='+join(work,'uninstall.log')],options);
+    execFileSync(file, ['/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/LOG='+join(work,`uninstall-${++sequence}.log`)],options);
   }
   assert(await until(() => !existsSync(app), 90, 300), 'program left behind');
-  assert.equal(existsSync(data),!remove);
-  assert(!await h.status().catch(() => undefined));
+  assert.equal(existsSync(bench.data),!remove);
+  assert(!await bench.status().catch(() => undefined));
   clean();
   // Windows may also create its own Microsoft/Windows/Caches under the redirected ProgramData.
   assert.deepEqual(readdirSync(aliases).filter(name => name !== 'Microsoft'), []);
   console.log('uninstall, kept data', !remove);
 }
+const names = path => readdirSync(path).sort();
+
 try {
-  install(1, BOTH);
-  await check(1);
-  assert(await until(async()=> (await h.status()).queues?.ready===true, 240, 450), 'worker');
-  await h.admin();
-  const id = await h.upload(photo);
-  assert(await until(() => h.thumbnail(id), 60));
-  console.log('account + photo OK');
-  const verifyReplacement = replacedFiles();
-  panelInstall(2, 'update');
-  await check(2);
-  verifyReplacement();
-  assert.equal((await h.api('GET','/assets/'+id)).id,id);
-  panelInstall(1, 'refusal');
-  await check(2);
-  install(3);
-  await check(2);
-  assert.equal((await h.api('GET','/assets/'+id)).id,id);
-  console.log('rollback + photo OK');
-  // A repair puts back neither the shortcut the user deleted nor the startup they turned off.
-  const verifyRepair = replacedFiles();
-  unlinkSync(shortcut.desktop(NEW));
-  refuseStartup(NEW);
-  install(2);
-  await check(2, { desktop: null });
-  assert(isRefused(NEW));
-  verifyRepair();
-  await uninstall(false);
-  // Startup turned off and shortcut deleted under the old name: an update does not put them back, whether it is
-  // silent or done page by page while keeping the boxes as the wizard offers them. And if the old program
-  // has disappeared, the rest follows all the same.
-  for (const { silent, lost } of [{ silent: true }, { silent: true, lost: true }, { silent: false }]) {
-    const from = identity(1);
-    install(1, BOTH);
-    await check(1);
-    unlinkSync(shortcut.desktop(from));
-    if (lost) {
-      execFileSync(join(app, from.file), ['quit', '--data', data], options);
-      assert(await until(() => { try { unlinkSync(join(app, from.file)); return true; } catch { return false; } }, 20, 300));
-    } else refuseStartup(from);
-    if (silent) install(2);
-    else panelInstall(2, 'interactive');
-    // Under the same name, a silent update does not touch the registration: it is Windows that does not follow it.
-    await check(2, { ...((lost || (silent && from === NEW)) ? {} : { startup: null }), desktop: null });
-    console.log(silent ? 'silent' : 'page by page', lost ? 'without the old program' : 'startup turned off', 'OK');
-    assert.equal((await h.api('GET','/assets/'+id)).id,id);
-    await uninstall(false);
+  // The previous version, as the user has it: an account, a photo.
+  const old = await library(start.data);
+  install(previous, BOTH, ...into(start));
+  await check(old, previous, start);
+  assert(await until(async()=> (await old.status()).queues?.ready===true, 240, 450), 'worker');
+  await old.admin();
+  const id = await old.upload(photo);
+  await intact(old, id);
+  await old.idle();
+
+  const verifyReplacement = replacedFiles(start.app);
+  if (start !== present) {
+    // A file open in the folder to rename: nothing is lost, and the next attempt succeeds.
+    const held = openSync(join(start.app, 'guide', 'obsolete-test.txt'), 'r');
+    assert.notEqual(run(current).status, 0);
+    closeSync(held);
+    await check(old, previous, start);
+    console.log('folder held elsewhere: installation left as it was, and started again');
   }
-  // Checked at installation, the startup really is on, even after an old refusal. And a file of the user with the name
-  // of the old program stays theirs, even after a repair.
-  refuseStartup(NEW);
-  const foreign = join(app, OLD.file);
-  mkdirSync(app);
-  writeFileSync(foreign, 'mine', { flag: 'wx' });
-  install(2, BOTH);
-  assert(!reg(approved, NEW.name));
-  install(2);
-  assert.equal(readFileSync(foreign, 'utf8'), 'mine');
-  unlinkSync(foreign);
-  await check(2);
-  console.log('foreign file kept');
-  await uninstall(true);
+  // As the panel does it.
+  panelInstall(current, 'update');
+  const bench = taken(old);
+  await check(bench, current);
+  verifyReplacement();
+  await intact(bench, id);
+  if (start !== present) {
+    assert.deepEqual(names(join(home, 'Programmes')), [NAME]);
+    assert.deepEqual(names(join(home, 'Données')), [NAME]);
+    const left = readdirSync(home, { recursive: true }).filter(name => /vitrine/i.test(name) && !/\\logs\\/.test(name) && !name.includes(`\\versions\\${previous}\\`));
+    assert.deepEqual(left, [], 'old name left');
+    console.log('folders renamed, old registration removed');
+  }
+
+  panelInstall(refused, 'refusal');
+  await check(bench, current);
+  install(broken);
+  await check(bench, current);
+  await intact(bench, id);
+  console.log('rollback OK');
+
+  // A repair puts back neither the shortcut the user deleted nor the startup they turned off, even without the program.
+  const verifyRepair = replacedFiles(present.app);
+  unlinkSync(shortcut.desktop);
+  refuseStartup();
+  execFileSync(join(present.app, PROGRAM), ['quit', '--data', bench.data], options);
+  assert(await until(() => { try { unlinkSync(join(present.app, PROGRAM)); return true; } catch { return false; } }, 20, 300));
+  install(current);
+  await check(bench, current, present, { desktop: null, startup: null });
+  assert(!reg(approved, product));
+  verifyRepair();
+  // Page by page, the boxes start from there too. The application takes the language chosen in the first window.
+  panelInstall(current, 'interactive');
+  await check(bench, current, present, { desktop: null, startup: null });
+  assert.equal(JSON.parse(readFileSync(join(bench.data, 'config', 'settings.json'), 'utf8')).language, 'fr');
+  await uninstall(bench, present);
+
+  // A library kept by the uninstaller of the previous version, then taken by a new installation. Chosen at installation,
+  // the startup really is on, even after an old refusal.
+  const second = { ...start, data: join(home, 'Autre', start === present ? NAME : 'Vitrine') };
+  const kept = await library(second.data);
+  install(previous, BOTH, ...into(second));
+  await check(kept, previous, start);
+  await kept.admin();
+  const other = await kept.upload(photo);
+  await intact(kept, other);
+  await kept.idle();
+  await uninstall(kept, start);
+  refuseStartup();
+  install(current, BOTH, '/DIR='+present.app, '/DATA='+kept.data);
+  const again = taken(kept, join(home, 'Autre', NAME));
+  await check(again, current);
+  assert(!reg(approved, product));
+  await intact(again, other);
+  await uninstall(again, present, true);
   console.log('INSTALLATION OK');
 } finally {
-  for (const { name } of [NEW, OLD]) if (reg(approved, name)) spawnSync('reg.exe', ['delete', approved, '/v', name, '/f'], options);
-  const left = [NEW, OLD].map(({ file }) => join(app, file)).find(file => existsSync(file));
-  if (left) {
-    spawnSync(left,['quit','--data',data],options);
-    const setup = join(app, 'setup');
-    const unins = existsSync(setup) && readdirSync(setup).find(f => /^unins\d+\.exe$/i.test(f));
-    if (unins) spawnSync(join(setup,unins),['/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART'],options);
+  if (reg(approved, product)) spawnSync('reg.exe', ['delete', approved, '/v', product, '/f'], options);
+  for (const { app } of Object.values(IDENTITIES)) {
+    if (!existsSync(join(app, 'install.json'))) continue;
+    spawnSync(join(app, PROGRAM),['quit','--data',state(app).data],options);
+    if (!existsSync(join(app, 'setup'))) continue;
+    for (const file of uninstaller(app)) spawnSync(file,['/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART'],options);
   }
   clean();
 }

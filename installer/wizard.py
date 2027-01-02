@@ -5,9 +5,13 @@ from pathlib import Path
 import os, struct, subprocess, sys, time, uuid, zlib
 
 mode, filename, work, data = sys.argv[1:5]
+# For the pictures only: the program folder they show.
+program = sys.argv[5] if len(sys.argv) > 5 else None
 folder = Path(work).resolve()
 filename = Path(filename).resolve()
-assert mode in ('remove','light','dark','update','refusal','interactive')
+assert mode in ('remove','light','dark','english','update','refusal','interactive')
+# The first window asks for the language, which only /LANG answers in advance.
+language = 'English' if mode == 'english' else 'Français'
 assert folder in filename.parents and folder in Path(data).resolve().parents
 if mode == 'remove':
     assert filename.name.startswith('unins') and filename.parent.name == 'setup'
@@ -32,13 +36,15 @@ desk = checked(fn(user,'CreateDesktopW',H,S,P,P,D,D,P)(desktop,None,None,0,0x1ff
 checked(fn(user,'SetThreadDesktop',B,H)(desk))
 capture = folder / 'captures' / mode
 capture.mkdir(parents=True,exist_ok=True)
-args = [str(filename), '/SP-', '/LANG=fr','/NORESTART','/LOG='+str(capture/'wizard.log')]
+args = [str(filename), '/SP-', '/NORESTART', '/LOG='+str(capture/'wizard.log')]
+if mode in ('update', 'refusal'):
+    args.insert(1, '/SILENT')
+elif mode in ('light', 'dark', 'english'):
+    target = Path(program or folder / ('Assistant '+mode) / 'Programme').resolve()
+    assert folder in target.parents
+    args.extend(['/DIR='+str(target), '/DATA='+data])
 if mode in ('update', 'refusal', 'interactive'):
-    assert os.environ['VITRINE_TRIAL_APP'] == str(folder / 'Essai été' / 'Programme')
-    args = [str(filename), '/SP-', '/NORESTART', '/LOG='+str(capture/'wizard.log')]
-    if mode != 'interactive': args.insert(1, '/SILENT')
-elif mode != 'remove':
-    args.extend(['/DIR='+str(folder / ('Assistant '+mode) / 'Programme'), '/DATA='+data])
+    assert Path(os.environ['IWE_TRIAL_APP']).is_relative_to(folder)
 si = Startup()
 si.size = c.sizeof(si)
 si.desktop = desktop
@@ -52,6 +58,8 @@ visible = fn(user,'IsWindowVisible',B,H)
 enabled = fn(user,'IsWindowEnabled',B,H)
 post = fn(user,'PostMessageW',B,H,I,c.c_size_t,c.c_size_t)
 wait = fn(kernel,'WaitForSingleObject',D,H,D)
+owner = fn(user,'GetWindowThreadProcessId',D,H,P)
+opened = fn(kernel,'OpenProcess',H,D,B,D)
 def windows(parent=None):
     out=[]
     @callback
@@ -105,6 +113,18 @@ deadline=time.monotonic()+540
 try:
     while True:
         if wait(pi.process,150) != 258:
+            # Another language: the wizard opens again, in a process of its own.
+            if mode == 'english' and 'again' not in seen:
+                pid = D()
+                for h in windows():
+                    if classname(h) == 'TWizardForm': owner(h, c.byref(pid))
+                if pid.value:
+                    close(pi.process)
+                    pi.process = checked(opened(0x100400, False, pid.value))
+                    seen.add('again')
+                    print('wizard opened again in the other language', flush=True)
+                if time.monotonic()>deadline:raise TimeoutError('second wizard')
+                continue
             # Inno's first process exits before _unins.tmp displays its final dialog.
             if mode != 'remove' or 'finished' in clicked or 'delete' not in clicked:
                 break
@@ -126,9 +146,7 @@ try:
                     snap(h, 'message')
                     print(mode, 'message', ascii(low)[:300], flush=True)
                     post(ok, 245, 0, 0)
-                    # An installer from before 4.0.1.6 cannot read this number: it refuses too, without saying why.
-                    reason = 'impossible de vérifier' if '-4.0.1-' in filename.name else 'plus récente'
-                    assert mode == 'refusal' and reason in low, low
+                    assert mode == 'refusal' and 'plus récente' in low, low
                     seen.add('refused')
                 continue
             if mode=='remove':
@@ -137,8 +155,8 @@ try:
                     ok=next((x for x,t in buttons if t.lower()=='ok'),None)
                     if ok:
                         pid = D()
-                        checked(fn(user, 'GetWindowThreadProcessId', D, H, P)(h, c.byref(pid)))
-                        helper = checked(fn(kernel, 'OpenProcess', H, D, B, D)(0x100000, False, pid.value))
+                        checked(owner(h, c.byref(pid)))
+                        helper = checked(opened(0x100000, False, pid.value))
                         try:
                             snap(h, 'finished')
                             checked(post(ok, 245, 0, 0))
@@ -149,7 +167,7 @@ try:
                         finally:
                             close(helper)
                         continue
-                key='delete' if 'irréversible' in low or 'cannot be undone' in low else 'data' if 'sauvegardes locales' in low or 'local backups' in low else 'confirm'
+                key='delete' if 'irréversible' in low or 'cannot be undone' in low else 'data' if 'supprimer aussi le dossier des données' in low or 'also delete the data folder' in low else 'confirm'
                 if key=='delete':assert data.lower() in low and 'data' in clicked
                 if key not in clicked:
                     yes=next((x for x,t in buttons if t.lower() in ('oui','yes')),None)
@@ -159,10 +177,19 @@ try:
                         clicked.add(key)
                         post(yes,245,0,0)
                 continue
+            if cls == 'TSetupForm':
+                if 'language' not in clicked:
+                    time.sleep(.3)
+                    snap(h, '1-language')
+                    seen.add('1-language')
+                    clicked.add('language')
+                    print('language', language, flush=True)
+                    checked(post(next(x for x,t in buttons if t == language), 245, 0, 0))
+                continue
             if cls!='TWizardForm':continue
             log = capture/'wizard.log'
             tail=b''
-            if log.exists() and '4-installation' not in seen:
+            if log.exists() and '3-installation' not in seen:
                 with log.open('rb') as stream:
                     stream.seek(max(0,log.stat().st_size-2048))
                     tail=stream.read(2048)
@@ -171,23 +198,18 @@ try:
                 post(h,16,0,0)
                 wait(pi.process,10000)
                 raise RuntimeError('PrepareToInstall failed')
-            if 'accepte' in low or 'agreement' in low: key='1-license'
-            elif 'photothèque' in low or 'dossier des données' in low: key='2-folders'
-            elif any(classname(t).lower().endswith('checklistbox') for t in children):key='3-options'
-            elif any(t.lower() in ('terminer','finish') for _,t in buttons):key='5-finish'
-            elif any('progressbar' in classname(t).lower() for t in children):key='4-installation'
+            if any(t.lower() in ('terminer','finish') for _,t in buttons):key='4-finish'
+            elif any('progressbar' in classname(t).lower() for t in children):key='3-installation'
+            elif 'dossier des données' in low or 'data folder' in low:key='2-options'
             else: key='other'
             if key not in seen:
                 time.sleep(.28)
                 snap(h,key)
                 print(key,cls,ascii([t for _,t in buttons])[:140],flush=True)
                 seen.add(key)
-            if key=='1-license':
-                accept=next((x for x,t in buttons if 'accepte' in t.lower() and 'pas' not in t.lower()),None)
-                if accept:post(accept,245,0,0)
             if key in clicked:continue
             for button,t in buttons:
-                if enabled(button) and t.strip(' >').lower() in ('suivant','installer','terminer','next','install','finish'):
+                if enabled(button) and t.lower() in ('installer','mettre à jour','réparer','terminer','install','update','repair','finish'):
                     clicked.add(key)
                     post(button,245,0,0)
                     time.sleep(.4)
@@ -199,10 +221,10 @@ try:
     else:
         assert rc.value==0,rc.value
     if mode in ('update','refusal','interactive'):
-        assert b'Trial language=fr tasks=' in (capture/'wizard.log').read_bytes()
+        assert b'Trial language=fr ' in (capture/'wizard.log').read_bytes()
     if mode=='remove':assert {'data','delete','finished'}<=clicked, clicked
-    elif mode in ('light','dark','interactive'):
-        assert all(any(x.startswith(str(i)) for x in seen) for i in range(1,6)),seen
+    elif mode not in ('update','refusal'):
+        assert all(any(x.startswith(str(i)) for x in seen) for i in range(1,5)),seen
 finally:
     close(pi.process)
     fn(user,'CloseDesktop',B,H)(desk)
