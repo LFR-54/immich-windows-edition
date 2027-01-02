@@ -23,6 +23,10 @@
     <controls:InfoBar x:Name="UpdateBar" Visibility="Collapsed">
       <Button Tag="{x:Static local:Section.Updates}" Content="{local:Say 'Mises à jour', 'Updates'}" Click="Visit" />
     </controls:InfoBar>
+    <controls:InfoBar x:Name="StoreBar" Tone="Warning" Visibility="Collapsed"
+                      Text="{local:Say 'Stockage distant absent. Les nouvelles photos attendent sur ce PC.', 'Remote storage missing. New photos wait on this computer.'}">
+      <Button Tag="{x:Static local:Section.Options}" Content="{local:Say 'Réglages', 'Settings'}" Click="Visit" />
+    </controls:InfoBar>
     <controls:InfoBar x:Name="BackupBar" Tone="Warning" Visibility="Collapsed">
       <Button Tag="{x:Static local:Section.Backups}" Content="{local:Say 'Sauvegardes', 'Backups'}" Click="Visit" />
     </controls:InfoBar>
@@ -34,6 +38,10 @@
           <ColumnDefinition Width="Auto" />
           <ColumnDefinition />
         </Grid.ColumnDefinitions>
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto" />
+          <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
         <Image Width="112" Height="112" Margin="0,0,24,0" VerticalAlignment="Center" Source="{StaticResource Logo}" />
         <StackPanel Grid.Column="1" VerticalAlignment="Center">
           <DockPanel>
@@ -41,7 +49,6 @@
             <TextBlock x:Name="State" Style="{StaticResource Heading}" FontSize="28" AutomationProperties.LiveSetting="Polite" />
           </DockPanel>
           <TextBlock x:Name="Detail" Margin="0,4,0,0" Style="{StaticResource Quiet}" />
-          <ProgressBar x:Name="Progress" Margin="0,16,0,0" IsIndeterminate="True" Visibility="Collapsed" />
           <WrapPanel Margin="0,8,0,0">
             <Button x:Name="OpenButton" Margin="0,8,8,0" Style="{StaticResource LargePrimary}"
                     Content="{local:Say 'Ouvrir Immich', 'Open Immich'}" Click="OpenImmich" />
@@ -52,6 +59,8 @@
                     Content="{local:Say 'Journaux', 'Logs'}" Click="Visit" />
           </WrapPanel>
         </StackPanel>
+        <!-- During a start, a stop or a longer operation, and afterwards as long as Immich is not running. -->
+        <controls:Steps x:Name="Progress" Grid.Row="1" Grid.ColumnSpan="2" Margin="0,24,0,0" Visibility="Collapsed" />
       </Grid>
     </Grid>
 

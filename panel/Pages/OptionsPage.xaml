@@ -44,6 +44,22 @@
       </controls:Setting>
     </controls:Group>
 
+    <TextBlock Style="{StaticResource Section}" Text="{local:Say 'Photos et vidéos', 'Photos and videos'}" />
+    <controls:Group>
+      <controls:Setting x:Name="StoreRow" Glyph="&#xE753;" Header="{local:Say 'Dossier de stockage', 'Storage folder'}">
+        <StackPanel Orientation="Horizontal">
+          <Button x:Name="ChooseButton" Content="{local:Say 'Choisir un autre lecteur…', 'Choose another drive…'}" Click="ChooseStore" />
+          <Button x:Name="OpenStoreButton" Content="{local:Say 'Ouvrir', 'Open'}" Click="OpenStore" />
+          <Button x:Name="ReturnButton" Margin="8,0,0,0" Content="{local:Say 'Ramener sur ce PC…', 'Bring back here…'}" Click="BringBack" />
+          <Button x:Name="StayButton" Margin="8,0,0,0" Content="{local:Say 'Annuler le retour', 'Cancel the return'}" Click="StayThere" />
+        </StackPanel>
+      </controls:Setting>
+      <controls:Setting x:Name="SendRow" Glyph="&#xE898;" />
+      <controls:Setting x:Name="CacheRow" Glyph="&#xEDA2;" Header="{local:Say 'Cache sur ce PC', 'Cache on this computer'}">
+        <controls:Choice x:Name="Cache" Changed="ChangeCache" />
+      </controls:Setting>
+    </controls:Group>
+
     <TextBlock Style="{StaticResource Section}" Text="{local:Say 'Données', 'Data'}" />
     <controls:Group>
       <controls:Setting x:Name="DataRow" Glyph="&#xE8B7;" Header="{local:Say 'Dossier des données', 'Data folder'}">
@@ -51,6 +67,10 @@
       </controls:Setting>
       <controls:Setting x:Name="SizeRow" Glyph="&#xEDA2;" Header="{local:Say 'Place occupée', 'Space used'}">
         <Button Content="{local:Say 'Mesurer', 'Measure'}" Click="Measure" />
+      </controls:Setting>
+      <controls:Setting Glyph="&#xE777;" Header="{local:Say 'Réinitialiser Immich', 'Reset Immich'}"
+                        Note="{local:Say 'Comptes, albums, visages et réglages d\'Immich', 'Accounts, albums, faces and settings of Immich'}">
+        <Button x:Name="ResetButton" Content="{local:Say 'Réinitialiser…', 'Reset…'}" Click="Reset" />
       </controls:Setting>
     </controls:Group>
 

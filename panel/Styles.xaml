@@ -70,7 +70,7 @@
   <CornerRadius x:Key="ControlCornerRadius">12</CornerRadius>
   <CornerRadius x:Key="PopupCornerRadius">14</CornerRadius>
 
-  <!-- Textes -->
+  <!-- Texts -->
 
   <Style x:Key="PageTitle" TargetType="TextBlock">
     <Setter Property="FontFamily" Value="{StaticResource TitleFont}" />
@@ -132,7 +132,7 @@
     </Style.Triggers>
   </Style>
 
-  <!-- Cadres -->
+  <!-- Frames -->
 
   <Style x:Key="Card" TargetType="Border">
     <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}" />
@@ -240,6 +240,87 @@
     </Setter>
   </Style>
 
+  <!-- Step of a start or of a stop: a disc on a line, its name and its time. The line takes the color of what is done. -->
+  <Style TargetType="controls:StepMark">
+    <Setter Property="IsTabStop" Value="False" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="controls:StepMark">
+          <StackPanel>
+            <Grid>
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition />
+              </Grid.ColumnDefinitions>
+              <Rectangle x:Name="Before" Height="2" VerticalAlignment="Center" Fill="{DynamicResource AccentFillColorDefaultBrush}" />
+              <Rectangle x:Name="After" Grid.Column="2" Height="2" VerticalAlignment="Center" Fill="{DynamicResource ControlStrongStrokeColorDefaultBrush}" Opacity="0.35" />
+              <Grid Grid.Column="1" Width="28" Height="28" Margin="6,0">
+                <Ellipse x:Name="Disc" StrokeThickness="2" Stroke="{DynamicResource ControlStrongStrokeColorDefaultBrush}" Opacity="0.5" />
+                <Path x:Name="Wheel" Width="28" Height="28" Visibility="Collapsed" StrokeThickness="2.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                      Stroke="{DynamicResource AccentFillColorDefaultBrush}" Data="M14,1.25 A12.75,12.75 0 0 1 26.75,14" RenderTransformOrigin="0.5,0.5">
+                  <Path.RenderTransform>
+                    <RotateTransform />
+                  </Path.RenderTransform>
+                </Path>
+                <TextBlock x:Name="Sign" Style="{StaticResource Glyph}" FontSize="13" HorizontalAlignment="Center"
+                           Foreground="{DynamicResource TextOnAccentFillColorPrimaryBrush}" />
+              </Grid>
+            </Grid>
+            <TextBlock x:Name="Name" Margin="6,10,6,0" Style="{StaticResource Caption}" TextAlignment="Center" Text="{TemplateBinding Label}" />
+            <TextBlock Margin="6,2,6,0" Style="{StaticResource Caption}" TextAlignment="Center" Text="{TemplateBinding Time}" />
+          </StackPanel>
+          <ControlTemplate.Triggers>
+            <Trigger Property="First" Value="True">
+              <Setter TargetName="Before" Property="Visibility" Value="Hidden" />
+            </Trigger>
+            <Trigger Property="Last" Value="True">
+              <Setter TargetName="After" Property="Visibility" Value="Hidden" />
+            </Trigger>
+            <Trigger Property="State" Value="Waiting">
+              <Setter TargetName="Before" Property="Fill" Value="{DynamicResource ControlStrongStrokeColorDefaultBrush}" />
+              <Setter TargetName="Before" Property="Opacity" Value="0.35" />
+            </Trigger>
+            <Trigger Property="State" Value="Running">
+              <Setter TargetName="Wheel" Property="Visibility" Value="Visible" />
+              <Setter TargetName="Disc" Property="Opacity" Value="0.25" />
+              <Setter TargetName="Name" Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+              <Setter TargetName="Name" Property="FontWeight" Value="SemiBold" />
+              <Trigger.EnterActions>
+                <BeginStoryboard x:Name="Turning">
+                  <Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="Wheel" From="0" To="360" Duration="0:0:1" RepeatBehavior="Forever"
+                                     Storyboard.TargetProperty="(UIElement.RenderTransform).(RotateTransform.Angle)" />
+                  </Storyboard>
+                </BeginStoryboard>
+              </Trigger.EnterActions>
+              <Trigger.ExitActions>
+                <StopStoryboard BeginStoryboardName="Turning" />
+              </Trigger.ExitActions>
+            </Trigger>
+            <Trigger Property="State" Value="Done">
+              <Setter TargetName="Disc" Property="Fill" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+              <Setter TargetName="Disc" Property="Stroke" Value="{x:Null}" />
+              <Setter TargetName="Disc" Property="Opacity" Value="1" />
+              <Setter TargetName="Sign" Property="Text" Value="&#xE73E;" />
+              <Setter TargetName="After" Property="Fill" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+              <Setter TargetName="After" Property="Opacity" Value="1" />
+              <Setter TargetName="Name" Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+            </Trigger>
+            <Trigger Property="State" Value="Failed">
+              <Setter TargetName="Disc" Property="Fill" Value="{DynamicResource SystemFillColorCriticalBrush}" />
+              <Setter TargetName="Disc" Property="Stroke" Value="{x:Null}" />
+              <Setter TargetName="Disc" Property="Opacity" Value="1" />
+              <Setter TargetName="Sign" Property="Text" Value="&#xE711;" />
+              <Setter TargetName="Name" Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}" />
+              <Setter TargetName="Name" Property="FontWeight" Value="SemiBold" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
   <!-- Buttons, all pill-shaped. Hovering and pressing lay a veil in the color of the text. -->
 
   <ControlTemplate x:Key="Pill" TargetType="ButtonBase">
@@ -328,6 +409,26 @@
         <Setter Property="Foreground" Value="{DynamicResource TextOnAccentFillColorPrimaryBrush}" />
       </Trigger>
     </Style.Triggers>
+  </Style>
+
+  <!-- The same choice, in one piece: the buttons share a frame. -->
+  <Style x:Key="Segments" TargetType="Border">
+    <Setter Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+    <Setter Property="CornerRadius" Value="21" />
+    <Setter Property="Padding" Value="4" />
+  </Style>
+
+  <Style x:Key="Segment" TargetType="RadioButton" BasedOn="{StaticResource Chip}">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+  </Style>
+
+  <!-- "Show more", at the end of a list. -->
+  <Style x:Key="More" TargetType="ToggleButton" BasedOn="{StaticResource Ordinary}">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="MinWidth" Value="0" />
+    <Setter Property="MinHeight" Value="30" />
+    <Setter Property="Padding" Value="10,0,10,1" />
   </Style>
 
   <!-- Row that unfolds: pressed, it is open. -->
@@ -424,7 +525,7 @@
     </Setter>
   </Style>
 
-  <!-- Champs -->
+  <!-- Fields -->
 
   <ControlTemplate x:Key="Field" TargetType="Control">
     <Grid>
@@ -668,7 +769,7 @@
     </Setter>
   </Style>
 
-  <!-- Graphiques -->
+  <!-- Graphs -->
 
   <Style TargetType="controls:Chart">
     <Setter Property="Accent" Value="{DynamicResource AccentFillColorDefaultBrush}" />

@@ -31,7 +31,8 @@ public sealed partial class HomePage : PageBase
     NetworkBar.Shown = status.LanBlocked;
     RecognitionBar.Say(status.MlProblem);
     (RuntimeButton.Visibility, ResourcesButton.Visibility) = (If(status.MlRuntimeMissing), If(!status.MlRuntimeMissing));
-    UpdateBar.Say(status.Available is { } version ? Say($"Immich {version} est disponible.", $"Immich {version} is available.") : null);
+    UpdateBar.Say(status.Available is { } version ? Say($"La version {version} est disponible.", $"Version {version} is available.") : null);
+    StoreBar.Shown = status.Store.Away;
     BackupBar.Say(status switch
     {
       { BlockedRestore: not null } => Say("Une restauration attend votre décision.", "A restore is waiting for your decision."),
@@ -43,10 +44,15 @@ public sealed partial class HomePage : PageBase
 
   void ShowState(Status status)
   {
+    // Longer than a start, and recognized by what they do.
+    bool Has(string step) => status.Steps.Any(each => each.Name == step);
     State.Text = status.Phase switch
     {
       Phase.Running => Say("Immich est en marche", "Immich is running"),
       Phase.Maintenance => Say("Immich est en maintenance", "Immich is in maintenance"),
+      Phase.Starting when Has("copy") => Say("Changement de version", "Changing version"),
+      Phase.Starting when Has("restore") => Say("Restauration d'une sauvegarde", "Restoring a backup"),
+      Phase.Starting when Has("reset") => Say("Réinitialisation d'Immich", "Resetting Immich"),
       Phase.Starting => Say("Immich démarre", "Immich is starting"),
       Phase.Stopping => Say("Immich s'arrête", "Immich is stopping"),
       Phase.Failed => Say("Immich ne démarre pas", "Immich does not start"),
@@ -57,10 +63,11 @@ public sealed partial class HomePage : PageBase
     {
       Phase.Running when Format.Parse(status.StartedAt) is { } start =>
         Say($"Version {status.Version}, démarrée {Format.Date(start)}", $"Version {status.Version}, started {Format.Date(start)}"),
-      Phase.Starting or Phase.Failed when status.Message.Length > 0 => Format.Capital(status.Message),
+      Phase.Failed when status.Message.Length > 0 => Format.Sentence(status.Message),
       _ => $"Version {status.Version}",
     };
-    Progress.Visibility = If(status.Phase is Phase.Starting or Phase.Stopping);
+    Progress.Show(status.Steps);
+    Progress.Visibility = If(!status.IsUp && status.Steps.Length > 0);
     OpenButton.Visibility = RestartButton.Visibility = If(status.IsUp);
     StartButton.Visibility = If(status.IsDown);
     StopButton.Visibility = If(status.IsUp || status.Phase == Phase.Starting);
@@ -82,8 +89,11 @@ public sealed partial class HomePage : PageBase
     var next = backup.Daily ? daily : Say("Sauvegarde quotidienne désactivée", "Daily backup is off");
     (LastBackup.Value, LastBackup.Note) = Describe(status.Backup.Running, status.Backup.Last, next);
     var copy = Session.Settings.Copy;
-    next = copy is { Daily: true, Folder: not null } ? daily : Say("Photos et sauvegardes", "Photos and backups");
+    // Without a folder of its own, the copy follows the storage and leaves the photos out.
+    var partial = copy.Folder is null && status.Store.Folder is not null;
+    next = partial || copy is { Daily: true, Folder: not null } ? daily : Say("Photos et sauvegardes", "Photos and backups");
     (LastCopy.Value, LastCopy.Note) = Describe(status.Copy.Running, status.Copy.Last, status.Copy.Running ? Format.Size(status.Copy.Bytes) : next);
+    if (partial && !status.Copy.Running) LastCopy.Note += Say(", sauvegardes seules", ", backups only");
   }
 
   /// <summary>Work under way, or when it last succeeded; otherwise, what is planned.</summary>
@@ -111,7 +121,7 @@ public sealed partial class HomePage : PageBase
     if (status.PauseText is { } pause) return (Say("En pause", "Paused"), Format.Capital(pause));
     var (active, waiting, failed) = (status.Queues.Active, status.Queues.Waiting, status.Queues.Failed);
     var failures = failed > 0 ? Format.Count(failed, Say("échec", "failure")) : null;
-    if (active + waiting == 0) return (Say("À jour", "Up to date"), failures ?? Say("Rien en attente", "Nothing waiting"));
+    if (active + waiting == 0) return (failures ?? Say("À jour", "Up to date"), Say("Rien en attente", "Nothing waiting"));
     var word = waiting > 0 ? Say("en attente", "waiting") : Say("en cours", "in progress");
     return (Format.Number(waiting > 0 ? waiting : active), failures is null ? word : $"{word}, {failures}");
   }

@@ -23,11 +23,25 @@ public enum Pause
   Trial,
 }
 
+public enum StepState
+{
+  Waiting,
+  Running,
+  Done,
+  Failed,
+}
+
+/// <summary>Part of a start, of a stop or of a longer operation.</summary>
+public sealed record Step(string Name, string Label, StepState State, double Seconds);
+
 /// <summary>Status published by the host, as described by <c>host/src/status.rs</c>.</summary>
 public sealed record Status
 {
   public Phase Phase { get; init; }
   public string Message { get; init; } = "";
+
+  /// <summary>Those of the operation under way, or of the last one.</summary>
+  public Step[] Steps { get; init; } = [];
   public Tongue Language { get; init; }
   public string Url { get; init; } = "";
   public string PublicUrl { get; init; } = "";
@@ -50,11 +64,15 @@ public sealed record Status
   public Queues Queues { get; init; } = new();
   public BackupState Backup { get; init; } = new();
   public CopyState Copy { get; init; } = new();
+  public StoreState Store { get; init; } = new();
 
   /// <summary>More recent version found by the daily search.</summary>
   public string? Available { get; init; }
   public bool SetupNeeded { get; init; }
   public string? BlockedRestore { get; init; }
+
+  /// <summary>The blocked restore was to bring the settings back too.</summary>
+  public bool BlockedSettings { get; init; }
   public string? MlProblem { get; init; }
   public bool MlRuntimeMissing { get; init; }
   public Notice? Notice { get; init; }
@@ -64,6 +82,10 @@ public sealed record Status
 
   [JsonIgnore]
   public bool IsDown => Phase is Phase.Stopped or Phase.Failed;
+
+  /// <summary>Neither up nor down: things change several times a second.</summary>
+  [JsonIgnore]
+  public bool IsMoving => Phase is Phase.Starting or Phase.Stopping;
 
   [JsonIgnore]
   public double OwnMemory => Components.Sum(component => (double)component.PrivateMb);
@@ -144,6 +166,34 @@ public sealed record CopyState
   /// <summary>Added by the copy under way, otherwise by the last one.</summary>
   public long Files { get; init; }
   public long Bytes { get; init; }
+  public string? Error { get; init; }
+}
+
+/// <summary>Remote storage of the photos.</summary>
+public sealed record StoreState
+{
+  /// <summary>If absent, everything stays in the data folder.</summary>
+  public string? Folder { get; init; }
+
+  /// <summary>The files are coming back to this computer.</summary>
+  public bool Returning { get; init; }
+
+  /// <summary>The folder does not answer.</summary>
+  public bool Away { get; init; }
+
+  /// <summary>Still to be sent.</summary>
+  public long Waiting { get; init; }
+  public long WaitingBytes { get; init; }
+  public long CacheBytes { get; init; }
+
+  /// <summary>Kept in the cache until they are in the copy.</summary>
+  public long Held { get; init; }
+
+  /// <summary>Still to be brought back.</summary>
+  public long Left { get; init; }
+
+  /// <summary>Photos and videos that the last return did not find.</summary>
+  public long Lost { get; init; }
   public string? Error { get; init; }
 }
 

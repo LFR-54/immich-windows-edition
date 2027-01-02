@@ -100,7 +100,7 @@ public sealed partial class UpdatesPage : PageBase
   {
     // A search may still be on its way.
     (turn, searching) = (turn + 1, false);
-    Set($"Immich {shown?.Version}", null, null);
+    Set($"Version {shown?.Version}", null, null);
   }
 
   string? LastSearch => searched is { } date
@@ -134,7 +134,7 @@ public sealed partial class UpdatesPage : PageBase
   void ShowOffer()
   {
     if (release is null) return;
-    Found.Header = $"Immich {release.Version}";
+    Found.Header = $"Version {release.Version}";
     var size = ready is null ? Format.Size(release.Size) : Say($"{Format.Size(release.Size)}, téléchargée", $"{Format.Size(release.Size)}, downloaded");
     Found.Note = release.Notes.Length > 0 ? $"{size}\n{release.Notes}" : size;
     Transfer.Visibility = CancelButton.Visibility = If(transfer is not null);
@@ -224,14 +224,14 @@ public sealed partial class UpdatesPage : PageBase
   async Task ReadPrevious()
   {
     previous = (await Session.Ask<Versions>(new { cmd = "versions" })).Previous;
-    PreviousRow.Note = previous is null ? "" : $"Immich {Format.Release(previous)}";
+    PreviousRow.Note = previous ?? "";
     PreviousRow.Visibility = If(previous is not null);
   }
 
   void GoBack(object sender, RoutedEventArgs e) => Do(async () =>
   {
-    var name = Format.Release(previous!);
-    var title = Say($"Revenir à Immich {name} ?", $"Go back to Immich {name}?");
+    var name = previous!;
+    var title = Say($"Revenir à la version {name} ?", $"Go back to version {name}?");
     var text = Say("Immich s'arrête quelques minutes. Une sauvegarde est faite avant.", "Immich stops for a few minutes. A backup is made first.");
     // The home page shows how the operation is going.
     if (await Confirm(title, text, Say("Revenir", "Go back"), () => Session.Order(new { cmd = "update", version = previous }))) Shell.Go(Section.Home);

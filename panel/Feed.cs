@@ -14,10 +14,19 @@ public sealed record Release(string Version, string Notes, string File, long Siz
   {
     var (mine, other) = (Numbers(Version), Numbers(version));
     var same = mine.Zip(other).TakeWhile(pair => pair.First == pair.Second).Count();
-    return same < Math.Min(mine.Length, other.Length) ? mine[same] > other[same] : mine.Length > other.Length;
+    return same < Math.Min(mine.Count, other.Count) ? mine[same] > other[same] : mine.Count > other.Count;
   }
 
-  static int[] Numbers(string version) => [.. Regex.Matches(version, @"\d+").Select(match => int.Parse(match.Value))];
+  /// <summary>
+  /// <c>4.0.1-5</c> and <c>4.0.1.6</c> came before <c>4.0.1.1</c>, where the count started again: the same rule as
+  /// <c>rank</c> in <c>host/src/former.rs</c>.
+  /// </summary>
+  static List<int> Numbers(string version)
+  {
+    List<int> numbers = [.. Regex.Matches(version, @"\d+").Select(match => int.Parse(match.Value))];
+    if (numbers.Count == 4 && (version.Contains('-') || version == "4.0.1.6")) numbers.Insert(3, 0);
+    return numbers;
+  }
 }
 
 /// <summary>

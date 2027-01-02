@@ -14,7 +14,10 @@ namespace WindowsEdition.Panel;
 /// <summary>Single window: the pages on the left, the one being read on the right, questions on top.</summary>
 public sealed partial class MainWindow : Window, IShell
 {
-  readonly DispatcherTimer clock = new() { Interval = TimeSpan.FromSeconds(2) };
+  /// Between two readings of the status: during a start or a stop, each step has to be seen.
+  static readonly TimeSpan Calm = TimeSpan.FromSeconds(2), Moving = TimeSpan.FromMilliseconds(300);
+
+  readonly DispatcherTimer clock = new() { Interval = Calm };
 
   /// In the order of `Section`, created at their first visit.
   Lazy<PageBase>[] pages;
@@ -100,6 +103,8 @@ public sealed partial class MainWindow : Window, IShell
   void Reflect()
   {
     var status = Session.Status;
+    var pace = status is { IsMoving: true } ? Moving : Calm;
+    if (clock.Interval != pace) clock.Interval = pace;
     if (status is not null) Speak(status.Language);
     var back = !Navigation.IsEnabled && status is not null;
     Navigation.IsEnabled = status is not null;

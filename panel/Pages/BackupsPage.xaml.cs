@@ -36,6 +36,8 @@ public sealed partial class BackupsPage : PageBase
     Now.Busy = backup.Running;
     SaveButton.IsEnabled = status.IsUp && !backup.Running;
     Show(status.Copy);
+    ShowTarget();
+    MediaRow.Note = Media(status);
     if (seen == (backup.Last, status.Notice)) return;
     seen = (backup.Last, status.Notice);
     Reload();
@@ -55,10 +57,7 @@ public sealed partial class BackupsPage : PageBase
   public override void Fill(Settings settings)
   {
     var copy = settings.Copy;
-    DailyCopy.On = copy is { Daily: true, Folder: not null };
-    DailyCopyRow.IsEnabled = CopyButton.IsEnabled = copy.Folder is not null;
     TargetButton.Visibility = If(copy.Folder is not null);
-    TargetRow.Note = copy.Folder ?? Say("Un autre disque, ou un cloud monté par RaiDrive", "Another drive, or a cloud mounted by RaiDrive");
     ChooseButton.Content = copy.Folder is null ? Say("Choisir…", "Choose…") : Say("Modifier…", "Change…");
     var backup = settings.Backup;
     Daily.On = backup.Daily;
@@ -66,10 +65,24 @@ public sealed partial class BackupsPage : PageBase
     Keep.Value = backup.Keep;
     KeepRow.Visibility = If(backup.Daily);
     // The copy leaves at the same time, even on its own.
-    Time.Visibility = If(backup.Daily || DailyCopy.On);
-    DailyCopyRow.Note = backup.Daily ? Say("Après la sauvegarde", "After the backup") : Say($"À {backup.Time}", $"At {backup.Time}");
-    MediaRow.Note = Shell.Place.Folder("media");
+    Time.Visibility = If(backup.Daily || copy is { Daily: true, Folder: not null });
+    ShowTarget();
     Reload();
+  }
+
+  /// <summary>Where the copy goes. Without a folder of its own, it follows the storage and only takes the backups.</summary>
+  void ShowTarget()
+  {
+    var (copy, backup, store) = (Session.Settings.Copy, Session.Settings.Backup, Session.Status?.Store.Folder);
+    var partial = copy.Folder is null && store is not null;
+    DailyCopy.On = partial || copy is { Daily: true, Folder: not null };
+    DailyCopyRow.IsEnabled = copy.Folder is not null;
+    CopyButton.IsEnabled = copy.Folder is not null || partial;
+    DailyCopyRow.Note = partial ? Say("Sauvegardes seules, dans le dossier de stockage", "Backups only, in the storage folder")
+      : backup.Daily ? Say("Après la sauvegarde", "After the backup") : Say($"À {backup.Time}", $"At {backup.Time}");
+    TargetRow.Note = copy.Folder ?? (partial
+      ? Say($"Les photos n'existent que dans {store}. Choisissez un autre disque ou un autre cloud.", $"The photos only exist in {store}. Choose another drive or another cloud.")
+      : Say("Un autre disque, ou un cloud monté par RaiDrive", "Another drive, or a cloud mounted by RaiDrive"));
   }
 
   async void Reload()
@@ -107,7 +120,7 @@ public sealed partial class BackupsPage : PageBase
     return new Setting
     {
       Header = Describe(backup),
-      Note = $"{reason}, {Format.Size(backup.Size)}, version {Format.Release(backup.Version)}",
+      Note = $"{reason}, {Format.Size(backup.Size)}, version {backup.Version}",
       Content = new StackPanel { Orientation = Orientation.Horizontal, Children = { restore, more } },
     };
   }
@@ -126,7 +139,7 @@ public sealed partial class BackupsPage : PageBase
       {
         Children =
         {
-          Words(Say($"{Describe(backup)}. Immich s'arrête quelques minutes. L'état actuel est sauvegardé avant.", $"{Describe(backup)}. Immich stops for a few minutes. The current state is backed up first."), below: 12),
+          Words(Say($"{Describe(backup)}. Immich s'arrête quelques minutes. La base actuelle est sauvegardée avant.", $"{Describe(backup)}. Immich stops for a few minutes. The current database is backed up first."), below: 12),
           database,
           settings,
         },
@@ -145,8 +158,8 @@ public sealed partial class BackupsPage : PageBase
 
   void Replace(object sender, RoutedEventArgs e) => Do(async () =>
   {
-    if (Session.Status?.BlockedRestore is not { } name) return;
-    await Session.Order(new { cmd = "restore", name, replace = true });
+    if (Session.Status is not { BlockedRestore: { } name } status) return;
+    await Session.Order(new { cmd = "restore", name, settings = status.BlockedSettings, replace = true });
     Shell.Go(Section.Home);
   }, sender);
 
@@ -215,5 +228,8 @@ public sealed partial class BackupsPage : PageBase
 
   void OpenTarget(object sender, RoutedEventArgs e) => Do(() => Task.Run(() => Place.Open(Session.Settings.Copy.Folder!)), sender);
 
-  void OpenMedia(object sender, RoutedEventArgs e) => Place.Open(Shell.Place.Folder("media"));
+  void OpenMedia(object sender, RoutedEventArgs e) => Do(() => Task.Run(() => Place.Open(Session.Status is { } status ? Media(status) : Shell.Place.Folder("media"))), sender);
+
+  /// <summary>Where the photos are: the remote storage, if there is one.</summary>
+  string Media(Status status) => status.Store.Folder ?? Shell.Place.Folder("media");
 }

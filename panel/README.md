@@ -21,7 +21,7 @@ Without `DOTNET_GENERATE_ASPNET_CERTIFICATE`, the first run of .NET adds a "loca
 
 A warning is an error. The published version contains its own .NET: the user has nothing to install.
 
-The bench in `tests/panel` opens the real window off screen, facing a fake host. It clicks through every page, compares the commands sent with those expected, checks font sizes and bindings, measures the gaps between cards, looks for texts left in the other language, truncated numbers, buttons without a label and anything clickable that does not show the hand cursor, and saves each page. Followed by `clair`, `sombre`, `light` or `dark`, it keeps to one theme and one language, French for the first two and English for the others: run together, all four finish in under a minute. **Look at the images**: a green bench says nothing about a cut text or a bad alignment. With `--instance` and `--data`, it visits a real installation without changing anything in it.
+The bench in `tests/panel` opens the real window off screen, facing a fake host. It clicks through every page, compares the commands sent with those expected, checks font sizes and bindings, measures the gaps between cards, looks for texts left in the other language, truncated numbers, buttons without a label and anything clickable that does not show the hand cursor, and saves each page. Followed by `clair`, `sombre`, `light` or `dark`, it keeps to one theme and one language, French for the first two and English for the others: run together, all four finish in under a minute. The chart of resources shows `tests/panel/measures.json`, ten minutes recorded on a real installation by `tests/host/record.mjs`. **Look at the images**: a green bench says nothing about a cut text or a bad alignment. With `--instance` and `--data`, it visits a real installation without changing anything in it.
 
 ## Where to find what
 
@@ -34,10 +34,10 @@ The bench in `tests/panel` opens the real window off screen, facing a fake host.
 | `Host.cs`, `Session.cs` | The channel; the status read every two seconds and the commands |
 | `Status.cs`, `Settings.cs` | The same names as `host/src/status.rs` and `host/src/settings.rs` |
 | `Feed.cs` | Finding, downloading and checking a signed update. `--latest` writes its number without opening a window, for the host |
-| `Controls/`, `Styles.xaml` | Setting row and group, tile, chart, banner, question; the logo, every color and measure |
+| `Controls/`, `Styles.xaml` | Setting row and group, tile, chart, steps of the start and of the stop, banner, question; the logo, every color and measure |
 | `Format.cs` | Sizes, dates, plurals, sentences |
 | `Speech.cs` | French or English |
-| `Releases.cs` | Release notes, in both languages |
+| `Releases.cs` | Release notes of this edition and of Immich, in both languages, and the order of the versions |
 
 ## House rules
 
@@ -52,6 +52,6 @@ The bench in `tests/panel` opens the real window off screen, facing a fake host.
 - **Cursor**: `App.xaml.cs` gives the hand to all buttons, menus and lists at once. A new clickable element that is not a button asks for it with `Cursor="Hand"`.
 - **Texts**: short and factual, in both languages where they are used, `{local:Say 'Ouvrir', 'Open'}` or `Say("Ouvrir", "Open")`. No explanatory sentence: that is what the user guide is for.
 - **Screen readers**: a "Change…" button also carries the label of its row, which `Setting` does by itself. A button is not destroyed by its own click, otherwise the keyboard loses its place. Listen to a checkbox or a toggle button through `Checked` and `Unchecked`: a screen reader switches it without sending a click.
-- **A new version** starts with its notes, at the top of `Releases.cs`. The bench refuses a first entry that is not the version in `installer/release.txt`.
+- **A new version** starts with its notes, at the top of `Releases.cs`. The bench refuses a first entry that is not the version in `installer/release.txt`. When Immich itself changes, its notes go in its own list, in our words and with the link to the official page.
 - **A destructive question** says what will be lost, and its button carries the verb, never "OK".
 - **WPF traps already met**: the language is changed after the theme is loaded, otherwise some texts silently stay at 12 points (`App.xaml.cs`); `_` in a button text becomes a shortcut; a failed binding only appears in the trace, which the bench reads; a menu inherits the font of its button, so an icon font goes on the icon alone, otherwise the menu only shows squares.

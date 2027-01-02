@@ -11,6 +11,7 @@ public sealed record Settings
   public Recognition Ml { get; init; } = new();
   public BackupSettings Backup { get; init; } = new();
   public CopySettings Copy { get; init; } = new();
+  public StoreSettings Store { get; init; } = new();
   public UpdateSettings Update { get; init; } = new();
 }
 
@@ -54,6 +55,11 @@ public sealed record CopySettings
 {
   public bool Daily { get; init; }
   public string? Folder { get; init; }
+}
+
+public sealed record StoreSettings
+{
+  public double CacheMb { get; init; }
 }
 
 public sealed record UpdateSettings

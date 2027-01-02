@@ -22,10 +22,13 @@ public static class Format
 
   public static string Percent(double value) => $"{value.ToString(value is > 0 and < 9.95 ? "0.#" : "0", Culture)}{Say(" %", "%")}";
 
-  /// <summary>Number of a version, as it is written: the first five were recorded as <c>4.0.1-5</c>.</summary>
-  public static string Release(string version) => version.Replace('-', '.');
+  /// <summary>Time an operation takes: "0.4 s", "12 s", "1 min 5 s".</summary>
+  public static string Duration(double seconds) =>
+    seconds < 9.95 ? $"{seconds.ToString("0.0", Culture)} s"
+    : seconds < 59.5 ? $"{seconds.ToString("0", Culture)} s"
+    : $"{(int)Math.Round(seconds) / 60} min {(int)Math.Round(seconds) % 60} s";
 
-  /// <summary>Immich version contained in one of ours: <c>4.0.1</c> for <c>4.0.1.6</c>.</summary>
+  /// <summary>Immich version contained in one of ours: <c>4.0.1</c> for <c>4.0.1.1</c>.</summary>
   public static string Immich(string version) => string.Join('.', version.Split('.', '-').Take(3));
 
   public static string Number(long count) => count.ToString("N0", Culture);

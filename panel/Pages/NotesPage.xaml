@@ -5,7 +5,18 @@
                 xmlns:controls="clr-namespace:WindowsEdition.Panel.Controls"
                 Title="{local:Say 'Notes de version', 'Release notes'}">
   <local:PageBase.Resources>
-    <!-- One kind of note: its icon, its name, how many there are, then each one under a line. -->
+    <DataTemplate x:Key="Line">
+      <Border Padding="0,9" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}">
+        <TextBlock x:Name="Note" TextWrapping="Wrap" Text="{Binding Text}" />
+      </Border>
+      <DataTemplate.Triggers>
+        <DataTrigger Binding="{Binding Strong}" Value="True">
+          <Setter TargetName="Note" Property="FontWeight" Value="SemiBold" />
+        </DataTrigger>
+      </DataTemplate.Triggers>
+    </DataTemplate>
+
+    <!-- One kind of note: its icon, its name, how many there are, then each one under a line. Long, it is cut short. -->
     <DataTemplate x:Key="Kind">
       <StackPanel>
         <DockPanel Margin="0,0,0,10">
@@ -13,24 +24,25 @@
             <Ellipse Fill="{Binding Hue}" />
             <TextBlock Style="{StaticResource Glyph}" FontSize="14" HorizontalAlignment="Center" Foreground="White" Text="{Binding Glyph}" />
           </Grid>
-          <TextBlock DockPanel.Dock="Right" Style="{StaticResource Caption}" VerticalAlignment="Center" Text="{Binding Changes.Length}" />
+          <TextBlock DockPanel.Dock="Right" Style="{StaticResource Caption}" VerticalAlignment="Center" Text="{Binding Count}" />
           <TextBlock Style="{StaticResource CardTitle}" VerticalAlignment="Center" Text="{Binding Name}" />
         </DockPanel>
-        <ItemsControl ItemsSource="{Binding Changes}" Focusable="False">
-          <ItemsControl.ItemTemplate>
-            <DataTemplate>
-              <Border Padding="0,9" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}">
-                <TextBlock x:Name="Note" TextWrapping="Wrap" Text="{Binding Text}" />
-              </Border>
-              <DataTemplate.Triggers>
-                <DataTrigger Binding="{Binding Strong}" Value="True">
-                  <Setter TargetName="Note" Property="FontWeight" Value="SemiBold" />
-                </DataTrigger>
-              </DataTemplate.Triggers>
-            </DataTemplate>
-          </ItemsControl.ItemTemplate>
-        </ItemsControl>
+        <ItemsControl ItemsSource="{Binding Few}" Focusable="False" ItemTemplate="{StaticResource Line}" />
+        <ItemsControl x:Name="Rest" ItemsSource="{Binding Rest}" Focusable="False" ItemTemplate="{StaticResource Line}" />
+        <ToggleButton x:Name="More" Margin="-10,2,0,5" HorizontalAlignment="Left" Style="{StaticResource More}" Content="{Binding More}"
+                      IsChecked="{Binding Whole, Mode=TwoWay}" />
       </StackPanel>
+      <DataTemplate.Triggers>
+        <DataTrigger Binding="{Binding IsChecked, ElementName=More}" Value="False">
+          <Setter TargetName="Rest" Property="Visibility" Value="Collapsed" />
+        </DataTrigger>
+        <DataTrigger Binding="{Binding IsChecked, ElementName=More}" Value="True">
+          <Setter TargetName="More" Property="Content" Value="{Binding Less}" />
+        </DataTrigger>
+        <DataTrigger Binding="{Binding Rest.Length}" Value="0">
+          <Setter TargetName="More" Property="Visibility" Value="Collapsed" />
+        </DataTrigger>
+      </DataTemplate.Triggers>
     </DataTemplate>
 
     <ItemsPanelTemplate x:Key="Columns">
@@ -54,7 +66,7 @@
                   <DataTemplate>
                     <StackPanel Orientation="Horizontal" Margin="16,0,0,0" ToolTip="{Binding Summary}">
                       <Ellipse Width="8" Height="8" Margin="0,1,7,0" VerticalAlignment="Center" Fill="{Binding Hue}" />
-                      <TextBlock Style="{StaticResource Quiet}" Text="{Binding Changes.Length}" />
+                      <TextBlock Style="{StaticResource Quiet}" Text="{Binding Count}" />
                     </StackPanel>
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
@@ -94,24 +106,29 @@
 
   <controls:Flow>
     <DockPanel>
-      <Grid DockPanel.Dock="Right" Width="230" Margin="12,0,0,0" VerticalAlignment="Top">
+      <Grid DockPanel.Dock="Right" Width="230" Margin="12,0,0,0" VerticalAlignment="Center">
         <TextBox x:Name="Query" Padding="36,0,10,0" AutomationProperties.Name="{local:Say 'Rechercher dans les notes', 'Search the notes'}" TextChanged="Filter" />
         <TextBlock Margin="13,0" Style="{StaticResource Glyph}" FontSize="14" IsHitTestVisible="False"
                    Foreground="{DynamicResource TextFillColorSecondaryBrush}" Text="&#xE721;" />
         <TextBlock x:Name="Hint" Margin="38,0,10,0" VerticalAlignment="Center" IsHitTestVisible="False" Style="{StaticResource Quiet}"
                    TextWrapping="NoWrap" Text="{local:Say 'Rechercher', 'Search'}" />
       </Grid>
-      <WrapPanel x:Name="Choices" Margin="0,0,0,-8" />
+      <!-- Whose notes: the application or Immich itself. -->
+      <Border HorizontalAlignment="Left" Style="{StaticResource Segments}">
+        <StackPanel x:Name="Channels" Orientation="Horizontal" />
+      </Border>
     </DockPanel>
+    <WrapPanel x:Name="Choices" Margin="0,0,0,-8" />
 
     <!-- The latest version, in large. -->
     <Grid x:Name="Latest">
       <Border Style="{StaticResource Tint}" CornerRadius="18" />
       <DockPanel Margin="24">
         <Image Width="72" Height="72" Margin="0,0,20,0" Source="{StaticResource Logo}" />
-        <Button DockPanel.Dock="Right" Margin="20,0,0,0" VerticalAlignment="Center" Style="{StaticResource Large}" Click="OpenImmich"
-                Content="{Binding Link}" />
+        <Button DockPanel.Dock="Right" Margin="20,0,0,0" VerticalAlignment="Center" Style="{StaticResource Large}" Click="OpenVersion"
+                Content="{local:Say 'Voir sur GitHub', 'View on GitHub'}" />
         <StackPanel VerticalAlignment="Center">
+          <TextBlock x:Name="Whose" Style="{StaticResource Quiet}" />
           <TextBlock Style="{StaticResource Heading}" FontSize="28" Text="{Binding Title}" />
           <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
             <TextBlock Style="{StaticResource Quiet}" VerticalAlignment="Center" Text="{Binding Date}" />
@@ -140,6 +157,10 @@
         </ItemsPanelTemplate>
       </ItemsControl.ItemsPanel>
     </ItemsControl>
+    <StackPanel x:Name="Ending" Orientation="Horizontal" HorizontalAlignment="Center">
+      <Button x:Name="OlderButton" Margin="0,0,8,0" Click="ShowOlder" />
+      <Button Content="{local:Say 'Toutes les versions sur GitHub', 'All versions on GitHub'}" Click="OpenSite" />
+    </StackPanel>
 
     <TextBlock x:Name="Empty" Margin="0,28,0,0" Style="{StaticResource Quiet}" HorizontalAlignment="Center" Text="{local:Say 'Aucun résultat', 'No results'}" />
   </controls:Flow>
