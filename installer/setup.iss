@@ -111,8 +111,6 @@ fr.StatusExtractFiles=Copie des fichiers…
 en.StatusExtractFiles=Copying files…
 
 [CustomMessages]
-fr.Choose=Choisissez votre langue
-en.Choose=Choose your language
 fr.New=Installation
 en.New=Setup
 fr.NewDetails=Comptez 2 Go pour le programme et 3 Go pour les données.
@@ -486,7 +484,8 @@ begin
     Logo.BackColor := clNone;
     Logo.PngImage.LoadFromFile(ExpandConstant('{tmp}\logo.png'));
     Logo.SetBounds((Form.ClientWidth - ScaleX(72)) div 2, ScaleY(28), ScaleX(72), ScaleX(72));
-    Heading(Form, ExpandConstant('{cm:Choose}'), ScaleY(120));
+    // In English for everyone: the language is not known yet.
+    Heading(Form, 'Choose your language', ScaleY(120));
     LanguageButton(Form, 'Français', 'fr', 0);
     LanguageButton(Form, 'English', 'en', 1);
     case Form.ShowModal of
